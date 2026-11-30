@@ -4,7 +4,7 @@
    under the button, so nothing floats to be clipped in a dialog. */
 .tp {
   --tp-ink: #0f172a; --tp-text: #334155; --tp-muted: #64748b; --tp-faint: #94a3b8;
-  --tp-line: #e6eaf0; --tp-soft: #f8fafc; --tp-navy: #1e3a6b; --tp-accent: #ea580c;
+  --tp-line: #e6eaf0; --tp-soft: #f8fafc; --tp-navy: #244066; --tp-accent: #b9381f;
   position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; color: var(--tp-text);
 }
 .tp *, .tp *::before, .tp *::after { box-sizing: border-box; }

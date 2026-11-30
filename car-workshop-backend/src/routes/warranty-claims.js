@@ -37,6 +37,13 @@ router.get('/', async (req, res) => {
       sql += ' AND (o.work_order_number LIKE ? OR o.customer_name LIKE ?)';
       params.push(`%${search}%`, `%${search}%`);
     }
+    // One work order's claims (the Work Order page's tab, 30 Nov 2026): raised
+    // on it, against it as the original job, or resolved by it.
+    const woId = Number(req.query.work_order_id);
+    if (Number.isInteger(woId) && woId > 0) {
+      sql += ' AND (wc.work_order_id = ? OR wc.original_work_order_id = ? OR wc.resolved_work_order_id = ?)';
+      params.push(woId, woId, woId);
+    }
     sql += ' ORDER BY wc.created_at DESC';
 
     const rows = await query(sql, params);

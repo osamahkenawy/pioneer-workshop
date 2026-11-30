@@ -563,7 +563,7 @@ export default function CustomerExperience() {
                 sub={survey ? t('cx.responses_of_invites', { n: h.responses ?? 0, sent: h.invitesSent ?? 0 }) : ''} />
               <VitalCard icon={ChatBubble} color="#0d9488" label={t('cx.responses')}
                 value={h.responses ?? '—'} unit="" />
-              <VitalCard icon={ClipboardCheck} color="#1e3a6b" label={t('cx.resolved_pct')}
+              <VitalCard icon={ClipboardCheck} color="#244066" label={t('cx.resolved_pct')}
                 value={resolvedPct != null ? `${resolvedPct}` : '—'} unit="%" />
               <VitalCard icon={WarningTriangle} color={Number(h.needsFollowUp) > 0 ? '#dc2626' : '#16a34a'}
                 label={t('cx.needs_followup')} value={h.needsFollowUp ?? '—'} unit=""
@@ -645,7 +645,7 @@ export default function CustomerExperience() {
                 sub={booking ? t('reports.kpi.confirmed_count', { n: booking.totals.confirmed }) : ''} />
               <VitalCard icon={User} color="#22c55e" label={t('reports.kpi.show_up_rate')}
                 value={booking?.totals?.show_up_rate_pct != null ? `${booking.totals.show_up_rate_pct}` : '—'} unit="%" />
-              <VitalCard icon={User} color="#f97316" label={t('reports.kpi.new_customers')}
+              <VitalCard icon={User} color="#cf3f26" label={t('reports.kpi.new_customers')}
                 value={customer?.new_customers ?? '—'} unit=""
                 sub={customer ? t('reports.kpi.of_customers_served', { n: customer.customers_served }) : ''} />
               <VitalCard icon={User} color="#8b5cf6" label={t('reports.kpi.repeat_customer_rate')}

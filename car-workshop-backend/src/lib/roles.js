@@ -23,9 +23,17 @@ export const CAPABILITIES = {
   'time.book':          { roles: ['technician', 'team_leader', 'supervisor', 'workshop_foreman'],     step: 6, label: 'Book time (Start / Pause / Stop) and mark jobs done' },
   'parts.request':      { roles: ['technician', 'team_leader', 'supervisor', 'workshop_foreman', 'service_advisor'], step: 6, label: 'Raise material requisitions' },
   'store.issue':        { roles: ['storekeeper', 'part_advisor'],                                     step: 6, label: 'Check the shelf, issue parts, record expected dates' },
-  'qc.perform':         { roles: ['supervisor', 'workshop_foreman', 'team_leader'],                   step: 7, label: 'Quality check and test drive' },
+  // The Quality Analyst passes or fails the vehicle (client feedback, 27 Nov 2026, point 20).
+  'qc.perform':         { roles: ['quality_analyst', 'supervisor', 'workshop_foreman', 'team_leader'], step: 7, label: 'Quality check and test drive' },
   // The key keeps its old name (stored in roles.capabilities); the job is the Step 7 handover.
   'delivery.handover':  { roles: ['service_advisor'],                                                 step: 7, label: 'Collection call, payment, gate pass, close the job' },
+  // The Security Guard checks the gate pass and lets the vehicle out (client feedback, 27 Nov 2026, point 20).
+  'gate.release':       { roles: ['security_guard'],                                                  step: 7, label: 'Check the gate pass and release the vehicle at the gate' },
+  // Workshop capacity planner (WS2 demo, 23 Nov 2026): opening hours, shifts, technician leave.
+  'capacity.manage':    { roles: ['workshop_foreman', 'supervisor'],                                  step: 6, label: 'Plan workshop capacity — opening hours, shifts, technician leave' },
+  // HR (owner, 30 Nov 2026): the org chart and transfers (managers), the attendance register.
+  'hr.manage':          { roles: [],                                                                  step: null, label: 'HR — edit the org chart and transfer staff and technicians' },
+  'hr.attendance':      { roles: ['supervisor', 'workshop_foreman'],                                  step: null, label: 'HR — record attendance' },
 };
 
 const MANAGERS = ['admin', 'super_admin', 'general_manager', 'workshop_manager'];
@@ -109,13 +117,14 @@ export const DEFAULT_MODULES = {
   // the Workshop Foreman works on job cards only, without Work Orders.
   workshop_manager: ['dashboard', 'notifications', 'enquiries', 'work-orders', 'job-cards', 'estimates', 'appointments', 'fleet-intake', 'invoices', 'customers', 'vehicles', 'mechanics',
                      'service-bays', 'job-assignment', 'team-leader', 'store', 'parts', 'inventory', 'service-status', 'warranty-claims', 'complaints',
-                     'customer-feedback', 'customer-experience', 'crm-customers', 'crm-reminders', 'crm-tasks', 'reports', 'performance', 'technician-kpi'],
+                     'customer-feedback', 'customer-experience', 'crm-customers', 'crm-reminders', 'crm-tasks', 'reports', 'performance', 'technician-kpi',
+                     'inbox', 'capacity', 'integrations', 'hr'],
   service_advisor:  ['dashboard', 'notifications', 'enquiries', 'work-orders', 'job-cards', 'estimates', 'appointments', 'fleet-intake', 'invoices', 'customers', 'vehicles', 'service-status',
-                     'complaints', 'customer-feedback', 'customer-experience', 'crm-customers', 'crm-reminders', 'crm-tasks'],
+                     'complaints', 'customer-feedback', 'customer-experience', 'crm-customers', 'crm-reminders', 'crm-tasks', 'inbox', 'capacity'],
   storekeeper:      ['dashboard', 'notifications', 'store', 'estimates', 'work-orders', 'job-cards', 'parts', 'inventory'],
   part_advisor:     ['dashboard', 'notifications', 'store', 'estimates', 'work-orders', 'job-cards', 'parts', 'inventory'],
   supervisor:       ['dashboard', 'notifications', 'work-orders', 'job-cards', 'estimates', 'job-assignment', 'team-leader', 'mechanics', 'customers', 'vehicles',
-                     'service-status', 'reports', 'performance', 'technician-kpi'],
-  workshop_foreman: ['dashboard', 'notifications', 'job-cards', 'job-assignment', 'team-leader', 'mechanics', 'service-bays', 'service-status'],
-  team_leader:      ['dashboard', 'notifications', 'work-orders', 'job-cards', 'team-leader', 'job-assignment', 'mechanics', 'service-status'],
+                     'service-status', 'reports', 'performance', 'technician-kpi', 'capacity'],
+  workshop_foreman: ['dashboard', 'notifications', 'job-cards', 'job-assignment', 'team-leader', 'mechanics', 'service-bays', 'service-status', 'capacity'],
+  team_leader:      ['dashboard', 'notifications', 'work-orders', 'job-cards', 'team-leader', 'job-assignment', 'mechanics', 'service-status', 'capacity'],
 };

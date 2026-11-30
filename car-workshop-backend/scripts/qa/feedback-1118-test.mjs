@@ -70,7 +70,7 @@ try {
   const veh = (await call('POST', '/vehicles', advisor, { customer_id: fleet.id, make: 'Nissan', model: 'Sunny', year: 2020, plate_emirate: 'Dubai', plate_number: 'QAFB01', vin: 'TSTFBA00000000001' })).json?.data;
   const woId = (await call('POST', '/work-orders', advisor, { customer_id: fleet.id, vehicle_id: veh.id, customer_name: fleet.full_name, customer_phone: fleet.phone, description: 'Noise', odometer_in: 1000, payment_method: 'credit', items: [] })).json?.data?.id;
   const ti = (await call('POST', '/technical-inspections', supervisor, { work_order_id: woId })).json?.data;
-  await call('PUT', `/technical-inspections/${ti?.id}`, supervisor, { service_lines: [{ job: 'QA check', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }] });
+  await call('PUT', `/technical-inspections/${ti?.id}`, supervisor, { service_lines: [{ job: 'QA check', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }], inspection_method: 'both' });
   const tiDone = await call('PATCH', `/technical-inspections/${ti?.id}/complete`, supervisor, {});
   const rc = await call('GET', `/estimates/raise-check?work_order_id=${woId}&kind=supplementary`, advisor);
   expect('raise-check offers the fixed cost from Settings and says the main estimate is empty',

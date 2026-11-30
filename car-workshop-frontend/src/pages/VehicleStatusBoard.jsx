@@ -8,17 +8,20 @@
  * (backend lib/job-phase.js); the side panel reads the job card's own
  * workflow for one car.
  *
- *   tiles      Cars in workshop · Reception · Inspection & pricing · With
- *              customer · In work · Quality check · Ready for collection ·
- *              Closed today — clickable filters (?phase=)
- *   board      one column per step, oldest first; or a sortable list
+ * One screen, no page scroll on a computer (owner, 30 Nov 2026):
+ *   header     title · "17 cars · 3 late · 0 closed today" (late toggles
+ *              Late only) · updated · refresh · Board/List · TV
+ *   filters    one row: search, Filters panel (type, category, department,
+ *              team, step ?phase=, imported jobs), Late only, removable chips
+ *   board      one narrow column per step, oldest first, each scrolling on
+ *              its own and sized to the window; or a sortable list
  *   TV mode    full screen, no side panel, refresh every 30 s
  *   phone      step chips, search, filters in a bottom sheet, full-width cards
  *
  * Refreshes every 60 s while the tab is visible, on focus, and shortly after
  * a job changes status (socket).
  */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -34,7 +37,7 @@ import BoardFilters, { activeFilterCount } from '../components/vehicle-board/Boa
 import BoardList from '../components/vehicle-board/BoardList';
 import { useBoardActions } from '../components/vehicle-board/actions';
 import {
-  OPEN_PHASES, PHASES, PHASE_ICON, boardOrder, fmtTime, phaseBg, phaseColor, phaseLabel, readStore, stepsLabel, whoLabel, writeStore,
+  OPEN_PHASES, PHASES, boardOrder, fmtTime, phaseBg, phaseColor, phaseLabel, readStore, stepsLabel, whoLabel, writeStore,
 } from '../components/vehicle-board/board';
 import './VehicleStatusBoard.css';
 
@@ -64,6 +67,47 @@ function useDebounced(value, ms) {
   const [v, setV] = useState(value);
   useEffect(() => { const id = setTimeout(() => setV(value), ms); return () => clearTimeout(id); }, [value, ms]);
   return v;
+}
+
+/**
+ * Sizes the board to the window: sets --vsb-avail on the page to the height
+ * from the top of `ref` to the bottom of the window (less the layout's bottom
+ * padding), so the columns scroll on their own and the page does not. Measured
+ * again when the window, the header above it or the content area changes size.
+ */
+function useFitHeight(ref, headRef, active, mode) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const page = el?.closest('.vsb-page');
+    if (!active || !el || !page) {
+      page?.style.removeProperty('--vsb-avail');
+      return undefined;
+    }
+    let raf = 0;
+    const measure = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const main = el.closest('.main-content');
+        const padEnd = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        const avail = Math.max(320, Math.floor(window.innerHeight - top - padEnd));
+        page.style.setProperty('--vsb-avail', `${avail}px`);
+      });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // The header (chips wrapping) and anything the layout adds above the page
+    // (a banner) move the board; re-measuring is cheap and settles at once.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro && headRef.current) ro.observe(headRef.current);
+    const main = el.closest('.main-content');
+    if (ro && main) ro.observe(main);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
+  }, [ref, headRef, active, mode]);
 }
 
 /** "Waiting on: Storekeeper 2 · Service Advisor 1" for a column. */
@@ -242,15 +286,15 @@ export default function VehicleStatusBoard() {
   const limitOf = key => limits[key] || (phone ? PHONE_PAGE : COLUMN_PAGE);
   const effectiveView = tv ? 'board' : view;
 
+  // Phone step chips (the computer shows the columns' own counts instead).
   const tiles = [
-    { key: 'all', label: t('vehicleBoard.tile.in_workshop', 'Cars in workshop'), count: counts.in_workshop,
-      sub: counts.late ? t('vehicleBoard.tile.late_n', '{{n}} late', { n: counts.late }) : null, subTone: 'late' },
-    ...PHASES.map(p => ({
-      key: p, label: phaseLabel(t, p), count: p === 'closed' ? counts.closed_today : counts[p],
-      sub: p === 'work' && counts.parts_waiting ? t('vehicleBoard.parts_waiting_n', '{{n}} waiting for parts', { n: counts.parts_waiting }) : stepsLabel(t, p),
-      subTone: p === 'work' && counts.parts_waiting ? 'warn' : null,
-    })),
+    { key: 'all', label: t('vehicleBoard.tile.all_open', 'All open'), count: counts.in_workshop },
+    ...PHASES.map(p => ({ key: p, label: phaseLabel(t, p), count: p === 'closed' ? counts.closed_today : counts[p] })),
   ];
+
+  const mainRef = useRef(null);
+  const headRef = useRef(null);
+  useFitHeight(mainRef, headRef, !!data && !phone && status !== 'forbidden', tv);
 
   const updated = data?.generated_at ? t('vehicleBoard.updated', 'Updated {{time}}', { time: fmtTime(data.generated_at) }) : '';
 
@@ -288,38 +332,36 @@ export default function VehicleStatusBoard() {
 
   const column = p => {
     const list = byPhase[p] || [];
-    const Icon = PHASE_ICON[p];
     const isClosed = p === 'closed';
+    const name = phaseLabel(t, p);
     if (isClosed && !closedOpen && !tv) {
       return (
-        <section key={p} className="vsb-col is-collapsed" aria-label={phaseLabel(t, p)}>
+        <section key={p} className="vsb-col is-collapsed" aria-label={name}>
           <button type="button" className="vsb-col-expand" onClick={() => setClosedOpen(true)} aria-expanded="false"
             title={t('vehicleBoard.expand', 'Show')}>
             <span className="vsb-col-count" style={{ background: phaseBg(p), color: phaseColor(p) }}>{list.length}</span>
-            <span className="vsb-col-vertical">{phaseLabel(t, p)}</span>
-            <NavArrowLeft width={16} height={16} className="vsb-flip" aria-hidden="true" />
+            <span className="vsb-col-vertical">{name}</span>
+            <NavArrowLeft width={14} height={14} className="vsb-flip" aria-hidden="true" />
           </button>
         </section>
       );
     }
     const summary = waitingSummary(t, list);
+    const meta = [stepsLabel(t, p), summary].filter(Boolean).join(' · ');
     return (
-      <section key={p} className="vsb-col" aria-label={phaseLabel(t, p)} style={{ '--vsb-accent': phaseColor(p) }}>
-        <header className="vsb-col-head">
+      <section key={p} className="vsb-col" aria-label={name} style={{ '--vsb-accent': phaseColor(p) }}>
+        <header className="vsb-col-head" title={`${name} · ${meta}`}>
           <div className="vsb-col-title">
-            <Icon width={16} height={16} aria-hidden="true" style={{ color: phaseColor(p) }} />
-            <span>{phaseLabel(t, p)}</span>
+            <span className="vsb-col-name">{name}</span>
             <span className="vsb-col-count" style={{ background: phaseBg(p), color: phaseColor(p) }}>{list.length}</span>
             {isClosed && !tv && (
-              <button type="button" className="vsb-icon-btn is-sm" onClick={() => setClosedOpen(false)} aria-expanded="true"
-                aria-label={t('vehicleBoard.collapse', 'Hide')}>
-                <NavArrowRight width={16} height={16} className="vsb-flip" />
+              <button type="button" className="vsb-col-collapse" onClick={() => setClosedOpen(false)} aria-expanded="true"
+                aria-label={t('vehicleBoard.collapse', 'Hide')} title={t('vehicleBoard.collapse', 'Hide')}>
+                <NavArrowRight width={14} height={14} className="vsb-flip" />
               </button>
             )}
           </div>
-          <div className="vsb-col-meta">
-            {stepsLabel(t, p)}{summary ? <> · {summary}</> : null}
-          </div>
+          {meta && <div className="vsb-col-meta">{meta}</div>}
         </header>
         <div className="vsb-col-body">
           {list.length ? renderCards(list, p) : <div className="vsb-col-empty">{t('vehicleBoard.empty.column', 'No cars in this step')}</div>}
@@ -328,62 +370,111 @@ export default function VehicleStatusBoard() {
     );
   };
 
+  // "17 cars · 3 late · 2 waiting for parts · 0 closed today": what the KPI
+  // tiles used to say, in one line. "late" toggles Late only.
+  const sep = <span className="vsb-totals-sep" aria-hidden="true">·</span>;
+  const totals = data && status !== 'forbidden' ? (
+    <p className="vsb-totals">
+      <span>{t('vehicleBoard.total.cars', { count: counts.in_workshop ?? 0, defaultValue: '{{count}} cars', defaultValue_one: '{{count}} car', defaultValue_other: '{{count}} cars' })}</span>
+      {(counts.late > 0 || filters.late) && (
+        <>
+          {sep}
+          {tv ? (
+            <span className="vsb-totals-late is-static">{t('vehicleBoard.tile.late_n', '{{n}} late', { n: counts.late ?? 0 })}</span>
+          ) : (
+            <button type="button" className={`vsb-totals-late${filters.late ? ' is-on' : ''}`} aria-pressed={!!filters.late}
+              onClick={() => setFilter('late', !filters.late)}
+              title={filters.late ? t('vehicleBoard.total.show_all', 'Show all cars') : t('vehicleBoard.filter.late_only', 'Late only')}>
+              {t('vehicleBoard.tile.late_n', '{{n}} late', { n: counts.late ?? 0 })}
+            </button>
+          )}
+        </>
+      )}
+      {counts.parts_waiting > 0 && (
+        <>{sep}<span className="is-warn">{t('vehicleBoard.parts_waiting_n', '{{n}} waiting for parts', { n: counts.parts_waiting })}</span></>
+      )}
+      {sep}
+      <span>{t('vehicleBoard.total.closed_today', '{{n}} closed today', { n: counts.closed_today ?? 0 })}</span>
+    </p>
+  ) : null;
+
   // ── Render ─────────────────────────────────────────────────────
   return (
     <div className={`vsb-page${tv ? ' is-tv' : ''}${phone ? ' is-phone' : ''}`}>
       <Toast toasts={toasts} />
 
-      {tv ? (
-        <header className="vsb-tv-head">
-          <div className="vsb-tv-title">
-            <Car width={28} height={28} aria-hidden="true" />
-            <h1>{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
-          </div>
-          <div className="vsb-tv-clock" aria-live="off">{fmtTime(clock)}</div>
-          <div className="vsb-tv-side">
-            <span className="vsb-muted">{updated}</span>
-            <button type="button" className="vsb-btn" onClick={exitTv}><Xmark width={18} height={18} /> {t('vehicleBoard.exit_tv', 'Exit TV mode')}</button>
-          </div>
-        </header>
-      ) : phone ? (
-        <header className="vsb-phone-head">
-          <div>
-            <h1 className="vsb-phone-title">{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
-            {updated && <div className="vsb-muted vsb-small">{updated}</div>}
-          </div>
-          <button type="button" className="vsb-icon-btn is-outline" onClick={() => load()} disabled={refreshing}
-            aria-label={t('vehicleBoard.refresh', 'Refresh')}>
-            <Refresh width={20} height={20} className={refreshing ? 'vsb-spin' : ''} />
-          </button>
-        </header>
-      ) : (
-        <div className="module-hero">
-          <div className="module-hero-left">
-            <div className="module-hero-icon"><Car width={26} height={26} /></div>
-            <div>
-              <h1 className="module-hero-title">{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
-              <p className="module-hero-sub">{t('vehicleBoard.subtitle', 'Every car in the workshop, by process step')}</p>
+      <div className="vsb-top" ref={headRef}>
+        {tv ? (
+          <header className="vsb-tv-head">
+            <div className="vsb-tv-title">
+              <Car width={24} height={24} aria-hidden="true" />
+              <h1>{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
+              {totals}
             </div>
-          </div>
-          <div className="module-hero-actions">
-            {updated && <span className="vsb-updated">{updated}</span>}
-            <button type="button" className="module-btn module-btn-outline" onClick={() => load()} disabled={refreshing}>
-              <Refresh width={16} height={16} className={refreshing ? 'vsb-spin' : ''} /> {t('vehicleBoard.refresh', 'Refresh')}
+            <div className="vsb-tv-clock" aria-live="off">{fmtTime(clock)}</div>
+            <div className="vsb-tv-side">
+              <span className="vsb-muted">{updated}</span>
+              <button type="button" className="vsb-tbtn" onClick={exitTv}><Xmark width={16} height={16} /> {t('vehicleBoard.exit_tv', 'Exit TV mode')}</button>
+            </div>
+          </header>
+        ) : phone ? (
+          <header className="vsb-phone-head">
+            <div className="vsb-phone-head-main">
+              <h1 className="vsb-phone-title">{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
+              {updated && <div className="vsb-muted vsb-small">{updated}</div>}
+            </div>
+            <button type="button" className="vsb-icon-btn is-outline" onClick={() => load()} disabled={refreshing}
+              aria-label={t('vehicleBoard.refresh', 'Refresh')}>
+              <Refresh width={20} height={20} className={refreshing ? 'vsb-spin' : ''} />
             </button>
-            <div className="vsb-seg" role="group" aria-label={t('vehicleBoard.view', 'View')}>
-              <button type="button" className={view === 'board' ? 'is-on' : ''} aria-pressed={view === 'board'} onClick={() => setView('board')}>
-                <ViewColumns3 width={16} height={16} /> {t('vehicleBoard.view_board', 'Board')}
+          </header>
+        ) : (
+          <header className="vsb-head">
+            <div className="vsb-head-main">
+              <span className="vsb-head-icon" aria-hidden="true"><Car width={17} height={17} /></span>
+              <h1 className="vsb-title">{t('vehicleBoard.title', 'Vehicle Status Board')}</h1>
+              {totals}
+            </div>
+            <div className="vsb-head-actions">
+              {updated && <span className="vsb-updated">{updated}</span>}
+              <button type="button" className="vsb-ibtn" onClick={() => load()} disabled={refreshing}
+                aria-label={t('vehicleBoard.refresh', 'Refresh')} title={t('vehicleBoard.refresh', 'Refresh')}>
+                <Refresh width={16} height={16} className={refreshing ? 'vsb-spin' : ''} />
               </button>
-              <button type="button" className={view === 'list' ? 'is-on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>
-                <List width={16} height={16} /> {t('vehicleBoard.view_list', 'List')}
+              <div className="vsb-seg" role="group" aria-label={t('vehicleBoard.view', 'View')}>
+                <button type="button" className={view === 'board' ? 'is-on' : ''} aria-pressed={view === 'board'} onClick={() => setView('board')}>
+                  <ViewColumns3 width={15} height={15} aria-hidden="true" /> {t('vehicleBoard.view_board', 'Board')}
+                </button>
+                <button type="button" className={view === 'list' ? 'is-on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>
+                  <List width={15} height={15} aria-hidden="true" /> {t('vehicleBoard.view_list', 'List')}
+                </button>
+              </div>
+              <button type="button" className="vsb-ibtn" onClick={enterTv}
+                aria-label={t('vehicleBoard.tv_mode', 'TV mode')} title={t('vehicleBoard.tv_mode', 'TV mode')}>
+                <Tv width={16} height={16} />
               </button>
             </div>
-            <button type="button" className="module-btn module-btn-outline" onClick={enterTv}>
-              <Tv width={16} height={16} /> {t('vehicleBoard.tv_mode', 'TV mode')}
-            </button>
-          </div>
-        </div>
-      )}
+          </header>
+        )}
+
+        {data && status !== 'forbidden' && phone && (
+          <nav ref={chipsRef} className="vsb-phase-chips" aria-label={t('vehicleBoard.steps_nav', 'Process steps')}>
+            {tiles.map(tile => (
+              <button key={tile.key} type="button" className={`vsb-phase-chip${phase === tile.key ? ' is-on' : ''}`}
+                aria-pressed={phase === tile.key} onClick={() => setPhase(tile.key)}
+                style={tile.key !== 'all' ? { '--vsb-accent': phaseColor(tile.key) } : undefined}>
+                {tile.label}
+                <span className="vsb-chip-count">{tile.count ?? 0}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
+        {data && status !== 'forbidden' && !tv && (
+          <BoardFilters filters={filters} setFilter={setFilter} clearFilters={clearFilters} counts={counts} items={items} liveSince={data.process_live_since}
+            teamLeaders={data.team_leaders} canFilterTeam={!!data.you?.can_filter_team} phone={phone} phase={phase} setPhase={setPhase} />
+        )}
+      </div>
 
       {status === 'loading' && !data && (
         <div className="vsb-state"><span className="vsb-spinner" aria-hidden="true" />{t('vehicleBoard.loading', 'Loading…')}</div>
@@ -402,38 +493,7 @@ export default function VehicleStatusBoard() {
       )}
 
       {data && status !== 'forbidden' && (
-        <>
-          {/* Tiles (desktop, tablet) or step chips (phone) */}
-          {phone ? (
-            <nav ref={chipsRef} className="vsb-phase-chips" aria-label={t('vehicleBoard.steps_nav', 'Process steps')}>
-              {tiles.map(tile => (
-                <button key={tile.key} type="button" className={`vsb-phase-chip${phase === tile.key ? ' is-on' : ''}`}
-                  aria-pressed={phase === tile.key} onClick={() => setPhase(tile.key)}
-                  style={tile.key !== 'all' ? { '--vsb-accent': phaseColor(tile.key) } : undefined}>
-                  {tile.key === 'all' ? t('vehicleBoard.tile.all_open', 'All open') : tile.label}
-                  <span className="vsb-chip-count">{tile.count ?? 0}</span>
-                </button>
-              ))}
-            </nav>
-          ) : !tv && (
-            <div className="vsb-tiles" role="group" aria-label={t('vehicleBoard.steps_nav', 'Process steps')}>
-              {tiles.map(tile => (
-                <button key={tile.key} type="button" className={`vsb-tile${phase === tile.key ? ' is-on' : ''}`}
-                  aria-pressed={phase === tile.key} onClick={() => setPhase(phase === tile.key && tile.key !== 'all' ? 'all' : tile.key)}
-                  style={{ '--vsb-accent': tile.key === 'all' ? 'var(--primary, #1e3a6b)' : phaseColor(tile.key) }}>
-                  <span className="vsb-tile-label">{tile.label}</span>
-                  <span className="vsb-tile-count">{tile.count ?? 0}</span>
-                  {tile.sub && <span className={`vsb-tile-sub${tile.subTone ? ` is-${tile.subTone}` : ''}`}>{tile.sub}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!tv && (
-            <BoardFilters filters={filters} setFilter={setFilter} clearFilters={clearFilters} counts={counts} items={items} liveSince={data.process_live_since}
-              teamLeaders={data.team_leaders} canFilterTeam={!!data.you?.can_filter_team} phone={phone} />
-          )}
-
+        <div className="vsb-main" ref={mainRef}>
           {refreshing && <div className="vsb-progress" aria-hidden="true" />}
 
           {phone ? (
@@ -454,7 +514,7 @@ export default function VehicleStatusBoard() {
           ) : visible.length ? (
             <div className="vsb-grid">{renderCards(visible, phase)}</div>
           ) : <Empty />}
-        </>
+        </div>
       )}
 
       {selected && !tv && (

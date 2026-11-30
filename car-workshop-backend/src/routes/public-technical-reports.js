@@ -25,7 +25,7 @@
 import express from 'express';
 import { query } from '../lib/database.js';
 import { inspectionLinkLimiter } from '../lib/rate-limits.js';
-import { JOB_TYPES } from '../lib/intake-rules.js';
+import { jobTypesFor, jobTypeLabelFor } from '../lib/intake-rules.js';
 
 const router = express.Router();
 router.use(inspectionLinkLimiter);
@@ -33,7 +33,7 @@ router.use(inspectionLinkLimiter);
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 
 const REPORT_SELECT = `
-  SELECT ti.id, ti.work_order_id, ti.status, ti.service_lines, ti.completed_at,
+  SELECT ti.id, ti.workshop_id, ti.work_order_id, ti.status, ti.service_lines, ti.completed_at, ti.inspection_method,
          wo.work_order_number, wo.status AS wo_status,
          v.make, v.model, v.year, v.plate_number, v.vin,
          w.name AS workshop_name, w.phone AS workshop_phone, w.logo_url AS workshop_logo, w.settings AS workshop_settings
@@ -64,6 +64,8 @@ export function customerReportView(row) {
     report: {
       work_order_number: row.work_order_number,
       completed_at: row.completed_at,
+      // How the vehicle was inspected (client feedback, 27 Nov 2026, point 7).
+      inspection_method: row.inspection_method || null,
       vehicle: {
         make: row.make || null, model: row.model || null, year: row.year || null, plate: row.plate_number || null,
         vin_last6: row.vin ? String(row.vin).slice(-6) : null,
@@ -71,13 +73,18 @@ export function customerReportView(row) {
       lines: (Array.isArray(lines) ? lines : []).map(l => ({
         job: l?.job || '',
         service_type: l?.service_type || null,
-        service_type_label: JOB_TYPES[l?.service_type] || null,
-        labour: l?.labour || null,
-        parts: (Array.isArray(l?.parts) ? l.parts : []).map(p => p?.description).filter(Boolean).map(name => ({ name })),
+        // The workshop's name for the type (Settings → Categories, 30 Nov 2026); call warmLabels(row) first.
+        service_type_label: l?.service_type ? jobTypeLabelFor(row.workshop_id, l.service_type) : null,
+        // Only the jobs selected (client feedback, 27 Nov 2026, point 9).
+        labour: null,
+        parts: [],
       })),
     },
   };
 }
+
+/** Load the workshop's job type names, so customerReportView() labels its lines with them. */
+const warmLabels = row => (row?.workshop_id ? jobTypesFor(row.workshop_id).catch(() => null) : null);
 
 /** The completed report of a customer's own job, as the portal shows it (null when there is none to show). */
 export async function customerTechnicalReport(workOrderId, workshopId) {
@@ -85,6 +92,7 @@ export async function customerTechnicalReport(workOrderId, workshopId) {
     `${REPORT_SELECT} WHERE ti.work_order_id = ? AND ti.workshop_id = ? AND ti.status = 'completed' AND wo.status <> 'cancelled'`,
     [workOrderId, workshopId]);
   if (!row) return null;
+  await warmLabels(row);
   const { report } = customerReportView(row);
   return { id: row.id, ...report };
 }
@@ -103,6 +111,7 @@ router.get('/:token', async (req, res) => {
       return res.status(409).json({ success: false, code: 'REPORT_UPDATING', workshop,
         message: 'The workshop is updating this report. Please check again later.' });
     }
+    await warmLabels(row);
     res.json({ success: true, ...customerReportView(row) });
   } catch (err) {
     console.error('GET /public/technical-reports/:token error:', err);

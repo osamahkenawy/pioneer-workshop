@@ -182,7 +182,7 @@ export default function Invoices() {
   const fmtMoney = (v) => Number(v || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const statCards = [
-    { label: t('invoices.stats.total'), value: `${cur} ${fmtMoney(totalAmount)}`, sub: t('invoices.invoices_count', { count: Number(stats?.total || 0).toLocaleString('en-AE') }), cardColor: 'primary', bg: '#fff7ed', iconColor: '#f97316', Icon: DollarCircle },
+    { label: t('invoices.stats.total'), value: `${cur} ${fmtMoney(totalAmount)}`, sub: t('invoices.invoices_count', { count: Number(stats?.total || 0).toLocaleString('en-AE') }), cardColor: 'primary', bg: '#fef4f1', iconColor: '#cf3f26', Icon: DollarCircle },
     { label: t('invoices.stats.collected'), value: `${cur} ${fmtMoney(paidAmount)}`, sub: t('invoices.collection_rate', { rate: paidPct }), cardColor: 'success', bg: '#dcfce7', iconColor: '#16a34a', Icon: CheckCircleSolid },
     { label: t('invoices.stats.pending'), value: `${cur} ${fmtMoney(pendingAmount)}`, sub: t('invoices.invoices_count', { count: Number(stats?.pending_count || 0).toLocaleString('en-AE') }), cardColor: 'warning', bg: '#fef3c7', iconColor: '#d97706', Icon: ClockSolid },
     { label: t('invoices.stats.overdue'), value: `${cur} ${fmtMoney(overdueAmount)}`, sub: t('invoices.invoices_count', { count: Number(stats?.overdue_count || 0).toLocaleString('en-AE') }), cardColor: 'danger', bg: '#fee2e2', iconColor: '#ef4444', Icon: WarningTriangle },
@@ -280,7 +280,7 @@ export default function Invoices() {
               outline: 'none',
               transition: 'border-color 0.2s, box-shadow 0.2s',
             }}
-            onFocus={e => { e.target.style.borderColor = '#f97316'; e.target.style.boxShadow = '0 0 0 3px rgba(249,115,22,0.08)'; }}
+            onFocus={e => { e.target.style.borderColor = '#cf3f26'; e.target.style.boxShadow = '0 0 0 3px rgba(207, 63, 38,0.08)'; }}
             onBlur={e => { e.target.style.borderColor = '#e0e0e0'; e.target.style.boxShadow = 'none'; }}
           />
         </div>
@@ -369,14 +369,14 @@ export default function Invoices() {
 /* ═══════════════════════════ SUB-COMPONENTS ═══════════════════════════ */
 
 /* ── Filter Pill ── */
-function FilterPill({ active, onClick, color = '#f97316', children }) {
+function FilterPill({ active, onClick, color = '#cf3f26', children }) {
   return (
     <button onClick={onClick} style={{
       height: 38,
       padding: '0 14px',
       borderRadius: 10,
       border: active ? `1px solid ${color}` : '1px solid #e0e0e0',
-      background: active ? (color === '#f97316' ? '#fff7ed' : `${color}15`) : '#fff',
+      background: active ? (color === '#cf3f26' ? '#fef4f1' : `${color}15`) : '#fff',
       color: active ? color : '#64748b',
       cursor: 'pointer',
       fontSize: 13,
@@ -400,9 +400,9 @@ function PgBtn({ active, disabled, onClick, children }) {
       height: 34,
       padding: '0 10px',
       borderRadius: 8,
-      border: active ? '1px solid #f97316' : '1px solid #e2e8f0',
-      background: active ? '#fff7ed' : '#fff',
-      color: active ? '#f97316' : disabled ? '#cbd5e1' : '#64748b',
+      border: active ? '1px solid #cf3f26' : '1px solid #e2e8f0',
+      background: active ? '#fef4f1' : '#fff',
+      color: active ? '#cf3f26' : disabled ? '#cbd5e1' : '#64748b',
       cursor: disabled ? 'default' : 'pointer',
       fontSize: 13,
       fontWeight: active ? 700 : 500,
@@ -772,7 +772,7 @@ function DetailModal({ invoice, loading, onClose, onDownload, onStatusChange, fm
                     padding: '12px 18px',
                     borderRadius: 10,
                     border: 'none',
-                    background: 'linear-gradient(135deg, #f97316 0%, #159fd9 100%)',
+                    background: 'linear-gradient(135deg, #cf3f26 0%, #159fd9 100%)',
                     color: '#fff',
                     fontSize: 14,
                     fontWeight: 700,
@@ -781,7 +781,7 @@ function DetailModal({ invoice, loading, onClose, onDownload, onStatusChange, fm
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 8,
-                    boxShadow: '0 2px 8px rgba(249,115,22,0.3)',
+                    boxShadow: '0 2px 8px rgba(207, 63, 38,0.3)',
                     transition: 'all 0.2s',
                   }}
                 >

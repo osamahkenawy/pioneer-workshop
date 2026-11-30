@@ -45,7 +45,7 @@ import { query, execute } from '../lib/database.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { logAudit } from '../lib/audit.js';
 import { can, isManagerRole, requireCapability } from '../lib/roles.js';
-import { JOB_TYPES } from '../lib/intake-rules.js';
+import { jobTypesFor, jobTypeLabelMap, jobTypeRefusal } from '../lib/intake-rules.js';
 import { notifyMechanic } from '../lib/workflow.js';
 import { partsRequestMissing, approvedPartsLines } from '../lib/parts-request.js';
 import { customerApprovalMissing, CUSTOMER_APPROVAL_REQUIRED } from '../lib/job-card-approval.js';
@@ -120,7 +120,7 @@ function technicianGate({ req, task, m, avail, override, reason }) {
   const leader = teamLeaderId(req);
   if (leader && Number(m.team_leader_id) !== leader) return refusal(403, 'NOT_YOUR_TEAM', `${m.full_name} is not on your team.`);
   if (qualifiedFor(skillsOf(m), task.service_type)) return { overrideReason: null };
-  const typeLabel = JOB_TYPES[task.service_type] || task.service_type;
+  const typeLabel = task.service_type_label || task.service_type;
   const why = skillsOf(m) === null ? `${m.full_name} has no skills recorded yet (Technicians page)` : `${m.full_name} is not qualified for ${typeLabel}`;
   const manager = isManagerRole(req.user);
   const text = String(reason || '').trim().slice(0, 255);
@@ -185,6 +185,10 @@ router.get('/', async (req, res) => {
     if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
     await syncJobTasks({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
     const tasks = await listJobTasks({ workOrderId: wo.id, workshopId: req.workshopId });
+    // The service types to offer (the workshop's active job types, Settings), and the labels of those its jobs carry.
+    const jobTypes = await jobTypesFor(req.workshopId);
+    const onJobs = new Set(tasks.map(x => x.service_type).filter(Boolean));
+    const serviceTypes = jobTypeLabelMap(jobTypes.filter(x => x.active || onJobs.has(x.key)));
 
     const canAssign = can(req.user, 'job.assign');
     const leader = teamLeaderId(req);
@@ -200,7 +204,7 @@ router.get('/', async (req, res) => {
     res.json({
       success: true,
       data: {
-        tasks, technicians, service_types: JOB_TYPES,
+        tasks, technicians, service_types: serviceTypes,
         can_assign: canAssign, can_override: canAssign && isManagerRole(req.user),
         can_request_parts: can(req.user, 'parts.request'),
         team_only: !!leader, prefer_team_leader_id: preferTeam, closed,
@@ -258,7 +262,7 @@ router.patch('/:id/technician', requireCapability('job.assign'), async (req, res
     await writeTaskTechnician({ req, task, m, overrideReason });
     await firstTechnician({ req, wo, m, note: `${task.job_name} assigned to ${m.full_name}` });
 
-    const typeLabel = task.service_type ? JOB_TYPES[task.service_type] || task.service_type : null;
+    const typeLabel = task.service_type ? task.service_type_label || task.service_type : null;
     await notifyMechanic(req.workshopId, m.id, {
       title: `Job assigned: ${wo.work_order_number} · ${task.job_name}`,
       body: `${task.job_name}${typeLabel ? ` (${typeLabel})` : ''} on job card ${task.job_card_number}. Scan the job's barcode at the station when you start and when you finish.`,
@@ -412,7 +416,11 @@ router.patch('/:id/service-type', requireCapability('job.assign'), async (req, r
     const task = await getJobTask(Number(req.params.id), req.workshopId);
     if (!task) return res.status(404).json({ success: false, message: 'Job not found' });
     const type = String(req.body?.service_type || '').trim().toLowerCase();
-    if (!JOB_TYPES[type]) return res.status(400).json({ success: false, code: 'SERVICE_TYPE_INVALID', message: `The service type must be one of: ${Object.values(JOB_TYPES).join(', ')}.` });
+    // One of the workshop's active job types (Settings) — or the job's own, though inactive since.
+    const jobTypes = await jobTypesFor(req.workshopId);
+    if (type !== task.service_type && !jobTypes.some(x => x.active && x.key === type)) {
+      return res.status(400).json({ success: false, code: 'SERVICE_TYPE_INVALID', message: jobTypeRefusal([type], jobTypes, 'The service type') });
+    }
     if (['done', 'cancelled'].includes(task.status)) return res.status(409).json({ success: false, message: `This job is ${task.status}.` });
     await execute('UPDATE job_card_tasks SET service_type = ? WHERE id = ? AND workshop_id = ?', [type, task.id, req.workshopId]);
     await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'SERVICE_TYPE', entityType: 'job_card_tasks', entityId: task.id,

@@ -4,9 +4,11 @@
  *
  * Client meeting, 3 Nov 2026, point 13: availability (shifts, leave,
  * absence) will come from the HR system. Until it is connected a technician
- * is available when their record is active. Everything that offers or
- * assigns a technician per job (lib/job-tasks.js, routes/job-tasks.js) asks
- * here, so the HR feed plugs in at this one place.
+ * is available when their record is active and they are not on full-day
+ * leave today (technician_leave — entered on the Capacity page now, fed by
+ * the HR system later through lib/technician-leave.js syncHrLeave).
+ * Everything that offers or assigns a technician per job (lib/job-tasks.js,
+ * routes/job-tasks.js) asks here, so the HR feed plugs in at this one place.
  *
  * technicianRoster() is what the technician picker shows (client feedback,
  * 16 Nov 2026, point 4: "it doesn't show me the availability"): each
@@ -14,19 +16,26 @@
  * their team and their skills — one call, worked out on the server.
  */
 import { query } from './database.js';
+import { onFullDayLeave } from './technician-leave.js';
 
 /**
  * Map of mechanic id → { available, reason } for the ids given (unknown ids
- * are left out). `reason` says why not, for the screen.
+ * are left out). `reason` says why not, for the screen ('inactive',
+ * 'on leave'); `leave` is the leave row when on leave.
  */
 export async function technicianAvailability(mechanicIds, workshopId) {
   const ids = [...new Set((mechanicIds || []).map(Number).filter(Boolean))];
   if (!ids.length) return new Map();
-  const rows = await query('SELECT id, is_active FROM mechanics WHERE workshop_id = ? AND id IN (?)', [workshopId, ids]);
-  // HR system: look up today's shift / leave here and fold it into `available`.
-  return new Map(rows.map(r => [r.id, Number(r.is_active)
-    ? { available: true, reason: null }
-    : { available: false, reason: 'inactive' }]));
+  const [rows, leave] = await Promise.all([
+    query('SELECT id, is_active FROM mechanics WHERE workshop_id = ? AND id IN (?)', [workshopId, ids]),
+    // Today's full-day leave (partial leave still leaves them available).
+    onFullDayLeave(ids, workshopId),
+  ]);
+  return new Map(rows.map(r => [r.id, !Number(r.is_active)
+    ? { available: false, reason: 'inactive' }
+    : leave.has(r.id)
+      ? { available: false, reason: 'on leave', leave: leave.get(r.id) }
+      : { available: true, reason: null }]));
 }
 
 /** Job card statuses a technician works on (as lib/job-tasks.js). */
@@ -45,12 +54,13 @@ function skillsOf(v) {
  *
  * Each: { id, full_name, specialty, skills (service type keys, null = not
  * recorded), team_leader_id, team_leader_name, state, available,
- * unavailable_reason, running, open_jobs, booked_min_today, worked_min_today }
+ * unavailable_reason, on_leave ({ type, label, until } or null), running, open_jobs,
+ * booked_min_today, worked_min_today }
  *
  * state:
  *   working    a clock of theirs is running (`running` says on which job, since when)
  *   on_break   mechanics.status on_break
- *   off        offline, or not available (HR)
+ *   off        offline, or not available (inactive, on full-day leave today)
  *   busy       has open jobs (not finished, on live work) but no clock running
  *   available  nothing open
  * mechanics.status is self-reported and drifts, so 'busy' there is not
@@ -134,6 +144,7 @@ export async function technicianRoster({ workshopId, leaderId = null }) {
       id: m.id, full_name: m.full_name, specialty: m.specialty || null, skills: skillsOf(m.skills),
       team_leader_id: m.team_leader_id || null, team_leader_name: m.team_leader_name || null,
       state, available: a.available, unavailable_reason: a.available ? null : a.reason,
+      on_leave: a.leave ? { type: a.leave.leave_type, label: a.leave.label, until: a.leave.end_date } : null,
       running: run ? {
         since: run.clock_in, job_name: run.job_name || null, job_card_number: run.job_card_number,
         work_order_id: run.work_order_id, work_order_number: run.work_order_number,

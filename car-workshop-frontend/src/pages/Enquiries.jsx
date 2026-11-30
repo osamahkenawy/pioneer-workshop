@@ -28,8 +28,8 @@ import { MakeSelect, ModelSelect } from '../components/MakeModelSelect';
  * free-text vehicle and plate they were logged with.
  */
 
-const NAVY = '#1e3a6b';
-const ORANGE = '#f97316';
+const NAVY = '#244066';
+const ORANGE = '#cf3f26';
 
 const CHANNELS = {
   owned_repeat:     { label: 'Owned & repeat',   color: '#1C6B52', bg: '#E7F0EB', desc: 'Reminder, returning customer, referral' },
@@ -530,8 +530,8 @@ export function ConvertModal({ enquiry, onClose, onSaved }) {
 
 const st = {
   primaryBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: 'none',
-    background: `linear-gradient(135deg,${ORANGE},#ea580c)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
-    boxShadow: '0 4px 14px rgba(249,115,22,0.3)' },
+    background: `linear-gradient(135deg,${ORANGE},#b9381f)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
+    boxShadow: '0 4px 14px rgba(207, 63, 38,0.3)' },
   ghostBtn: { padding: '10px 18px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
   smallBtn: { display: 'flex', alignItems: 'center', gap: 4, padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0',
     background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' },
@@ -550,7 +550,7 @@ const st = {
   checkChip: { display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10,
     borderWidth: 1.5, borderStyle: 'solid', borderColor: '#e2e8f0',
     background: '#fff', color: '#334155', cursor: 'pointer', fontSize: 13.5, fontWeight: 600, userSelect: 'none' },
-  checkChipOn: { borderColor: ORANGE, background: '#fff7ed', color: '#c2410c' },
+  checkChipOn: { borderColor: ORANGE, background: '#fef4f1', color: '#a3311b' },
   // z-index must clear the sidebar (1065) and topbar (1060) in Layout.css.
   overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16 },
   modal: { background: '#fff', borderRadius: 20, width: '100%', maxWidth: 620, maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 24px 70px rgba(0,0,0,0.28)' },

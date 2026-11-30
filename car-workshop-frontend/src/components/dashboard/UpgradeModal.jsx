@@ -432,10 +432,10 @@ export default function UpgradeModal({ onClose, triggerReason = null, supportInf
               )}
 
               {/* Summary */}
-              <div style={{ borderTop: '2px solid #f97316', paddingTop: 14 }}>
+              <div style={{ borderTop: '2px solid #cf3f26', paddingTop: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span style={{ fontSize: 15, fontWeight: 700, color: '#1e293b' }}>Due Now (Prorated)</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: '#f97316' }}>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: '#cf3f26' }}>
                     {p.currency || 'AED'} {p.proration.amount_due_now.toFixed(2)}
                   </span>
                 </div>
@@ -484,7 +484,7 @@ export default function UpgradeModal({ onClose, triggerReason = null, supportInf
               disabled={confirmingUpgrade}
               style={{
                 flex: 2, padding: '12px', borderRadius: 10, border: 'none',
-                background: confirmingUpgrade ? '#9ca3af' : (p.is_upgrade ? '#f97316' : '#8b5cf6'),
+                background: confirmingUpgrade ? '#9ca3af' : (p.is_upgrade ? '#cf3f26' : '#8b5cf6'),
                 color: '#fff', fontSize: 14, fontWeight: 700, cursor: confirmingUpgrade ? 'not-allowed' : 'pointer',
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
               }}

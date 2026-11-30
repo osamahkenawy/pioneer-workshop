@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useRef, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { canDo } from '../lib/permissions';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import {
   Clock, MapPin, User, Phone, Building, Download, ArrowRight,
   WarningTriangle, CheckCircle, DollarCircle, Box3dPoint, Page,
   Prohibition, Group, OpenNewWindow, ShareAndroid, Printer, Wrench, SendMail,
-  ClipboardCheck, ViewGrid, Undo,
+  ClipboardCheck, ViewGrid, Undo, MoreHoriz,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { TableSkeleton } from '../components/Loader';
@@ -89,8 +90,15 @@ function normaliseStatusFilter(value) {
   return f ? f.key : list.join(',');
 }
 
-const INPUT  = { width:'100%', padding:'10px 13px', borderRadius:9, border:'1px solid #e2e8f0', fontSize:14, boxSizing:'border-box', outline:'none' };
+const INPUT  = { width:'100%', padding:'10px 13px', borderRadius:9, border:'1px solid #E2E8F0', fontSize:14, boxSizing:'border-box', outline:'none' };
 const LIMIT  = 10;
+/* /job-cards?stage=inspection (the menu's "Inspection job cards"): the jobs
+   whose main job card is still the Inspection job card (not converted). The
+   API has no such filter, so the newest INSPECTION_SCAN job cards are loaded
+   and filtered here. */
+const INSPECTION_SCAN = 500;
+// Open jobs only: a closed or cancelled job is no longer at the inspection.
+const isInspectionCard = (o) => !!o.main_job_card_number && !o.main_job_card_converted_at && !['completed', 'cancelled'].includes(o.status);
 
 /* ══════════════════════════════════════════════════════════════
    HELPERS
@@ -189,6 +197,66 @@ const WhatsAppButton = ({ phone, order, style = {}, size = 'normal', workshopNam
   );
 };
 
+/* The row's "…" menu (Traseallo Orders: one menu per row, not a strip of
+   buttons). Fixed to the viewport through a portal, so the table's scroll box
+   never clips it; opens upwards near the bottom of the screen. */
+function RowMenu({ items, label }) {
+  const [pos, setPos] = useState(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  useEffect(() => {
+    if (!pos) return undefined;
+    const onDown = (e) => {
+      if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return;
+      setPos(null);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') setPos(null); };
+    const onScroll = () => setPos(null);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [pos]);
+  const shown = items.filter(Boolean);
+  if (!shown.length) return null;
+  const toggle = (e) => {
+    e.stopPropagation();
+    if (pos) { setPos(null); return; }
+    const r = btnRef.current.getBoundingClientRect();
+    const rtl = document.documentElement.dir === 'rtl';
+    const up = r.bottom > window.innerHeight - 320;
+    setPos({
+      ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+      ...(rtl ? { left: r.left } : { right: window.innerWidth - r.right }),
+    });
+  };
+  return (
+    <>
+      <button ref={btnRef} type="button" className="pk-iconbtn" onClick={toggle}
+        aria-haspopup="menu" aria-expanded={!!pos} aria-label={label} title={label}>
+        <MoreHoriz width={16} height={16} />
+      </button>
+      {pos && createPortal(
+        <div ref={menuRef} className="sh-menu" role="menu" style={{ position: 'fixed', zIndex: 1200, ...pos }}
+          onClick={e => e.stopPropagation()}>
+          {shown.map(item => (
+            <button key={item.key} type="button" role="menuitem"
+              className={`sh-menu-item${item.danger ? ' sh-menu-item--danger' : ''}`}
+              onClick={() => { setPos(null); item.onClick(); }}>
+              {item.icon}{item.label}
+            </button>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
 /* ══════════════════════════════════════════════════════════════
    SUB-COMPONENTS
    ══════════════════════════════════════════════════════════════ */
@@ -205,18 +273,17 @@ function Avatar({ name, size = 44 }) {
   );
 }
 
-function KPICard({ icon: Icon, label, value, sub, color }) {
+/* A number card (Traseallo "Dispatch/KpiFilter"): label with a
+   coloured dot, the number, one line under it. With onClick it filters the list. */
+function KPICard({ label, value, sub, color, on = false, onClick }) {
+  const Tag = onClick ? 'button' : 'div';
+  const shown = value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value;
   return (
-    <div style={{ background:'#fff', borderRadius:16, padding:'16px 18px', flex:1, minWidth:0,
-      boxShadow:'0 1px 4px rgba(0,0,0,0.08)', borderTop:`3px solid ${color}` }}>
-      <div style={{ width:34, height:34, borderRadius:10, background:color+'18',
-        display:'flex', alignItems:'center', justifyContent:'center', marginBottom:10 }}>
-        <Icon width={18} height={18} color={color} strokeWidth={1.8} />
-      </div>
-      <div style={{ fontSize:24, fontWeight:900, color:'#1e293b', lineHeight:1 }}>{value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value}</div>
-      <div style={{ fontSize:12, color:'#64748b', marginTop:4, fontWeight:500 }}>{label}</div>
-      {sub && <div style={{ fontSize:10, color:'#94a3b8', marginTop:2 }}>{sub}</div>}
-    </div>
+    <Tag type={onClick ? 'button' : undefined} className={`pk-num${on ? ' is-on' : ''}`} onClick={onClick} aria-pressed={onClick ? on : undefined}>
+      <span className="pk-num-label"><span className="pk-dot" style={{ background: color }} />{label}</span>
+      <span className="pk-num-value">{shown}</span>
+      {sub && <span className="pk-num-sub">{sub}</span>}
+    </Tag>
   );
 }
 
@@ -228,14 +295,58 @@ function KPICard({ icon: Icon, label, value, sub, color }) {
  * goes on in Job Cards. The work order row itself is unchanged. */
 const woSideCompleted = o => !!o?.main_job_card_number && o.status !== 'cancelled';
 
+/* Client feedback (27 Nov 2026), point 16: the estimate, the job card and
+ * the vehicle, each with where it stands, on every row. */
+const MINI = {
+  slate: { background: 'var(--slate-100)', color: 'var(--slate-600)' },
+  blue: { background: 'var(--blue-100)', color: 'var(--blue-700)' },
+  amber: { background: 'var(--amber-100)', color: 'var(--amber-700)' },
+  green: { background: 'var(--green-100)', color: 'var(--green-700)' },
+  rose: { background: 'var(--rose-100)', color: 'var(--rose-700)' },
+};
+export function progressOf(t, o) {
+  const est = {
+    draft: [t('progress.est_draft', 'Being priced'), 'amber'], sent_to_customer: [t('progress.est_sent', 'With customer'), 'blue'],
+    partially_approved: [t('progress.est_partial', 'Partly approved'), 'green'], approved: [t('progress.est_approved', 'Approved'), 'green'],
+    converted: [t('progress.est_approved', 'Approved'), 'green'], rejected: [t('progress.est_rejected', 'Rejected'), 'rose'],
+    expired: [t('progress.est_expired', 'Expired'), 'slate'],
+  }[o.estimate_status] || [t('progress.est_none', 'None'), 'slate'];
+  const jc = !o.main_job_card_number ? [t('progress.jc_none', 'Not open'), 'slate']
+    : o.main_job_card_stopped_at ? [t('progress.jc_stopped', 'Stopped at inspection'), 'rose']
+    : !o.main_job_card_converted_at ? [t('progress.jc_inspection', 'Inspection'), 'blue']
+    : ({ qc_pending: [t('progress.jc_qc', 'Quality check'), 'amber'], qc_failed: [t('progress.jc_rework', 'Rework'), 'rose'],
+         qc_passed: [t('progress.jc_passed', 'QC passed'), 'green'], ready_for_billing: [t('progress.jc_passed', 'QC passed'), 'green'],
+         billed: [t('progress.jc_closed', 'Closed'), 'green'], in_progress: [t('progress.jc_work', 'In work'), 'blue'] }[o.main_job_card_status]
+       || [t('progress.jc_main', 'Main job card'), 'blue']);
+  const veh = o.gate_pass_status === 'released' ? [t('progress.veh_released', 'Released'), 'green']
+    : o.gate_pass_status === 'pending' ? [t('progress.veh_gate', 'At the gate'), 'amber']
+    : o.vehicle_received_at || o.main_job_card_number ? [t('progress.veh_in', 'In workshop'), 'blue']
+    : o.status === 'cancelled' ? [t('progress.veh_none', '—'), 'slate']
+    : [t('progress.veh_not_received', 'Not received'), 'amber'];
+  return [
+    [t('progress.estimate_short', 'Est.'), ...est],
+    [t('progress.job_card_short', 'Card'), ...jc],
+    [t('progress.vehicle_short', 'Car'), ...veh],
+  ];
+}
+function ProgressChips({ o }) {
+  const { t } = useTranslation();
+  return (
+    <div className="pk-stack">
+      {progressOf(t, o).map(([what, label, tone]) => (
+        <span key={what} className="pk-mini" style={MINI[tone]}><b>{what}</b>{label}</span>
+      ))}
+    </div>
+  );
+}
+
 function StatusPill({ wo, woSide = false }) {
   const { t } = useTranslation();
   const done = woSide && woSideCompleted(wo);
   const tone = woTone(done ? 'completed' : wo);
   const Icon = tone.icon;
   return (
-    <span style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'4px 12px', whiteSpace:'nowrap',
-      borderRadius:20, fontSize:12, fontWeight:700, background:tone.bg, color:tone.color }}>
+    <span className="pk-chip" style={{ background:tone.bg, color:tone.color }}>
       <Icon width={12} height={12} />{done ? t('orders.wo_completed', 'Completed') : woLabel(t, wo)}
     </span>
   );
@@ -265,25 +376,25 @@ function OrderNumCell({ orderNumber }) {
     <div style={{ position: 'relative', display: 'inline-block' }}
       onMouseEnter={() => setShow(true)}
       onMouseLeave={() => setShow(false)}>
-      <div style={{ fontWeight: 700, color: '#1e293b', fontSize: 13, cursor: 'default', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ fontWeight: 700, color: '#1E293B', fontSize: 13, cursor: 'default', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
         {displayNum}
       </div>
       {show && (
         <div style={{
           position: 'absolute', [isRTL?'right':'left']: 0, top: '110%', zIndex: 9999,
-          background: '#1e293b', color: '#fff', borderRadius: 10,
+          background: '#1E293B', color: '#fff', borderRadius: 10,
           padding: '10px 14px', minWidth: 230, boxShadow: '0 8px 24px rgba(0,0,0,.22)',
           pointerEvents: 'all',
         }}
           onMouseEnter={() => setShow(true)}
           onMouseLeave={() => setShow(false)}>
           {/* Arrow */}
-          <div style={{ position: 'absolute', top: -7, [isRTL?'right':'left']: 14, width: 14, height: 14, background: '#1e293b', transform: 'rotate(45deg)', borderRadius: 2 }} />
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 5 }}>{t('orders.tooltip.work_order_number')}</div>
+          <div style={{ position: 'absolute', top: -7, [isRTL?'right':'left']: 14, width: 14, height: 14, background: '#1E293B', transform: 'rotate(45deg)', borderRadius: 2 }} />
+          <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 5 }}>{t('orders.tooltip.work_order_number')}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{
               fontFamily: 'monospace', fontSize: 14, fontWeight: 700, letterSpacing: '.03em',
-              color: '#f97316', userSelect: 'all', cursor: 'text',
+              color: '#CF3F26', userSelect: 'all', cursor: 'text',
             }}>{orderNumber}</span>
             <button
               onClick={handleCopy}
@@ -314,8 +425,8 @@ function StatusMenu({ wo, user, onChange, dark = false }) {
   const btn = {
     display:'inline-flex', alignItems:'center', gap:5, minHeight:32, padding:'5px 12px', borderRadius:8,
     fontSize:12, fontWeight:700, cursor:'pointer',
-    border: dark ? '1px solid rgba(255,255,255,0.2)' : '1px solid #e2e8f0',
-    background: dark ? 'rgba(255,255,255,0.08)' : '#fff', color: dark ? '#e2e8f0' : '#334155',
+    border: dark ? '1px solid rgba(255,255,255,0.2)' : '1px solid #E2E8F0',
+    background: dark ? 'rgba(255,255,255,0.08)' : '#fff', color: dark ? '#E2E8F0' : '#334155',
   };
   return (
     <span style={{ display:'inline-flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
@@ -329,7 +440,7 @@ function StatusMenu({ wo, user, onChange, dark = false }) {
           onChange={e => { if (e.target.value) onChange(e.target.value); }}
           style={{ ...btn, appearance:'auto', paddingInlineEnd:8 }}>
           <option value="" disabled>{t('orders.override_status', 'Override status')}…</option>
-          {targets.map(s => <option key={s} value={s} style={{ color:'#1e293b' }}>{woLabel(t, s)}</option>)}
+          {targets.map(s => <option key={s} value={s} style={{ color:'#1E293B' }}>{woLabel(t, s)}</option>)}
         </select>
       )}
     </span>
@@ -354,6 +465,11 @@ export default function WorkOrders({ mode = 'work-orders' }) {
   const fmtAED = (v) => fmtCurrency(v, cur);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const inspectionOnly = jobCardMode && searchParams.get('stage') === 'inspection';
+  const clearInspection = () => {
+    const next = new URLSearchParams(searchParams); next.delete('stage');
+    setSearchParams(next, { replace: true });
+  };
 
   /* ── Responsive breakpoint: listen for resize ── */
   const [windowW, setWindowW] = useState(window.innerWidth);
@@ -370,6 +486,9 @@ export default function WorkOrders({ mode = 'work-orders' }) {
   const [stats,      setStats]      = useState({});
   const [page,       setPage]       = useState(1);
   const [total,      setTotal]      = useState(0);
+  // Back to page 1 when the menu switches the Inspection job cards view on or off
+  const [inspectionWas, setInspectionWas] = useState(inspectionOnly);
+  if (inspectionWas !== inspectionOnly) { setInspectionWas(inspectionOnly); setPage(1); }
   /* Seeded from ?status=&date_from=&date_to= so a deep link (the Dashboard's
      status-breakdown chart drills through with one) opens already filtered.
      This has to be the INITIAL state rather than an effect: the list schedules
@@ -466,7 +585,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* data fetching */
-  useEffect(() => { fetchWorkOrders(); }, [page, filters.status, filters.stage, filters.date_from, filters.date_to, filters.work_order_type, filters.customer_id, sortBy, sortDir]);
+  useEffect(() => { fetchWorkOrders(); }, [page, filters.status, filters.stage, filters.date_from, filters.date_to, filters.work_order_type, filters.customer_id, sortBy, sortDir, inspectionOnly]);
   useEffect(() => { fetchDropdowns(); fetchStats(); }, []);
   useEffect(() => {
     clearTimeout(debounceRef.current);
@@ -493,11 +612,15 @@ export default function WorkOrders({ mode = 'work-orders' }) {
     if (isTechnician) return;
     setLoading(true);
     try {
-      const p = listParams({ page, limit: LIMIT });
+      const p = listParams(inspectionOnly ? { page: 1, limit: INSPECTION_SCAN } : { page, limit: LIMIT });
       if (sortBy)             p.append('sort_by', sortBy);
       if (sortBy)             p.append('sort_dir', sortDir);
       const res = await api.get(`/work-orders?${p}`);
-      if (res.success) {
+      if (res.success && inspectionOnly) {
+        const rows = (res.data || []).filter(isInspectionCard);
+        setWorkOrders(rows.slice((page - 1) * LIMIT, page * LIMIT));
+        setTotal(rows.length);
+      } else if (res.success) {
         setWorkOrders(res.data || []);
         setTotal(res.pagination?.total || 0);
       }
@@ -637,6 +760,14 @@ export default function WorkOrders({ mode = 'work-orders' }) {
     if (link) window.open(link, '_blank', 'noopener');
   };
 
+  // A click on a row opens the job's page (owner, 30 Nov 2026: "once I click on the row it should
+  // open the details page, no need for the drawer"). Ctrl / Cmd-click opens it in a new tab;
+  // the drawer stays under ⋯ → Quick view.
+  const openDetail = (order, e) => {
+    const to = `${base}/${order.id}`;
+    if (e?.metaKey || e?.ctrlKey) { window.open(to, '_blank', 'noopener'); return; }
+    navigate(to);
+  };
   const openDrawer = (order) => {
     setDrawer(order);
     setDrawerFull(null);
@@ -744,50 +875,36 @@ export default function WorkOrders({ mode = 'work-orders' }) {
      RENDER
      ═══════════════════════════════════════════════════════════ */
   return (
-    <div style={{ padding: _mob ? '16px' : '28px 32px', maxWidth:1400, margin:'0 auto' }}>
+    <div className="pk-page">
 
       {/* Header */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems: _mob ? 'stretch' : 'flex-start', marginBottom: _mob ? 16 : 24, flexDirection: _mob ? 'column' : 'row', gap: _mob ? 12 : 0 }}>
+      <div className="pk-head">
         <div>
-          <h2 style={{ margin:0, fontSize: _mob ? 20 : 26, fontWeight:900, color:'#1e293b' }}>{jobCardMode ? t('jobCards.title', 'Job Cards') : t('orders.title')}</h2>
-          <p style={{ margin:'4px 0 0', color:'#94a3b8', fontSize:14 }}>
+          <h2 className="pk-title">{jobCardMode ? t('jobCards.title', 'Job Cards') : t('orders.title')}</h2>
+          <p className="pk-sub">
             {jobCardMode
               ? t('jobCards.subtitle', '{{count}} job cards — the jobs past the physical inspection: technical inspection, estimate, work, quality check and handover.', { count: total })
               : total > 0 ? t('orders.subtitle_count', { count: total }) : t('orders.subtitle_empty')}
           </p>
         </div>
-        <div style={{ display:'flex', gap: _mob ? 8 : 10, flexWrap:'wrap' }}>
+        <div className="pk-actions">
           {/* Where every car is, by process step. Only for roles that hold the
               board's module (the Storekeeper does not). */}
           {hasModule(user, MODULES.vehicleBoard) && (
-            <button onClick={() => navigate('/vehicle-board')} title={t('orders.vehicle_board', 'Vehicle board')}
-              style={{ minHeight:44, padding: _mob ? '8px 12px' : '10px 16px', borderRadius:10, border:'1px solid #bfdbfe',
-                background:'#eff6ff', cursor:'pointer', fontWeight:600, fontSize: _mob ? 12 : 14,
-                color:'#1d4ed8', display:'flex', alignItems:'center', gap: _mob ? 5 : 7 }}>
+            <button className="pk-btn" onClick={() => navigate('/vehicle-board')} title={t('orders.vehicle_board', 'Vehicle board')}>
               <ViewGrid width={15} height={15} /> {t('orders.vehicle_board', 'Vehicle board')}
             </button>
           )}
           {hasModule(user, 'job-assignment') && (
-            <button onClick={() => navigate('/job-assignment')} title={t('orders.actions.job-assignment')}
-              style={{ minHeight:44, padding:'10px 16px', borderRadius:10, border:'1px solid #d9f99d',
-                background:'#f7fee7', cursor:'pointer', fontWeight:600, fontSize:14,
-                color:'#4d7c0f', display:'flex', alignItems:'center', gap:7 }}>
+            <button className="pk-btn" onClick={() => navigate('/job-assignment')} title={t('orders.actions.job-assignment')}>
               <Group width={15} height={15} /> {t('orders.actions.job-assignment')}
             </button>
           )}
-          <button onClick={exportCSV} disabled={exporting} title={t('orders.actions.export')}
-            style={{ padding:'10px 16px', borderRadius:10, border:'1px solid #e2e8f0',
-              background: exporting ? '#f8fafc' : '#fff',
-              cursor: exporting ? 'not-allowed' : 'pointer', fontWeight:600, fontSize:14,
-              color: exporting ? '#94a3b8' : '#475569',
-              display:'flex', alignItems:'center', gap:7 }}>
+          <button className="pk-btn" onClick={exportCSV} disabled={exporting} title={t('orders.actions.export')}>
             <Download width={15} height={15} /> {exporting ? t('orders.actions.exporting') : t('orders.actions.export')}
           </button>
           {labelSelected.size > 0 && (
-            <button onClick={printBatchLabels} title={t('orders.print_job_sheets', 'Print job sheets ({{count}})', { count: labelSelected.size })}
-              style={{ minHeight:44, padding:'10px 16px', borderRadius:10, border:'1px solid #fed7aa',
-                background:'#fff7ed', cursor:'pointer', fontWeight:600, fontSize:14,
-                color:'#c2410c', display:'flex', alignItems:'center', gap:7 }}>
+            <button className="pk-btn" onClick={printBatchLabels} title={t('orders.print_job_sheets', 'Print job sheets ({{count}})', { count: labelSelected.size })}>
               <Printer width={15} height={15} /> {t('orders.print_job_sheets', 'Print job sheets ({{count}})', { count: labelSelected.size })}
             </button>
           )}
@@ -797,17 +914,10 @@ export default function WorkOrders({ mode = 'work-orders' }) {
               alongside New Job Card rather than replacing it — a walk-in
               whose car is already on the ramp cannot wait on an email
               round-trip, so immediate creation stays available too. */}
-          {jobCardMode && canDo(user, 'estimate.raise') && <button onClick={() => setShowNewEstimate(true)}
-            style={{ padding:'10px 20px', borderRadius:10, border:'1.5px solid #e2e8f0',
-              background:'#fff', color:'#1e3a6b', cursor:'pointer', fontWeight:700, fontSize:14,
-              display:'flex', alignItems:'center', gap:7 }}>
+          {jobCardMode && canDo(user, 'estimate.raise') && <button className="pk-btn pk-btn--primary" onClick={() => setShowNewEstimate(true)}>
             <SendMail width={16} height={16} /> {t('dashboard.new_estimate', 'New Estimate')}
           </button>}
-          {!jobCardMode && canDo(user, 'job.open') && <button onClick={() => openNew()}
-            style={{ padding:'10px 22px', borderRadius:10, border:'none',
-              background: isAtOrderLimit ? '#9ca3af' : 'linear-gradient(135deg,#f97316,#ea580c)', color:'#fff',
-              cursor: isAtOrderLimit ? 'not-allowed' : 'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:7,
-              boxShadow: isAtOrderLimit ? 'none' : '0 4px 14px rgba(249,115,22,0.3)' }}
+          {!jobCardMode && canDo(user, 'job.open') && <button className="pk-btn pk-btn--primary" onClick={() => openNew()} style={isAtOrderLimit ? { opacity: 0.6 } : undefined}
             title={isAtOrderLimit ? `WorkOrder limit reached (${usage?.orders_this_month || '?'}/${usage?.orders_limit || '?'})` : ''}>
             <Plus width={16} height={16} /> {t('orders.new_order')}
           </button>}
@@ -838,19 +948,19 @@ export default function WorkOrders({ mode = 'work-orders' }) {
           is the part the Team Leader can act on now. */}
       {!jobCardMode && (
         // The Work Orders side: open until the job card opens, then completed.
-        <div style={{ display: _mob ? 'grid' : 'flex', gridTemplateColumns: _mob ? '1fr 1fr' : undefined, gap: _mob ? 10 : 16, marginBottom: _mob ? 16 : 24, flexWrap:'wrap' }}>
-          <KPICard icon={ClipboardCheck} label={t('orders.stats.total_orders')} value={stats.total || 0} sub={t('orders.stats.today_count', { count: stats.today||0 })} color="#1e3a6b" />
+        <div className="pk-numbers">
+          <KPICard icon={ClipboardCheck} label={t('orders.stats.total_orders')} value={stats.total || 0} sub={t('orders.stats.today_count', { count: stats.today||0 })} color="#152748" />
           <KPICard icon={Clock} label={t('orders.stage_open', 'Open')} value={Number(stats.wo_open || 0)} sub={t('orders.stage_open_sub', 'Before the job card opens')} color="#4338ca" />
           <KPICard icon={CheckCircle} label={t('orders.wo_completed', 'Completed')} value={Number(stats.wo_completed || 0)} sub={t('orders.stage_completed_sub', 'Job card open, or closed')} color="#15803d" />
-          <KPICard icon={Xmark} label={woLabel(t, 'cancelled')} value={Number(stats.cancelled || 0)} sub="" color="#64748b" />
+          <KPICard icon={Xmark} label={woLabel(t, 'cancelled')} value={Number(stats.cancelled || 0)} sub="" color="#64748B" />
         </div>
       )}
       {jobCardMode && (() => {
         const n = k => Number(stats[k] || 0);
         const count = key => (WO_FILTERS.find(f => f.key === key)?.statuses || []).reduce((sum, s) => sum + n(s), 0);
         return (
-          <div style={{ display: _mob ? 'grid' : 'flex', gridTemplateColumns: _mob ? '1fr 1fr' : undefined, gap: _mob ? 10 : 16, marginBottom: _mob ? 16 : 24, flexWrap:'wrap' }}>
-            <KPICard icon={ClipboardCheck} label={t('jobCards.total', 'Total job cards')} value={stats.total || 0} sub={t('orders.stats.today_count', { count: stats.today||0 })} color="#1e3a6b" />
+          <div className="pk-numbers">
+            <KPICard icon={ClipboardCheck} label={t('jobCards.total', 'Total job cards')} value={stats.total || 0} sub={t('orders.stats.today_count', { count: stats.today||0 })} color="#152748" />
             <KPICard icon={Clock} label={woFilterLabel(t, 'waiting')} value={count('waiting')}
               sub={t('orders.stats.approved_waiting', '{{n}} approved, to assign', { n: stats.to_assign ?? (n('approved_waiting') + n('estimate_approved') + n('auto_assign')) })} color="#4338ca" />
             <KPICard icon={Wrench} label={woLabel(t, 'in_progress', 'short')} value={count('in_work')}
@@ -860,82 +970,72 @@ export default function WorkOrders({ mode = 'work-orders' }) {
         );
       })()}
 
-      {/* Status filter chips */}
-      <div style={{ display:'flex', gap:8, flexWrap: _mob ? 'nowrap' : 'wrap', marginBottom:16, overflowX: _mob ? 'auto' : 'visible', paddingBottom: _mob ? 4 : 0, WebkitOverflowScrolling: 'touch' }}>
-        <button onClick={() => { setPage(1); setFilters(f=>({...f, status:'', stage:''})); }}
-          style={{ minHeight:36, padding:'6px 16px', borderRadius:20, border: !filters.status && !filters.stage ? '2px solid #1e3a6b' : '1px solid #e2e8f0',
-            background: !filters.status && !filters.stage ? '#eff6ff' : '#fff', color: !filters.status && !filters.stage ? '#1e3a6b' :'#64748b',
-            cursor:'pointer', fontWeight:700, fontSize:13, whiteSpace:'nowrap', flexShrink:0 }}>
-          {t('orders.filters.all_with_count', { count: stats.total||0 })}
-        </button>
-        {/* A link from the Dashboard can name statuses no chip stands for
-            (e.g. only "Checked in"): show it as its own chip, tap to clear. */}
-        {filters.status && !WO_FILTERS.some(f => f.key === filters.status) && (() => {
-          const list = filterStatuses(filters.status);
-          const tone = woTone(list[0]);
-          return (
-            <button onClick={() => { setPage(1); setFilters(f=>({...f, status:''})); }}
-              style={{ minHeight:36, padding:'6px 14px', borderRadius:20, border:`2px solid ${tone.color}`, background:tone.bg, color:tone.color,
-                cursor:'pointer', fontWeight:600, fontSize:12, display:'flex', alignItems:'center', gap:5, whiteSpace:'nowrap', flexShrink:0 }}>
-              {[...new Set(list.map(s => woLabel(t, s)))].join(' / ')} <Xmark width={12} height={12} />
+      {/* Scope tabs with counts (Traseallo Orders: Current, Scheduled, Completed…) */}
+      <div className="pk-scope">
+        <div className="pk-scope-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={!filters.status && !filters.stage && !inspectionOnly}
+            className={`pk-scope-tab${!filters.status && !filters.stage && !inspectionOnly ? ' is-on' : ''}`}
+            onClick={() => { setPage(1); setFilters(f=>({...f, status:'', stage:''})); if (inspectionOnly) clearInspection(); }}>
+            {t('common.all', 'All')} <span className="pk-count">{Number(stats.total || 0)}</span>
+          </button>
+          {/* The menu's Inspection job cards view: tap to show every job card */}
+          {inspectionOnly && (
+            <button type="button" role="tab" aria-selected className="pk-scope-tab is-on" onClick={clearInspection}>
+              {t('shell.nav.inspection_job_cards', 'Inspection job cards')} <span className="pk-count">{total}</span> <Xmark width={12} height={12} />
             </button>
-          );
-        })()}
-        {!jobCardMode && [['open', t('orders.stage_open', 'Open'), stats.wo_open, 'pending'],
-          ['completed', t('orders.wo_completed', 'Completed'), stats.wo_completed, 'completed'],
-          ['cancelled', woLabel(t, 'cancelled'), stats.cancelled, 'cancelled']].map(([key, label, n, toneOf]) => {
-          const tone = woTone(toneOf);
-          const on = filters.stage === key;
-          return (
-            <button key={key} onClick={() => { setPage(1); setFilters(x=>({...x, status:'', stage: x.stage===key ? '' : key})); }}
-              style={{ minHeight:36, padding:'6px 14px', borderRadius:20,
-                border: on ? `2px solid ${tone.color}` : '1px solid #e2e8f0',
-                background: on ? tone.bg : '#fff', color: on ? tone.color : '#64748b',
-                cursor:'pointer', fontWeight:600, fontSize:12, display:'flex', alignItems:'center', gap:5, whiteSpace:'nowrap', flexShrink:0 }}>
-              <span style={{ width:7, height:7, borderRadius:'50%', background:tone.color }} />
-              {label} ({Number(n || 0)})
-            </button>
-          );
-        })}
-        {jobCardMode && WO_FILTERS.map(f => {
-          const tone = woTone(f.statuses[0]);
-          const on = filters.status === f.key;
-          const count = f.statuses.reduce((sum, s) => sum + Number(stats[s] || 0), 0);
-          return (
-            <button key={f.key} onClick={() => { setPage(1); setFilters(x=>({...x, status: x.status===f.key ? '' : f.key})); }}
-              style={{ minHeight:36, padding:'6px 14px', borderRadius:20,
-                border: on ? `2px solid ${tone.color}` : '1px solid #e2e8f0',
-                background: on ? tone.bg : '#fff', color: on ? tone.color : '#64748b',
-                cursor:'pointer', fontWeight:600, fontSize:12, display:'flex', alignItems:'center', gap:5, whiteSpace:'nowrap', flexShrink:0 }}>
-              <span style={{ width:7, height:7, borderRadius:'50%', background:tone.color }} />
-              {woFilterLabel(t, f.key)} ({count})
-            </button>
-          );
-        })}
+          )}
+          {/* A link from the Dashboard can name statuses no tab stands for
+              (e.g. only "Checked in"): show it as its own tab, tap to clear. */}
+          {filters.status && !WO_FILTERS.some(f => f.key === filters.status) && (() => {
+            const list = filterStatuses(filters.status);
+            return (
+              <button type="button" role="tab" aria-selected className="pk-scope-tab is-on"
+                onClick={() => { setPage(1); setFilters(f=>({...f, status:''})); }}>
+                {[...new Set(list.map(s => woLabel(t, s)))].join(' / ')} <Xmark width={12} height={12} />
+              </button>
+            );
+          })()}
+          {!jobCardMode && [['open', t('orders.stage_open', 'Open'), stats.wo_open],
+            ['completed', t('orders.wo_completed', 'Completed'), stats.wo_completed],
+            ['cancelled', woLabel(t, 'cancelled'), stats.cancelled]].map(([key, label, n]) => {
+            const on = filters.stage === key;
+            return (
+              <button key={key} type="button" role="tab" aria-selected={on} className={`pk-scope-tab${on ? ' is-on' : ''}`}
+                onClick={() => { setPage(1); setFilters(x=>({...x, status:'', stage: x.stage===key ? '' : key})); }}>
+                {label} <span className="pk-count">{Number(n || 0)}</span>
+              </button>
+            );
+          })}
+          {jobCardMode && WO_FILTERS.map(f => {
+            const on = filters.status === f.key;
+            const count = f.statuses.reduce((sum, s) => sum + Number(stats[s] || 0), 0);
+            return (
+              <button key={f.key} type="button" role="tab" aria-selected={on} className={`pk-scope-tab${on ? ' is-on' : ''}`}
+                onClick={() => { setPage(1); setFilters(x=>({...x, status: x.status===f.key ? '' : f.key})); }}>
+                {woFilterLabel(t, f.key)} <span className="pk-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Filter bar */}
-      <div style={{ display:'flex', gap:10, marginBottom:20, flexWrap:'wrap', alignItems:'center' }}>
-        <div style={{ position:'relative', flex:1, minWidth:220 }}>
-          <Search width={15} height={15} style={{ position:'absolute', [isRTL?'right':'left']:12, top:'50%', transform:'translateY(-50%)', color:'#94a3b8' }} />
-          <input type="text" placeholder={t('orders.filters.search_placeholder')}
-            value={filters.search} onChange={e => setFilters(f=>({...f, search:e.target.value}))}
-            style={{ ...INPUT, [isRTL?'paddingRight':'paddingLeft']:36, background:'#fff' }} />
+      <div className="pk-filters">
+        <div className="pk-search">
+          <Search width={16} height={16} />
+          <input type="text" className="pk-input" placeholder={t('orders.filters.search_placeholder')}
+            value={filters.search} onChange={e => setFilters(f=>({...f, search:e.target.value}))} />
         </div>
-        <select value={filters.customer_id} onChange={e=>setFilters(f=>({...f, customer_id:e.target.value}))}
-          style={{ ...INPUT, width:180, background:'#fff' }}>
+        <select className="pk-input pk-input--auto" value={filters.customer_id} onChange={e=>setFilters(f=>({...f, customer_id:e.target.value}))}
+          style={{ minWidth:180 }}>
           <option value="">{t('orders.filters.all_customers')}</option>
           {customers.map(c => <option key={c.id} value={c.id}>{c.full_name}{c.company_name ? ` (${c.company_name})` : ''}</option>)}
         </select>
-        <input type="date" value={filters.date_from} onChange={e=>setFilters(f=>({...f, date_from:e.target.value}))}
-          style={{ ...INPUT, width:140 }} />
-        <span style={{ color:'#94a3b8', fontSize:13 }}>{t('orders.filters.to')}</span>
-        <input type="date" value={filters.date_to} onChange={e=>setFilters(f=>({...f, date_to:e.target.value}))}
-          style={{ ...INPUT, width:140 }} />
+        <input type="date" className="pk-input pk-input--auto" value={filters.date_from} onChange={e=>setFilters(f=>({...f, date_from:e.target.value}))} />
+        <span className="pk-filter-sep">{t('orders.filters.to')}</span>
+        <input type="date" className="pk-input pk-input--auto" value={filters.date_to} onChange={e=>setFilters(f=>({...f, date_to:e.target.value}))} />
         {hasFilters && (
-          <button onClick={clearFilters}
-            style={{ padding:'10px 14px', borderRadius:9, border:'1px solid #fecaca', background:'#fff5f5',
-              color:'#dc2626', cursor:'pointer', fontWeight:600, fontSize:13, display:'flex', alignItems:'center', gap:5 }}>
+          <button className="pk-btn" onClick={clearFilters}>
             <Xmark width={14} height={14} /> {t('common.clear')}
           </button>
         )}
@@ -944,20 +1044,18 @@ export default function WorkOrders({ mode = 'work-orders' }) {
       {/* ══════════════════════════════════════════════════════
          ORDERS TABLE
          ══════════════════════════════════════════════════════ */}
-      <div style={{ background:'#fff', borderRadius:16, boxShadow:'0 1px 4px rgba(0,0,0,0.08)', overflow:'hidden' }}>
+      <div className="pk-card">
         {loading ? (
           <TableSkeleton rows={8} cols={7} />
         ) : orders.length === 0 ? (
-          <div style={{ padding:60, textAlign:'center' }}>
-            <ClipboardCheck width={48} height={48} style={{ color:'#cbd5e1', marginBottom:16 }} />
-            <h3 style={{ color:'#1e293b', fontSize:16, fontWeight:700 }}>{t('orders.empty.title')}</h3>
-            <p style={{ color:'#94a3b8', fontSize:14, marginBottom:18 }}>
+          <div className="pk-empty">
+            <span className="pk-empty-icon"><ClipboardCheck width={24} height={24} /></span>
+            <h3>{t('orders.empty.title')}</h3>
+            <p>
               {hasFilters ? t('orders.empty.subtitle_filter') : t('orders.empty.subtitle_new')}
             </p>
             {!hasFilters && mayOpenJob && (
-              <button onClick={() => openNew()}
-                style={{ padding:'10px 22px', borderRadius:10, border:'none', background:'#f97316', color:'#fff',
-                  cursor:'pointer', fontWeight:700, fontSize:14 }}>
+              <button className="pk-btn pk-btn--primary" onClick={() => openNew()}>
                 <Plus width={16} height={16} /> {t('orders.new_order')}
               </button>
             )}
@@ -972,20 +1070,20 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   const tone = woTone(woDone ? 'completed' : o);
                   const StIcon = tone.icon;
                   return (
-                    <div key={o.id} onClick={() => openDrawer(o)}
-                      style={{ padding:'14px', marginBottom:8, borderRadius:12, border:'1px solid #f1f5f9',
-                        background: labelSelected.has(o.id) ? '#fff7ed' : '#fff', cursor:'pointer', transition:'background 0.15s' }}>
+                    <div key={o.id} onClick={e => openDetail(o, e)}
+                      style={{ padding:'14px', marginBottom:8, borderRadius:12, border:'1px solid #F1F5F9',
+                        background: labelSelected.has(o.id) ? '#FEF4F1' : '#fff', cursor:'pointer', transition:'background 0.15s' }}>
                       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:8 }}>
                         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                           <input type="checkbox" checked={labelSelected.has(o.id)} readOnly
                             onClick={e => toggleLabelSelect(o.id, e)}
-                            style={{ cursor:'pointer', width:15, height:15, accentColor:'#f97316' }} />
+                            style={{ cursor:'pointer', width:15, height:15, accentColor:'#CF3F26' }} />
                           <div>
-                            <div style={{ fontWeight:700, color:'#1e293b', fontSize:13 }}>{jobCardMode ? (o.main_job_card_number || o.work_order_number) : o.work_order_number}</div>
+                            <div style={{ fontWeight:700, color:'#1E293B', fontSize:13 }}>{jobCardMode ? (o.main_job_card_number || o.work_order_number) : o.work_order_number}</div>
                             {(jobCardMode ? o.main_job_card_number : woSideCompleted(o)) && (
-                              <div style={{ fontSize:11, color:'#64748b' }}>{jobCardMode ? `${t('workflow.inspection_card', 'Inspection job card')} · ${o.work_order_number}` : o.main_job_card_number}</div>
+                              <div style={{ fontSize:11, color:'#64748B' }}>{jobCardMode ? `${o.main_job_card_converted_at ? t('workflow.main_card', 'Main job card') : t('workflow.inspection_card', 'Inspection job card')} · ${o.work_order_number}` : o.main_job_card_number}</div>
                             )}
-                            <div style={{ fontSize:11, color:'#94a3b8' }}>{fmtDate(o.created_at)} · {fmtTime(o.created_at)}</div>
+                            <div style={{ fontSize:11, color:'#94A3B8' }}>{fmtDate(o.created_at)} · {fmtTime(o.created_at)}</div>
                           </div>
                         </div>
                         <span style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'3px 10px', whiteSpace:'nowrap',
@@ -995,40 +1093,41 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                       </div>
                       <div style={{ display:'flex', gap:12, fontSize:12, color:'#475569', marginBottom:6 }}>
                         <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ fontSize:10, color:'#94a3b8', fontWeight:600, textTransform:'uppercase', marginBottom:2 }}>{t('common.customer')}</div>
+                          <div style={{ fontSize:10, color:'#94A3B8', fontWeight:600, textTransform:'uppercase', marginBottom:2 }}>{t('common.customer')}</div>
                           <div style={{ fontWeight:600, overflowWrap:'anywhere' }}>{o.customer_name || t('orders.walk_in')}</div>
                           {o.customer_phone && (
-                            <div style={{ display:'flex', alignItems:'center', gap:3, fontSize:11, color:'#94a3b8' }} dir="ltr">
+                            <div style={{ display:'flex', alignItems:'center', gap:3, fontSize:11, color:'#94A3B8' }} dir="ltr">
                               <Phone width={10} height={10} /> {o.customer_phone}
                             </div>
                           )}
                         </div>
                         <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ fontSize:10, color:'#94a3b8', fontWeight:600, textTransform:'uppercase', marginBottom:2 }}>{t('orders.drawer.vehicle', 'Vehicle')}</div>
+                          <div style={{ fontSize:10, color:'#94A3B8', fontWeight:600, textTransform:'uppercase', marginBottom:2 }}>{t('orders.drawer.vehicle', 'Vehicle')}</div>
                           <div style={{ fontWeight:600 }}>{[o.vehicle_make, o.vehicle_model].filter(Boolean).join(' ') || '\u2014'}</div>
-                          {o.vehicle_plate_number && <div style={{ fontSize:11, color:'#94a3b8' }}>{o.vehicle_plate_number}</div>}
+                          {o.vehicle_plate_number && <div style={{ fontSize:11, color:'#94A3B8' }}>{o.vehicle_plate_number}</div>}
                         </div>
                       </div>
+                      <div style={{ marginBottom:8 }}><ProgressChips o={o} /></div>
                       <div style={{ display:'flex', gap:8, alignItems:'center', flexWrap:'wrap' }}>
                         {o.service_bay_name && (
                           <span style={{ display:'flex', alignItems:'center', gap:3, fontSize:11, color:'#475569' }}>
-                            <MapPin width={11} height={11} color="#94a3b8" /> {o.service_bay_name}
+                            <MapPin width={11} height={11} color="#94A3B8" /> {o.service_bay_name}
                           </span>
                         )}
                         {jobTypesText(o) && (
                           <span style={{ padding:'2px 8px', borderRadius:12, fontSize:10, fontWeight:600,
-                            background:'#f1f5f9', color:'#475569' }}>
+                            background:'#F1F5F9', color:'#475569' }}>
                             {jobTypesText(o)}
                           </span>
                         )}
                         {o.mechanic_name && (
                           <span style={{ display:'inline-flex', alignItems:'center', gap:3, fontSize:11, color:'#475569' }}>
-                            <Wrench width={11} height={11} color="#94a3b8" /> {o.mechanic_name}
+                            <Wrench width={11} height={11} color="#94A3B8" /> {o.mechanic_name}
                           </span>
                         )}
                         <Link to={`${base}/${o.id}`} onClick={e => e.stopPropagation()}
                           title={t('orders.open_job_card', 'Open the job card')}
-                          style={{ marginInlineStart:'auto', minHeight:36, padding:'0 12px', borderRadius:8, background:'#1e3a6b', color:'#fff',
+                          style={{ marginInlineStart:'auto', minHeight:36, padding:'0 12px', borderRadius:8, background:'#152748', color:'#fff',
                             textDecoration:'none', fontSize:12.5, fontWeight:700, display:'inline-flex', alignItems:'center', gap:4 }}>
                           {t('orders.actions.details', 'Details')} <NavArrowRight width={13} height={13} />
                         </Link>
@@ -1040,12 +1139,12 @@ export default function WorkOrders({ mode = 'work-orders' }) {
             ) : (
             /* ── Desktop table view ── */
             <div style={{ overflowX:'auto' }}>
-              <table style={{ width:'100%', borderCollapse:'collapse', fontSize:14 }}>
+              <table className="pk-table">
                 <thead>
-                  <tr style={{ background:'#f8fafc', borderBottom:'2px solid #f1f5f9' }}>
-                    <th style={{ padding:'12px 8px 12px 16px', width:36 }} onClick={e => { e.stopPropagation(); toggleAllLabelSelect(); }}>
+                  <tr>
+                    <th style={{ width:36, paddingInlineEnd:4 }} onClick={e => { e.stopPropagation(); toggleAllLabelSelect(); }}>
                       <input type="checkbox" checked={orders.length > 0 && labelSelected.size === orders.length} readOnly
-                        style={{ cursor:'pointer', width:15, height:15, accentColor:'#f97316' }} title={t('orders.select_all_job_sheets', 'Select all to print their job sheets')} />
+                        className="pk-check" title={t('orders.select_all_job_sheets', 'Select all to print their job sheets')} />
                     </th>
                     {[
                       { label: t('orders.table.order_num'), key: 'work_order_number' },
@@ -1053,15 +1152,11 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                       { label: t('orders.table.customer'), key: '' },
                       { label: t('orders.table.vehicle', 'Vehicle'), key: '' },
                       { label: t('orders.table.total_cost', 'Total Cost'), key: 'total_amount' },
-                      { label: t('orders.table.job_type', 'Job type'), key: '' },
-                      { label: t('orders.table.date'), key: 'date' },
-                      { label: t('orders.table.closed_at', 'Closed'), key: 'completed_at' },
+                      { label: t('orders.table.progress', 'Progress'), key: '' },
                       { label: '', key: '' },
                     ].map((h, i) => (
-                      <th key={i}
-                        style={{ padding:'12px 16px', textAlign: isRTL ? 'right' : 'left', fontWeight:700, fontSize:12,
-                          color: sortBy === h.key ? '#1e3a6b' : '#64748b', textTransform:'uppercase', letterSpacing:'0.04em', whiteSpace:'nowrap',
-                          cursor: h.key ? 'pointer' : 'default', userSelect:'none', transition:'color 0.15s' }}
+                      <th key={i} className={h.key && sortBy === h.key ? 'is-sorted' : undefined}
+                        style={{ cursor: h.key ? 'pointer' : 'default' }}
                         onClick={h.key ? () => { if (sortBy === h.key) { setSortDir(d => d === 'asc' ? 'desc' : 'asc'); } else { setSortBy(h.key); setSortDir('asc'); } } : undefined}
                       >
                         {h.label}
@@ -1073,135 +1168,76 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                 </thead>
                 <tbody>
                   {orders.map(o => (
-                    <tr key={o.id} onClick={() => openDrawer(o)}
-                      style={{ borderBottom:'1px solid #f8fafc', cursor:'pointer', transition:'background 0.15s',
-                        background: labelSelected.has(o.id) ? '#fff7ed' : '#fff' }}
-                      onMouseOver={e=>e.currentTarget.style.background=labelSelected.has(o.id)?'#fed7aa':'#fafbfc'}
-                      onMouseOut={e=>e.currentTarget.style.background=labelSelected.has(o.id)?'#fff7ed':'#fff'}>
-                      <td style={{ padding:'13px 8px 13px 16px', width:36 }} onClick={e => toggleLabelSelect(o.id, e)}>
-                        <input type="checkbox" checked={labelSelected.has(o.id)} readOnly
-                          style={{ cursor:'pointer', width:15, height:15, accentColor:'#f97316' }} />
+                    <tr key={o.id} onClick={e => openDetail(o, e)} className={labelSelected.has(o.id) ? 'is-picked' : undefined}>
+                      <td style={{ width:36, paddingInlineEnd:4 }} onClick={e => toggleLabelSelect(o.id, e)}>
+                        <input type="checkbox" checked={labelSelected.has(o.id)} readOnly className="pk-check" />
                       </td>
-                      <td style={{ padding:'13px 16px' }}>
+                      <td>
                         <OrderNumCell orderNumber={jobCardMode ? (o.main_job_card_number || o.work_order_number) : o.work_order_number} />
-                        {(jobCardMode ? o.main_job_card_number : woSideCompleted(o)) && (
-                          <div style={{ fontSize:11, color:'#64748b', marginTop:2 }}>{jobCardMode ? `${t('workflow.inspection_card', 'Inspection job card')} · ${o.work_order_number}` : o.main_job_card_number}</div>
+                        {jobCardMode && o.main_job_card_number && (
+                          <div className="pk-cell-sub">{o.main_job_card_converted_at ? t('workflow.main_card', 'Main job card') : t('workflow.inspection_card', 'Inspection job card')}</div>
                         )}
-                      </td>
-                      <td style={{ padding:'13px 16px' }}><StatusPill wo={o} woSide={!jobCardMode} /></td>
-                      <td style={{ padding:'13px 16px' }}>
-                        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                          <Avatar name={o.customer_name || t('orders.walk_in')} size={34} />
-                          <div>
-                            <div style={{ fontWeight:600, color:'#1e293b', fontSize:13 }}>
-                              {o.customer_name || t('orders.walk_in')}
-                            </div>
-                            {o.customer_phone && (
-                              <div style={{ fontSize:11, color:'#94a3b8', whiteSpace:'nowrap' }} dir="ltr">{o.customer_phone}</div>
-                            )}
-                          </div>
+                        {(jobCardMode ? o.main_job_card_number : woSideCompleted(o)) && (
+                          <div className="pk-cell-sub">{jobCardMode ? o.work_order_number : o.main_job_card_number}</div>
+                        )}
+                        <div className="pk-cell-sub" title={o.completed_at ? `${t('orders.table.closed_at', 'Closed')} ${fmtDate(o.completed_at)}` : undefined}>
+                          {fmtDate(o.created_at)} · {fmtTime(o.created_at)}
                         </div>
                       </td>
-                      <td style={{ padding:'13px 16px' }}>
+                      <td>
+                        <StatusPill wo={o} woSide={!jobCardMode} />
+                        {jobTypesText(o) && <div className="pk-cell-sub" style={{ marginTop:4 }}>{jobTypesText(o)}</div>}
+                      </td>
+                      <td>
+                        <div className="pk-cell-main" style={{ whiteSpace:'normal', maxWidth:220 }}>{o.customer_name || t('orders.walk_in')}</div>
+                        {o.entity_name
+                          ? <div className="pk-cell-sub">{o.entity_name}</div>
+                          : o.customer_phone && <div className="pk-cell-sub" style={{ whiteSpace:'nowrap' }} dir="ltr">{o.customer_phone}</div>}
+                        {o.service_advisor_name && <div className="pk-cell-sub" style={{ whiteSpace:'normal', maxWidth:200 }}>{t('orders.sa_short', 'SA')}: {o.service_advisor_name}</div>}
+                      </td>
+                      <td>
                         {/* Vehicle — replaces the old delivery "Recipient" and
                             "Packages" columns, whose fields no longer exist on
                             a work order (they rendered a bare phone and a dash) */}
                         {(o.vehicle_make || o.vehicle_model || o.vehicle_plate_number) ? (
                           <>
-                            <div style={{ fontWeight:600, color:'#1e293b', fontSize:13 }}>
-                              {[o.vehicle_make, o.vehicle_model].filter(Boolean).join(' ')}
-                            </div>
-                            {o.vehicle_plate_number && (
-                              <div style={{ fontSize:11, color:'#94a3b8' }}>{o.vehicle_plate_number}</div>
-                            )}
+                            <div className="pk-cell-main">{[o.vehicle_make, o.vehicle_model].filter(Boolean).join(' ')}</div>
+                            {o.vehicle_plate_number && <div className="pk-cell-sub">{o.vehicle_plate_number}</div>}
+                            {Number(o.vehicle_visits) > 0 && <div className="pk-cell-sub">{t('orders.visits_n', '{{n}} earlier visit(s)', { n: Number(o.vehicle_visits) })}</div>}
                           </>
                         ) : (
-                          <span style={{ fontSize:12, color:'#cbd5e1' }}>—</span>
+                          <span className="pk-nil">—</span>
                         )}
                       </td>
-                      <td style={{ padding:'13px 16px' }}>
+                      <td>
                         {(() => {
                           const amt = parseFloat(o.total_amount || o.service_fee || 0);
                           return amt > 0 ? (
-                            <div style={{ fontWeight:700, color:'#16a34a', fontSize:13, whiteSpace:'nowrap' }}>
+                            <div className="pk-cell-main" style={{ whiteSpace:'nowrap', fontWeight:600 }}>
                               {fmtAED(amt)}
                             </div>
                           ) : (
-                            <span style={{ fontSize:12, color:'#cbd5e1' }}>{'\u2014'}</span>
+                            <span className="pk-nil">{'\u2014'}</span>
                           );
                         })()}
                       </td>
-                      <td style={{ padding:'13px 16px' }}>
-                        {jobTypesText(o) ? (
-                          <span style={{ padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:600,
-                            background:'#f1f5f9', color:'#475569' }}>
-                            {jobTypesText(o)}
-                          </span>
-                        ) : <span style={{ color:'#94a3b8' }}>—</span>}
-                      </td>
-                      <td style={{ padding:'13px 16px', minWidth:110, maxWidth:140 }}>
-                        <div style={{ fontSize:12, color:'#475569', whiteSpace:'nowrap' }}>{fmtDate(o.created_at)}</div>
-                        <div style={{ fontSize:10, color:'#94a3b8', whiteSpace:'nowrap' }}>{fmtTime(o.created_at)}</div>
-                      </td>
-                      <td style={{ padding:'13px 16px', minWidth:110, maxWidth:140 }}>
-                        {o.completed_at ? (
-                          <>
-                            <div style={{ fontSize:12, color:'#10b981', fontWeight:600, whiteSpace:'nowrap' }}>✓ {fmtDate(o.completed_at)}</div>
-                            <div style={{ fontSize:10, color:'#6ee7b7', whiteSpace:'nowrap' }}>{fmtTime(o.completed_at)}</div>
-                          </>
-                        ) : (
-                          <span style={{ fontSize:12, color:'#cbd5e1' }}>—</span>
-                        )}
-                      </td>
-                      <td style={{ padding:'13px 16px' }} onClick={e => e.stopPropagation()}>
-                        <div style={{ display:'flex', gap:6 }}>
+                      <td><ProgressChips o={o} /></td>
+                      <td onClick={e => e.stopPropagation()}>
+                        <div className="pk-row-actions">
                           {/* The job card page (Steps 1–7). A link, so Ctrl/Cmd-click opens a new tab. */}
-                          <Link to={`${base}/${o.id}`} title={t('orders.open_job_card', 'Open the job card')}
-                            style={{ padding:'6px 11px', borderRadius:8, border:'1px solid #1e3a6b', background:'#1e3a6b',
-                              color:'#fff', textDecoration:'none', fontSize:13, fontWeight:700, display:'flex', alignItems:'center', gap:4, whiteSpace:'nowrap' }}>
-                            {t('orders.actions.details', 'Details')} <NavArrowRight width={13} height={13} />
+                          <Link to={`${base}/${o.id}`} title={t('orders.open_job_card', 'Open the job card')} className="pk-btn pk-btn--sm pk-btn--dark">
+                            {t('orders.actions.details', 'Details')}
                           </Link>
-                          <button onClick={() => openDrawer(o)} title={t('orders.quick_view', 'Quick view')}
-                            style={{ padding:'6px 8px', borderRadius:8, border:'1px solid #dbeafe', background:'#eff6ff',
-                              color:'#2563eb', cursor:'pointer', display:'flex', alignItems:'center' }}>
-                            <Eye width={13} height={13} />
-                          </button>
-                          <button onClick={() => printSingleLabel(o.id)} title={t('orders.print_job_sheet', 'Print job sheet')}
-                            style={{ padding:'6px 8px', borderRadius:8, border:'1px solid #fed7aa', background:'#fff7ed',
-                              color:'#ea580c', cursor:'pointer', display:'flex', alignItems:'center' }}>
-                            <Printer width={13} height={13} />
-                          </button>
-                          {mayOpenJob && !isClosedStatus(o.status) && (
-                            <button onClick={() => openEdit(o)} title={t('orders.actions.edit')}
-                              style={{ padding:'6px 11px', borderRadius:8, border:'1px solid #e2e8f0', background:'#fff',
-                                cursor:'pointer', fontSize:13, fontWeight:600, color:'#374151', display:'flex', alignItems:'center', gap:5 }}>
-                              <EditPencil width={13} height={13} /> {t('orders.actions.edit')}
-                            </button>
-                          )}
-                          {o.customer_phone && (
-                            <WhatsAppButton phone={o.customer_phone} order={o} size="small" workshopName={workshop?.name} />
-                          )}
-                          {customerStatusUrl(o) && o.status !== 'cancelled' && (
-                            <button onClick={() => copyCustomerLink(o)} title={t('orders.copy_customer_link', 'Copy customer link')}
-                              style={{ padding:'6px 8px', borderRadius:8, border:'1px solid #bbf7d0', background:'#f0fdf4',
-                                color:'#16a34a', cursor:'pointer', display:'flex', alignItems:'center' }}>
-                              <ShareAndroid width={13} height={13} />
-                            </button>
-                          )}
-                          {customerStatusUrl(o) && o.status !== 'cancelled' && (
-                            <button onClick={() => openCustomerPage(o)} title={t('orders.open_customer_page', 'Open the customer\'s status page')}
-                              style={{ padding:'6px 8px', borderRadius:8, border:'1px solid #bfdbfe', background:'#eff6ff',
-                                color:'#2563eb', cursor:'pointer', display:'flex', alignItems:'center' }}>
-                              <OpenNewWindow width={13} height={13} />
-                            </button>
-                          )}
-                          {canSetStatus(user, 'cancelled') && !isClosedStatus(o.status) && (
-                            <button onClick={() => setCancelConfirm(o)} title={t('orders.actions.cancel_order')}
-                              style={{ padding:'6px 10px', borderRadius:8, border:'1px solid #fecaca',
-                                background:'#fff5f5', color:'#dc2626', cursor:'pointer', display:'flex', alignItems:'center' }}>
-                              <Xmark width={13} height={13} />
-                            </button>
-                          )}
+                          <RowMenu label={t('orders.more_actions', 'More actions')} items={[
+                            { key: 'view', icon: <Eye width={16} height={16} />, label: t('orders.quick_view', 'Quick view'), onClick: () => openDrawer(o) },
+                            { key: 'print', icon: <Printer width={16} height={16} />, label: t('orders.print_job_sheet', 'Print job sheet'), onClick: () => printSingleLabel(o.id) },
+                            mayOpenJob && !isClosedStatus(o.status) && { key: 'edit', icon: <EditPencil width={16} height={16} />, label: t('orders.actions.edit'), onClick: () => openEdit(o) },
+                            o.customer_phone && { key: 'wa', icon: <WhatsAppIcon size={16} color="currentColor" />, label: t('orders.actions.share_whatsapp', 'Share via WhatsApp'),
+                              onClick: () => openWhatsApp(o.customer_phone, buildStatusMessage({ t, wo: o, link: customerStatusUrl(o), workshopName: workshop?.name })) },
+                            customerStatusUrl(o) && o.status !== 'cancelled' && { key: 'copy', icon: <ShareAndroid width={16} height={16} />, label: t('orders.copy_customer_link', 'Copy customer link'), onClick: () => copyCustomerLink(o) },
+                            customerStatusUrl(o) && o.status !== 'cancelled' && { key: 'page', icon: <OpenNewWindow width={16} height={16} />, label: t('orders.open_customer_page', 'Open the customer\'s status page'), onClick: () => openCustomerPage(o) },
+                            canSetStatus(user, 'cancelled') && !isClosedStatus(o.status) && { key: 'cancel', danger: true, icon: <Xmark width={16} height={16} />, label: t('orders.actions.cancel_order'), onClick: () => setCancelConfirm(o) },
+                          ]} />
                         </div>
                       </td>
                     </tr>
@@ -1218,16 +1254,16 @@ export default function WorkOrders({ mode = 'work-orders' }) {
               const range = [];
               for (let i = Math.max(2, page - delta); i <= Math.min(totalPages - 1, page + delta); i++) range.push(i);
               const pages = [1, ...range, totalPages].filter((v,i,a) => a.indexOf(v) === i).sort((a,b)=>a-b);
-              const btnBase = { padding:'7px 11px', borderRadius:8, border:'1px solid #e2e8f0',
+              const btnBase = { padding:'7px 11px', borderRadius:8, border:'1px solid #E2E8F0',
                 fontSize:13, fontWeight:600, cursor:'pointer', minWidth:36, textAlign:'center' };
               return (
-                <div style={{ padding:'14px 18px', borderTop:'1px solid #f1f5f9', display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap:8 }}>
-                  <span style={{ fontSize:13, color:'#64748b' }}>
+                <div className="pk-foot">
+                  <span>
                     {t('common.showing')} {(page-1)*LIMIT+1}–{Math.min(page*LIMIT,total)} {t('common.of')} <strong>{total}</strong> {t('common.orders')}
                   </span>
                   <div style={{ display:'flex', gap:6, alignItems:'center', flexWrap:'wrap' }}>
                     <button disabled={page===1} onClick={() => setPage(p=>p-1)}
-                      style={{ ...btnBase, background:page===1?'#f8fafc':'#fff', cursor:page===1?'not-allowed':'pointer',
+                      style={{ ...btnBase, background:page===1?'#F7F9FC':'#fff', cursor:page===1?'not-allowed':'pointer',
                         display:'flex', alignItems:'center', gap:4, opacity:page===1?0.5:1 }}>
                       {isRTL ? <NavArrowRight width={14} height={14} /> : <NavArrowLeft width={14} height={14} />} {t('orders.pagination.prev')}
                     </button>
@@ -1236,13 +1272,13 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                       return (
                         <Fragment key={p2}>
                           {prev && p2 - prev > 1 && (
-                            <span style={{ padding:'7px 4px', fontSize:13, color:'#94a3b8' }}>…</span>
+                            <span style={{ padding:'7px 4px', fontSize:13, color:'#94A3B8' }}>…</span>
                           )}
                           <button onClick={() => setPage(p2)}
                             style={{ ...btnBase,
-                              background: p2 === page ? '#1e3a6b' : '#fff',
-                              color: p2 === page ? '#fff' : '#374151',
-                              border: p2 === page ? '1px solid #1e3a6b' : '1px solid #e2e8f0',
+                              background: p2 === page ? 'var(--ad-action-primary)' : '#fff',
+                              color: p2 === page ? '#fff' : '#334155',
+                              border: p2 === page ? '1px solid #152748' : '1px solid #E2E8F0',
                               fontWeight: p2 === page ? 800 : 600 }}>
                             {p2}
                           </button>
@@ -1250,7 +1286,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                       );
                     })}
                     <button disabled={page>=totalPages} onClick={() => setPage(p=>p+1)}
-                      style={{ ...btnBase, background:page>=totalPages?'#f8fafc':'#fff', cursor:page>=totalPages?'not-allowed':'pointer',
+                      style={{ ...btnBase, background:page>=totalPages?'#F7F9FC':'#fff', cursor:page>=totalPages?'not-allowed':'pointer',
                         display:'flex', alignItems:'center', gap:4, opacity:page>=totalPages?0.5:1 }}>
                       {t('orders.pagination.next')} {isRTL ? <NavArrowLeft width={14} height={14} /> : <NavArrowRight width={14} height={14} />}
                     </button>
@@ -1268,13 +1304,13 @@ export default function WorkOrders({ mode = 'work-orders' }) {
       {drawer && (
         <>
           <div onClick={() => { setDrawer(null); setDrawerFull(null); }}
-            style={{ position:'fixed', inset:0, background:'rgba(15,23,42,0.5)', zIndex:9990, backdropFilter:'blur(4px)' }} />
+            style={{ position:'fixed', inset:0, background:'rgba(21, 39, 72,0.5)', zIndex:9990, backdropFilter:'blur(4px)' }} />
           <div style={{ position:'fixed', top:0, [isRTL?'left':'right']:0, bottom:0, width:560, maxWidth:'96vw',
             background:'#ffffff', zIndex:9991, overflowY:'auto',
             boxShadow: isRTL ? '8px 0 50px rgba(0,0,0,0.18)' : '-8px 0 50px rgba(0,0,0,0.18)', display:'flex', flexDirection:'column' }}>
 
             {/* ── Drawer Header ── */}
-            <div style={{ background:'linear-gradient(135deg,#0f172a,#1e293b)', padding:'22px 24px 20px', position:'relative' }}>
+            <div style={{ background:'linear-gradient(135deg,#152748,#244066)', padding:'22px 24px 20px', position:'relative' }}>
               <button onClick={() => { setDrawer(null); setDrawerFull(null); }}
                 style={{ position:'absolute', top:16, [isRTL?'left':'right']:16, background:'rgba(255,255,255,0.12)',
                   border:'none', color:'#fff', width:32, height:32, borderRadius:10,
@@ -1298,12 +1334,12 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   <div style={{ display:'flex', alignItems:'center', gap:6, marginTop:3 }}>
                     {/* Showed the raw 32-character status token, which means nothing
                         to staff; the button now copies the customer's status link. */}
-                    <span style={{ color:'#94a3b8', fontSize:12, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                    <span style={{ color:'#94A3B8', fontSize:12, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                       {[drawer.vehicle_plate_number, [drawer.vehicle_make, drawer.vehicle_model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
                     </span>
                     {customerStatusUrl(drawer) && <button onClick={() => copyCustomerLink(drawer)} title={t('orders.copy_customer_link', 'Copy customer link')} style={{
                       background:'rgba(255,255,255,0.1)', border:'none', borderRadius:4,
-                      padding:'2px 6px', cursor:'pointer', color:'#94a3b8', fontSize:10, fontWeight:600,
+                      padding:'2px 6px', cursor:'pointer', color:'#94A3B8', fontSize:10, fontWeight:600,
                       display:'flex', alignItems:'center', gap:3, flexShrink:0,
                     }}>
                       <Copy width={10} height={10} /> {copied === customerStatusUrl(drawer) ? t('orders.drawer.copied') : t('orders.copy_customer_link', 'Copy customer link')}
@@ -1325,7 +1361,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   ...(mayOpenJob && !isClosedStatus(drawerFull?.status || drawer.status) ? [{ label: t('orders.actions.edit'), icon: EditPencil, bg:'#3b82f6', onClick:() => { setDrawer(null); setDrawerFull(null); openEdit(drawerFull || drawer); }}] : []),
                   { label: t('orders.print_job_sheet', 'Print job sheet'), icon: Printer, bg:'#8b5cf6', onClick:() => printSingleLabel(drawer.id) },
                   ...(customerStatusUrl(drawer) && (drawerFull?.status || drawer.status) !== 'cancelled' ? [{ label: t('orders.open_customer_page', 'Open the customer\'s status page'), icon: OpenNewWindow, bg:'#0369a1', onClick:() => openCustomerPage(drawer) }] : []),
-                  ...(drawerFull ? [{ label: t('orders.drawer.details'), icon: ArrowRight, bg:'#1e3a6b', onClick:() => { setDrawer(null); setDrawerFull(null); navigate(`${base}/${drawerFull.id}`); }}] : []),
+                  ...(drawerFull ? [{ label: t('orders.drawer.details'), icon: ArrowRight, bg:'#152748', onClick:() => { setDrawer(null); setDrawerFull(null); navigate(`${base}/${drawerFull.id}`); }}] : []),
                   ...(canSetStatus(user, 'cancelled') && !isClosedStatus(drawerFull?.status || drawer.status) ? [{ label: t('orders.actions.cancel_order'), icon: Prohibition, bg:'transparent', border:true, onClick:() => { setDrawer(null); setCancelConfirm(drawer); }}] : []),
                   // WhatsApp to the customer: the stage and their status link
                   ...(() => {
@@ -1359,7 +1395,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                     </button>
                     <span className="drawer-tip" style={{
                       position:'absolute', left:'50%', top:'100%', transform:'translateX(-50%)',
-                      marginTop:6, background:'#0f172a', color:'#fff', fontSize:10, fontWeight:600,
+                      marginTop:6, background:'#152748', color:'#fff', fontSize:10, fontWeight:600,
                       padding:'4px 10px', borderRadius:6, whiteSpace:'nowrap', pointerEvents:'none',
                       opacity:0, transition:'opacity 0.15s', zIndex:10,
                       boxShadow:'0 4px 12px rgba(0,0,0,0.25)',
@@ -1372,8 +1408,8 @@ export default function WorkOrders({ mode = 'work-orders' }) {
             {/* ── Drawer Body ── */}
             <div style={{ padding:'18px 20px', flex:1 }}>
               {drawerLoading ? (
-                <div style={{ textAlign:'center', padding:60, color:'#94a3b8' }}>
-                  <div style={{ width:32, height:32, border:'3px solid #e2e8f0', borderTopColor:'#3b82f6',
+                <div style={{ textAlign:'center', padding:60, color:'#94A3B8' }}>
+                  <div style={{ width:32, height:32, border:'3px solid #E2E8F0', borderTopColor:'#3b82f6',
                     borderRadius:'50%', margin:'0 auto 12px', animation:'spin 0.8s linear infinite' }} />
                   {t('orders.drawer.loading')}
                 </div>
@@ -1402,8 +1438,8 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                             <s.Icon width={18} height={18} color={s.color} />
                           </div>
                           <div>
-                            <div style={{ fontWeight:800, fontSize:16, color:'#0f172a', lineHeight:1.1 }}>{s.value}</div>
-                            <div style={{ fontSize:9, color:'#64748b', fontWeight:700, marginTop:3, textTransform:'uppercase', letterSpacing:'0.05em' }}>{s.label}</div>
+                            <div style={{ fontWeight:800, fontSize:16, color:'#152748', lineHeight:1.1 }}>{s.value}</div>
+                            <div style={{ fontSize:9, color:'#64748B', fontWeight:700, marginTop:3, textTransform:'uppercase', letterSpacing:'0.05em' }}>{s.label}</div>
                           </div>
                         </div>
                       </div>
@@ -1412,16 +1448,16 @@ export default function WorkOrders({ mode = 'work-orders' }) {
 
                   {/* ── Customer ── (the sender / recipient blocks of the courier
                       product are gone; a job card has one customer) */}
-                  <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #e2e8f0', marginBottom:14 }}>
-                    <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748b',
+                  <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #E2E8F0', marginBottom:14 }}>
+                    <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748B',
                       display:'flex', alignItems:'center', gap:5, textTransform:'uppercase', letterSpacing:'0.06em' }}>
                       <Building width={12} height={12} color="#3b82f6" /> {t('common.customer')}
                     </div>
                     <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                       <Avatar name={drawerFull.customer_name || drawerFull.customer_name_ref || t('orders.walk_in')} size={32} />
                       <div style={{ minWidth:0 }}>
-                        <div style={{ fontWeight:700, fontSize:13, color:'#0f172a', overflowWrap:'anywhere' }}>{drawerFull.customer_name || drawerFull.customer_name_ref || t('orders.walk_in')}</div>
-                        {drawerFull.company_name && <div style={{ fontSize:10, color:'#64748b' }}>{drawerFull.company_name}</div>}
+                        <div style={{ fontWeight:700, fontSize:13, color:'#152748', overflowWrap:'anywhere' }}>{drawerFull.customer_name || drawerFull.customer_name_ref || t('orders.walk_in')}</div>
+                        {drawerFull.company_name && <div style={{ fontSize:10, color:'#64748B' }}>{drawerFull.company_name}</div>}
                         {(drawerFull.customer_phone || drawerFull.customer_phone_ref) && (
                           <a href={`tel:${drawerFull.customer_phone || drawerFull.customer_phone_ref}`} dir="ltr"
                             style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:11, color:'#2563eb', textDecoration:'none', fontWeight:600 }}>
@@ -1433,8 +1469,8 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   </div>
 
                   {/* ── Job Details ── */}
-                  <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #e2e8f0', marginBottom:14 }}>
-                    <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748b',
+                  <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #E2E8F0', marginBottom:14 }}>
+                    <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748B',
                       display:'flex', alignItems:'center', gap:5, textTransform:'uppercase', letterSpacing:'0.06em' }}>
                       <Wrench width={12} height={12} color="#8b5cf6" /> {t('orders.drawer.job_details', 'Job Details')}
                     </div>
@@ -1450,7 +1486,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                         { label:t('orders.drawer.scheduled', 'Scheduled'), value: drawerFull.scheduled_at ? `${fmtDate(drawerFull.scheduled_at)} ${fmtTime(drawerFull.scheduled_at)}` : null },
                       ].filter(r=>r.value || r.assignable).map(row => (
                         <div key={row.label} style={{ padding:'4px 0' }}>
-                          <div style={{ fontSize:9, fontWeight:700, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.04em', marginBottom:2 }}>{row.label}</div>
+                          <div style={{ fontSize:9, fontWeight:700, color:'#94A3B8', textTransform:'uppercase', letterSpacing:'0.04em', marginBottom:2 }}>{row.label}</div>
                           {row.assignable ? (
                             <button onClick={() => { setMechanicPicker({ workOrderId: drawerFull.id }); setMechanicSearch(''); }}
                               style={{ background:'#eef2ff', color:'#6366f1', border:'none', borderRadius:6,
@@ -1459,7 +1495,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                               <Plus width={10} height={10} /> {t('orders.drawer.assign', 'Assign')}
                             </button>
                           ) : (
-                            <div style={{ fontSize:12, fontWeight:600, color:'#1e293b' }}>{row.value || '\u2014'}</div>
+                            <div style={{ fontSize:12, fontWeight:600, color:'#1E293B' }}>{row.value || '\u2014'}</div>
                           )}
                         </div>
                       ))}
@@ -1519,16 +1555,16 @@ export default function WorkOrders({ mode = 'work-orders' }) {
 
                   {/* ── Status Timeline ── */}
                   {drawerFull.status_logs && drawerFull.status_logs.length > 0 && (
-                    <details style={{ background:'#fff', borderRadius:12, marginBottom:14, border:'1px solid #e2e8f0', overflow:'hidden' }}>
+                    <details style={{ background:'#fff', borderRadius:12, marginBottom:14, border:'1px solid #E2E8F0', overflow:'hidden' }}>
                       <summary style={{
                         padding:'12px 14px', cursor:'pointer', userSelect:'none',
                         display:'flex', alignItems:'center', justifyContent:'space-between',
-                        listStyle:'none', fontSize:12, fontWeight:700, color:'#0f172a',
+                        listStyle:'none', fontSize:12, fontWeight:700, color:'#152748',
                       }}>
                         <span style={{ display:'flex', alignItems:'center', gap:6, textTransform:'uppercase', letterSpacing:'0.04em' }}>
-                          <Clock width={14} height={14} color="#64748b" /> {t('orders.drawer.status_timeline')}
+                          <Clock width={14} height={14} color="#64748B" /> {t('orders.drawer.status_timeline')}
                         </span>
-                        <span style={{ fontSize:10, color:'#94a3b8', fontWeight:600 }}>{drawerFull.status_logs.length} events</span>
+                        <span style={{ fontSize:10, color:'#94A3B8', fontWeight:600 }}>{drawerFull.status_logs.length} events</span>
                       </summary>
                       <div style={{ padding:'0 14px 12px' }}>
                         {drawerFull.status_logs.map((log, i) => {
@@ -1537,7 +1573,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                             <div key={i} style={{ display:'flex', gap:10, position:'relative',
                               paddingBottom: i < drawerFull.status_logs.length-1 ? 12 : 0 }}>
                               {i < drawerFull.status_logs.length - 1 && (
-                                <div style={{ position:'absolute', [isRTL?'right':'left']:9, top:20, bottom:0, width:2, background:'#e2e8f0' }} />
+                                <div style={{ position:'absolute', [isRTL?'right':'left']:9, top:20, bottom:0, width:2, background:'#E2E8F0' }} />
                               )}
                               <div style={{ width:20, height:20, borderRadius:'50%', background:m.bg, flexShrink:0,
                                 display:'flex', alignItems:'center', justifyContent:'center', zIndex:1 }}>
@@ -1546,9 +1582,9 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                               <div style={{ flex:1 }}>
                                 <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                                   <span style={{ fontWeight:700, fontSize:11, color:m.color }}>{woLabel(t, log.status)}</span>
-                                  <span style={{ fontSize:9, color:'#94a3b8' }}>{fmtDate(log.created_at)} {fmtTime(log.created_at)}</span>
+                                  <span style={{ fontSize:9, color:'#94A3B8' }}>{fmtDate(log.created_at)} {fmtTime(log.created_at)}</span>
                                 </div>
-                                {log.note && <div style={{ fontSize:10, color:'#64748b', marginTop:1 }}>{log.note}</div>}
+                                {log.note && <div style={{ fontSize:10, color:'#64748B', marginTop:1 }}>{log.note}</div>}
                               </div>
                             </div>
                           );
@@ -1559,17 +1595,17 @@ export default function WorkOrders({ mode = 'work-orders' }) {
 
                   {/* ── Items ── */}
                   {drawerFull.items && drawerFull.items.length > 0 && (
-                    <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #e2e8f0', marginBottom:14 }}>
-                      <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748b',
+                    <div style={{ background:'#fff', borderRadius:12, padding:'12px 14px', border:'1px solid #E2E8F0', marginBottom:14 }}>
+                      <div style={{ fontWeight:700, fontSize:10, marginBottom:8, color:'#64748B',
                         display:'flex', alignItems:'center', gap:5, textTransform:'uppercase', letterSpacing:'0.06em' }}>
-                        <Box3dPoint width={12} height={12} color="#64748b" /> {t('orders.drawer.items')} ({drawerFull.items.length})
+                        <Box3dPoint width={12} height={12} color="#64748B" /> {t('orders.drawer.items')} ({drawerFull.items.length})
                       </div>
                       {drawerFull.items.map((item, i) => (
                         <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-                          padding:'5px 0', borderBottom: i < drawerFull.items.length-1 ? '1px solid #f8fafc' : 'none', fontSize:12 }}>
+                          padding:'5px 0', borderBottom: i < drawerFull.items.length-1 ? '1px solid #F7F9FC' : 'none', fontSize:12 }}>
                           <div>
-                            <div style={{ fontWeight:600, color:'#1e293b' }}>{item.name}</div>
-                            <div style={{ fontSize:10, color:'#94a3b8' }}>{t('orders.drawer.qty')} {Number(item.quantity)}</div>
+                            <div style={{ fontWeight:600, color:'#1E293B' }}>{item.name}</div>
+                            <div style={{ fontSize:10, color:'#94A3B8' }}>{t('orders.drawer.qty')} {Number(item.quantity)}</div>
                           </div>
                           {item.unit_price > 0 && (
                             <span style={{ fontWeight:700, color:'#16a34a', fontSize:11 }}>{cur} {parseFloat(item.unit_price).toFixed(2)}</span>
@@ -1580,7 +1616,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   )}
 
                   {/* ── Meta timestamps ── */}
-                  <div style={{ fontSize:10, color:'#94a3b8', display:'flex', flexWrap:'wrap', gap:'4px 12px' }}>
+                  <div style={{ fontSize:10, color:'#94A3B8', display:'flex', flexWrap:'wrap', gap:'4px 12px' }}>
                     <span>{t('orders.drawer.created')} {fmtDate(drawerFull.created_at)} {fmtTime(drawerFull.created_at)}</span>
                     {drawerFull.started_at && <span>{t('orders.drawer.work_started', 'Work started:')} {fmtDate(drawerFull.started_at)} {fmtTime(drawerFull.started_at)}</span>}
                     {drawerFull.completed_at && <span>{t('orders.drawer.closed', 'Closed:')} {fmtDate(drawerFull.completed_at)} {fmtTime(drawerFull.completed_at)}</span>}
@@ -1603,12 +1639,12 @@ export default function WorkOrders({ mode = 'work-orders' }) {
               <WarningTriangle width={28} height={28} color="#dc2626" />
             </div>
             <h3 style={{ margin:'0 0 10px', fontSize:19, fontWeight:800 }}>{t('orders.cancel.title')}</h3>
-            <p style={{ color:'#64748b', marginBottom:26, lineHeight:1.6 }}>
+            <p style={{ color:'#64748B', marginBottom:26, lineHeight:1.6 }}>
               <strong>{cancelConfirm.work_order_number}</strong> {t('orders.cancel.message')}
             </p>
             <div style={{ display:'flex', gap:10 }}>
               <button onClick={() => setCancelConfirm(null)}
-                style={{ flex:1, padding:12, borderRadius:10, border:'1px solid #e2e8f0',
+                style={{ flex:1, padding:12, borderRadius:10, border:'1px solid #E2E8F0',
                   background:'#fff', cursor:'pointer', fontWeight:600, fontSize:14 }}>
                 {t('orders.cancel.keep')}
               </button>
@@ -1631,7 +1667,7 @@ export default function WorkOrders({ mode = 'work-orders' }) {
             maxHeight:'80vh', display:'flex', flexDirection:'column', boxShadow:'0 24px 70px rgba(0,0,0,0.22)',
             overflow:'hidden', animation:'fadeInUp 0.25s ease' }}>
             {/* Header */}
-            <div style={{ padding:'22px 24px 16px', borderBottom:'1px solid #f1f5f9' }}>
+            <div style={{ padding:'22px 24px 16px', borderBottom:'1px solid #F1F5F9' }}>
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
                 <div style={{ display:'flex', alignItems:'center', gap:10 }}>
                   <div style={{ width:40, height:40, borderRadius:10, background:'#ede9fe',
@@ -1639,23 +1675,23 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                     <User width={20} height={20} color="#7c3aed" />
                   </div>
                   <div>
-                    <h3 style={{ margin:0, fontSize:17, fontWeight:800, color:'#1e293b' }}>{t('orders.mechanic_picker.title')}</h3>
-                    <p style={{ margin:0, fontSize:12, color:'#94a3b8' }}>{t('orders.mechanic_picker.subtitle')}</p>
+                    <h3 style={{ margin:0, fontSize:17, fontWeight:800, color:'#1E293B' }}>{t('orders.mechanic_picker.title')}</h3>
+                    <p style={{ margin:0, fontSize:12, color:'#94A3B8' }}>{t('orders.mechanic_picker.subtitle')}</p>
                   </div>
                 </div>
                 <button onClick={() => setMechanicPicker(null)}
-                  style={{ width:32, height:32, borderRadius:'50%', border:'none', background:'#f1f5f9',
+                  style={{ width:32, height:32, borderRadius:'50%', border:'none', background:'#F1F5F9',
                     cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                  <Xmark width={14} height={14} color="#64748b" />
+                  <Xmark width={14} height={14} color="#64748B" />
                 </button>
               </div>
               {/* Search */}
               <div style={{ position:'relative' }}>
-                <Search width={14} height={14} style={{ position:'absolute', [isRTL?'right':'left']:11, top:'50%', transform:'translateY(-50%)', color:'#94a3b8' }} />
+                <Search width={14} height={14} style={{ position:'absolute', [isRTL?'right':'left']:11, top:'50%', transform:'translateY(-50%)', color:'#94A3B8' }} />
                 <input value={mechanicSearch} onChange={e => setMechanicSearch(e.target.value)}
                   placeholder={t('orders.mechanic_picker.search_placeholder')}
                   style={{ width:'100%', padding:'9px 12px', [isRTL?'paddingRight':'paddingLeft']:34, borderRadius:10,
-                    border:'1px solid #e2e8f0', fontSize:13, outline:'none', boxSizing:'border-box' }}
+                    border:'1px solid #E2E8F0', fontSize:13, outline:'none', boxSizing:'border-box' }}
                   autoFocus />
               </div>
             </div>
@@ -1669,29 +1705,29 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                   return (d.full_name||'').toLowerCase().includes(q) || (d.phone||'').includes(q) || (d.zone_name||'').toLowerCase().includes(q);
                 })
                 .map(d => {
-                  const statusColor = d.status === 'available' ? '#16a34a' : d.status === 'busy' ? '#f59e0b' : '#94a3b8';
-                  const statusBg    = d.status === 'available' ? '#dcfce7' : d.status === 'busy' ? '#fef3c7' : '#f1f5f9';
+                  const statusColor = d.status === 'available' ? '#16a34a' : d.status === 'busy' ? '#f59e0b' : '#94A3B8';
+                  const statusBg    = d.status === 'available' ? '#dcfce7' : d.status === 'busy' ? '#fef3c7' : '#F1F5F9';
                   const isAssigning = assigningMechanic === d.id;
                   return (
                     <button key={d.id} onClick={() => handleAssignMechanic(d.id)} disabled={isAssigning}
                       style={{ width:'100%', display:'flex', alignItems:'center', gap:12, padding:'12px 14px',
-                        borderRadius:12, border:'1px solid #f1f5f9', background: isAssigning ? '#f8fafc' : '#fff',
+                        borderRadius:12, border:'1px solid #F1F5F9', background: isAssigning ? '#F7F9FC' : '#fff',
                         cursor: isAssigning ? 'wait' : 'pointer', marginBottom:6, textAlign: isRTL ? 'right' : 'left',
                         transition:'all 0.15s', opacity: isAssigning ? 0.7 : 1 }}
-                      onMouseOver={e => { if (!isAssigning) e.currentTarget.style.background='#f8fafc'; e.currentTarget.style.borderColor='#e2e8f0'; }}
-                      onMouseOut={e => { if (!isAssigning) e.currentTarget.style.background='#fff'; e.currentTarget.style.borderColor='#f1f5f9'; }}>
+                      onMouseOver={e => { if (!isAssigning) e.currentTarget.style.background='#F7F9FC'; e.currentTarget.style.borderColor='#E2E8F0'; }}
+                      onMouseOut={e => { if (!isAssigning) e.currentTarget.style.background='#fff'; e.currentTarget.style.borderColor='#F1F5F9'; }}>
                       {/* Avatar */}
-                      <div style={{ width:42, height:42, borderRadius:12, background:'linear-gradient(135deg,#1e3a6b,#334155)',
+                      <div style={{ width:42, height:42, borderRadius:12, background:'linear-gradient(135deg,#152748,#244066)',
                         display:'flex', alignItems:'center', justifyContent:'center', color:'#fff',
                         fontWeight:800, fontSize:14, flexShrink:0 }}>
                         {(d.full_name || '?')[0].toUpperCase()}
                       </div>
                       {/* Info */}
                       <div style={{ flex:1, minWidth:0 }}>
-                        <div style={{ fontWeight:700, fontSize:14, color:'#1e293b', marginBottom:2 }}>{d.full_name}</div>
-                        <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:11, color:'#94a3b8', flexWrap:'wrap' }}>
+                        <div style={{ fontWeight:700, fontSize:14, color:'#1E293B', marginBottom:2 }}>{d.full_name}</div>
+                        <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:11, color:'#94A3B8', flexWrap:'wrap' }}>
                           <span>{d.phone}</span>
-                          {d.specialty && <span style={{ background:'#f1f5f9', padding:'1px 6px', borderRadius:4 }}>{fmtType(d.specialty)}</span>}
+                          {d.specialty && <span style={{ background:'#F1F5F9', padding:'1px 6px', borderRadius:4 }}>{fmtType(d.specialty)}</span>}
                           {d.zone_name && <span>{d.zone_name}</span>}
                         </div>
                       </div>
@@ -1702,14 +1738,14 @@ export default function WorkOrders({ mode = 'work-orders' }) {
                           {t(`orders.mechanic_picker.status_${d.status}`) || d.status}
                         </span>
                         {d.orders_today > 0 && (
-                          <span style={{ fontSize:10, color:'#94a3b8' }}>{d.orders_today} {t('orders.mechanic_picker.today')}</span>
+                          <span style={{ fontSize:10, color:'#94A3B8' }}>{d.orders_today} {t('orders.mechanic_picker.today')}</span>
                         )}
                       </div>
                     </button>
                   );
                 })}
               {mechanics.filter(d => d.is_active).length === 0 && (
-                <div style={{ textAlign:'center', padding:'30px 0', color:'#94a3b8' }}>
+                <div style={{ textAlign:'center', padding:'30px 0', color:'#94A3B8' }}>
                   <User width={36} height={36} style={{ marginBottom:8, opacity:0.4 }} />
                   <p style={{ fontSize:14, fontWeight:600 }}>{t('orders.mechanic_picker.no_mechanics')}</p>
                 </div>
@@ -1787,10 +1823,10 @@ export default function WorkOrders({ mode = 'work-orders' }) {
             }}>
               <Eye width={24} height={24} color="#1d4ed8" />
             </div>
-            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 700, color: '#1e293b' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 700, color: '#1E293B' }}>
               {t('workOrders.physical_prompt_title', 'Start the physical inspection?')}
             </h3>
-            <p style={{ margin: '0 0 24px', fontSize: 14, color: '#64748b', lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 24px', fontSize: 14, color: '#64748B', lineHeight: 1.5 }}>
               {inspectionPrompt.intake_customer_class === 'internal'
                 ? t('workOrders.physical_prompt_internal', '{{n}} was created and its job card is open. For an internal customer the walk-around is optional — do it now if you want the vehicle\'s condition on record.', { n: inspectionPrompt.work_order_number || t('workOrders.this_job_card', 'This job card') })
                 : t('workOrders.physical_prompt_body', '{{n}} was created. Walk round the vehicle with the customer now — its condition, any damage, photos — and ask them to sign. The job card opens once they have acknowledged it.', { n: inspectionPrompt.work_order_number || t('workOrders.this_job_card', 'This job card') })}
@@ -1798,8 +1834,8 @@ export default function WorkOrders({ mode = 'work-orders' }) {
             <div style={{ display: 'flex', gap: 10 }}>
               <button onClick={() => setInspectionPrompt(null)} style={{
                 flex: 1, padding: '11px 18px', borderRadius: 10,
-                border: '1px solid #e2e8f0', background: '#fff',
-                color: '#64748b', fontSize: 14, fontWeight: 600, cursor: 'pointer',
+                border: '1px solid #E2E8F0', background: '#fff',
+                color: '#64748B', fontSize: 14, fontWeight: 600, cursor: 'pointer',
               }}>
                 {t('workOrders.later', 'Later')}
               </button>

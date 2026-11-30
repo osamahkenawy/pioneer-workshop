@@ -120,7 +120,7 @@
 }
 
 .feature-icon.gradient-1 { background: linear-gradient(135deg, #159fd9 0%, #3bb4e8 100%); }
-.feature-icon.gradient-2 { background: linear-gradient(135deg, #1e3a6b 0%, #3b5998 100%); }
+.feature-icon.gradient-2 { background: linear-gradient(135deg, #244066 0%, #3b5998 100%); }
 .feature-icon.gradient-3 { background: linear-gradient(135deg, #10b981 0%, #34d399 100%); }
 .feature-icon.gradient-4 { background: linear-gradient(135deg, #159fd9 0%, #3bb4e8 100%); }
 
@@ -193,7 +193,7 @@
   left: 0;
   right: 0;
   height: 4px;
-  background: linear-gradient(90deg, #1e3a6b 0%, #159fd9 100%);
+  background: linear-gradient(90deg, #244066 0%, #159fd9 100%);
 }
 
 .register-header {
@@ -254,7 +254,7 @@
 
 .register-form input:focus,
 .register-form select:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   background: white;
   box-shadow: 0 0 0 4px rgba(36, 64, 102, 0.1);
 }
@@ -302,7 +302,7 @@
 .register-btn {
   width: 100%;
   padding: 16px 24px;
-  background: linear-gradient(135deg, #1e3a6b 0%, #14284d 100%);
+  background: linear-gradient(135deg, #244066 0%, #14284d 100%);
   color: white;
   border: none;
   border-radius: 12px;
@@ -397,7 +397,7 @@
 }
 
 .register-footer a {
-  color: #1e3a6b;
+  color: #244066;
   font-weight: 600;
   text-decoration: none;
   transition: color 0.2s;
@@ -417,7 +417,7 @@
 }
 
 .back-home:hover {
-  color: #1e3a6b !important;
+  color: #244066 !important;
 }
 
 /* Trusted logos */
@@ -518,7 +518,7 @@
 
 .register-form textarea:focus {
   outline: none;
-  border-color: #1e3a6b;
+  border-color: #244066;
   box-shadow: 0 0 0 4px rgba(36, 64, 102, 0.1);
 }
 
@@ -582,7 +582,7 @@
 
 .success-actions .btn-primary {
   padding: 14px 32px;
-  background: linear-gradient(135deg, #1e3a6b 0%, #14284d 100%);
+  background: linear-gradient(135deg, #244066 0%, #14284d 100%);
   color: white;
   border: none;
   border-radius: 12px;
@@ -601,8 +601,8 @@
 .success-actions .btn-outline {
   padding: 14px 32px;
   background: white;
-  color: #1e3a6b;
-  border: 2px solid #1e3a6b;
+  color: #244066;
+  border: 2px solid #244066;
   border-radius: 12px;
   font-size: 15px;
   font-weight: 600;
@@ -612,7 +612,7 @@
 }
 
 .success-actions .btn-outline:hover {
-  background: #1e3a6b;
+  background: #244066;
   color: white;
 }
 

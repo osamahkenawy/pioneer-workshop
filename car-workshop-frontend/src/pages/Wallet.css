@@ -28,7 +28,7 @@
 .wlt-stat-card::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
 }
-.wlt-stat-card.orange::before  { background: #f97316; }
+.wlt-stat-card.orange::before  { background: #cf3f26; }
 .wlt-stat-card.blue::before    { background: #3b82f6; }
 .wlt-stat-card.green::before   { background: #16a34a; }
 .wlt-stat-card.red::before     { background: #ef4444; }
@@ -65,16 +65,16 @@
   white-space: nowrap;
 }
 .wlt-tab:hover { color: #1e293b; }
-.wlt-tab.active { color: #f97316; }
+.wlt-tab.active { color: #cf3f26; }
 .wlt-tab.active::after {
   content: ''; position: absolute; bottom: -2px; left: 0; right: 0;
-  height: 2px; background: #f97316; border-radius: 2px 2px 0 0;
+  height: 2px; background: #cf3f26; border-radius: 2px 2px 0 0;
 }
 .wlt-tab-badge {
   font-size: 11px; padding: 1px 7px; border-radius: 10px;
   background: #f1f5f9; color: #64748b; font-weight: 700;
 }
-.wlt-tab.active .wlt-tab-badge { background: #fff7ed; color: #f97316; }
+.wlt-tab.active .wlt-tab-badge { background: #fef4f1; color: #cf3f26; }
 
 /* ── Table Card ────────────────────────────────────────── */
 .wlt-table-card {
@@ -111,7 +111,7 @@
 /* ── Amounts ───────────────────────────────────────────── */
 .wlt-amount-credit { font-weight: 700; color: #16a34a; white-space: nowrap; }
 .wlt-amount-debit  { font-weight: 700; color: #dc2626; white-space: nowrap; }
-.wlt-amount-orange { font-weight: 700; color: #f97316; white-space: nowrap; }
+.wlt-amount-orange { font-weight: 700; color: #cf3f26; white-space: nowrap; }
 .wlt-muted { color: #94a3b8; font-size: 12px; }
 .wlt-bold  { font-weight: 700; color: #1e293b; }
 
@@ -151,9 +151,9 @@
   font-weight: 600; transition: all 0.2s;
   display: flex; align-items: center; justify-content: center;
 }
-.wlt-page-btn:hover { border-color: #f97316; color: #f97316; }
+.wlt-page-btn:hover { border-color: #cf3f26; color: #cf3f26; }
 .wlt-page-btn.active {
-  background: #f97316; color: #fff; border-color: #f97316;
+  background: #cf3f26; color: #fff; border-color: #cf3f26;
 }
 
 /* ── Modal ─────────────────────────────────────────────── */
@@ -198,8 +198,8 @@
   box-sizing: border-box;
 }
 .wlt-field-input:focus {
-  outline: none; border-color: #f97316;
-  box-shadow: 0 0 0 3px rgba(249,115,22,0.1);
+  outline: none; border-color: #cf3f26;
+  box-shadow: 0 0 0 3px rgba(207, 63, 38,0.1);
 }
 .wlt-modal-footer {
   padding: 16px 28px; background: #fafbfc;
@@ -216,18 +216,18 @@
 .wlt-btn-primary {
   padding: 10px 24px; border-radius: 10px;
   border: none;
-  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  background: linear-gradient(135deg, #cf3f26 0%, #b9381f 100%);
   color: #fff; font-size: 13px; font-weight: 700;
   cursor: pointer; transition: all 0.2s;
-  box-shadow: 0 2px 8px rgba(249,115,22,0.3);
+  box-shadow: 0 2px 8px rgba(207, 63, 38,0.3);
 }
 .wlt-btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 16px rgba(249,115,22,0.4);
+  box-shadow: 0 4px 16px rgba(207, 63, 38,0.4);
 }
 .wlt-btn-primary:disabled {
   opacity: 0.6; cursor: not-allowed; transform: none;
-  box-shadow: 0 2px 8px rgba(249,115,22,0.15);
+  box-shadow: 0 2px 8px rgba(207, 63, 38,0.15);
 }
 .wlt-btn-blue {
   padding: 10px 24px; border-radius: 10px;
@@ -277,7 +277,7 @@
 }
 .wlt-spinner {
   width: 32px; height: 32px; border-radius: 50%;
-  border: 3px solid #f1f5f9; border-top-color: #f97316;
+  border: 3px solid #f1f5f9; border-top-color: #cf3f26;
   animation: wltSpin 0.7s linear infinite;
 }
 

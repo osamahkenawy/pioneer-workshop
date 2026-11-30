@@ -54,7 +54,7 @@ const TYPE_CONFIG = {
   warning:    { Icon: WarningTriangle, color: '#f59e0b', bg: '#fffbeb' },
   error:      { Icon: Xmark,           color: '#dc2626', bg: '#fef2f2' },
   order:      { Icon: Package,         color: '#3b82f6', bg: '#eff6ff' },
-  order_update: { Icon: Package,       color: '#f97316', bg: '#fff7ed' },
+  order_update: { Icon: Package,       color: '#cf3f26', bg: '#fef4f1' },
   mechanic:     { Icon: Wrench,          color: '#8b5cf6', bg: '#f5f3ff' },
   assignment: { Icon: MapPin,          color: '#0d9488', bg: '#f0fdfa' },
   delivery:   { Icon: Mail,            color: '#3bb4e8', bg: '#fdf2f8' },
@@ -65,8 +65,8 @@ const TYPE_CONFIG = {
   workflow_work_approved:        { Icon: CheckCircle,     color: '#16a34a', bg: '#ecfdf5' },
   workflow_job_done:             { Icon: Search,          color: '#7c3aed', bg: '#f5f3ff' },
   workflow_qc_failed:            { Icon: WarningTriangle, color: '#dc2626', bg: '#fef2f2' },
-  workflow_ready_for_collection: { Icon: Car,             color: '#c2410c', bg: '#fff7ed' },
-  workflow_ready_for_delivery:   { Icon: Car,             color: '#c2410c', bg: '#fff7ed' }, // older rows
+  workflow_ready_for_collection: { Icon: Car,             color: '#a3311b', bg: '#fef4f1' },
+  workflow_ready_for_delivery:   { Icon: Car,             color: '#a3311b', bg: '#fef4f1' }, // older rows
   workflow_closed:               { Icon: CheckCircle,     color: '#15803d', bg: '#f0fdf4' },
   workflow_cancelled:            { Icon: Xmark,           color: '#64748b', bg: '#f1f5f9' },
   workflow_sub_jc:               { Icon: Wrench,          color: '#0d9488', bg: '#f0fdfa' },
@@ -296,19 +296,19 @@ export default function NotificationBell() {
       >
         <Bell
           width={20} height={20} strokeWidth={1.8}
-          color={unreadCount > 0 ? '#f97316' : 'var(--text-secondary)'}
+          color={unreadCount > 0 ? '#cf3f26' : 'var(--text-secondary)'}
           style={hasNew ? { animation: 'bellShake .8s ease-in-out' } : undefined}
         />
         {unreadCount > 0 && (
           <span style={{
             position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18,
             borderRadius: 9,
-            background: 'linear-gradient(135deg, #f97316, #ea580c)',
+            background: 'linear-gradient(135deg, #cf3f26, #b9381f)',
             color: '#fff',
             fontSize: '.65rem', fontWeight: 800, display: 'flex',
             alignItems: 'center', justifyContent: 'center', padding: '0 5px',
             border: '2px solid var(--bg-card, #fff)',
-            boxShadow: '0 2px 6px rgba(249,115,22,.45)',
+            boxShadow: '0 2px 6px rgba(207, 63, 38,.45)',
             animation: 'bellPulse 2s infinite',
           }}>
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -334,7 +334,7 @@ export default function NotificationBell() {
           <div style={{
             padding: '14px 18px 12px',
             borderBottom: '1px solid var(--border)',
-            background: 'linear-gradient(135deg, rgba(249,115,22,.06), rgba(234,88,12,.02))',
+            background: 'linear-gradient(135deg, rgba(207, 63, 38,.06), rgba(234,88,12,.02))',
           }}>
             <div style={{
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -342,9 +342,9 @@ export default function NotificationBell() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{
                   width: 32, height: 32, borderRadius: 10,
-                  background: 'linear-gradient(135deg, #f97316, #ea580c)',
+                  background: 'linear-gradient(135deg, #cf3f26, #b9381f)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(249,115,22,.35)',
+                  boxShadow: '0 4px 12px rgba(207, 63, 38,.35)',
                 }}>
                   <BellNotification width={16} height={16} color="#fff" />
                 </div>
@@ -370,14 +370,14 @@ export default function NotificationBell() {
                   <button onClick={markAllRead}
                     title={t('notifBell.mark_all_read')}
                     style={{
-                      border: 'none', background: 'rgba(249,115,22,.1)',
-                      color: '#f97316', fontSize: '.72rem', fontWeight: 700,
+                      border: 'none', background: 'rgba(207, 63, 38,.1)',
+                      color: '#cf3f26', fontSize: '.72rem', fontWeight: 700,
                       cursor: 'pointer', padding: '6px 10px', borderRadius: 8,
                       display: 'inline-flex', alignItems: 'center', gap: 4,
                       transition: 'background .15s',
                     }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(249,115,22,.18)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(249,115,22,.1)'}
+                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(207, 63, 38,.18)'}
+                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(207, 63, 38,.1)'}
                   >
                     <Check width={12} height={12} /> {t('notifBell.mark_all_read')}
                   </button>
@@ -446,7 +446,7 @@ export default function NotificationBell() {
               <div style={{ padding: 50, textAlign: 'center', color: 'var(--text-muted)', fontSize: '.85rem' }}>
                 <div style={{
                   width: 28, height: 28, border: '3px solid var(--border)',
-                  borderTopColor: '#f97316', borderRadius: '50%',
+                  borderTopColor: '#cf3f26', borderRadius: '50%',
                   animation: 'notifSpin .8s linear infinite',
                   margin: '0 auto 10px',
                 }} />
@@ -456,10 +456,10 @@ export default function NotificationBell() {
               <div style={{ padding: '50px 30px', textAlign: 'center' }}>
                 <div style={{
                   width: 72, height: 72, borderRadius: '50%',
-                  background: 'linear-gradient(135deg, rgba(249,115,22,.1), rgba(234,88,12,.04))',
+                  background: 'linear-gradient(135deg, rgba(207, 63, 38,.1), rgba(234,88,12,.04))',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  margin: '0 auto 14px', color: '#f97316',
-                  border: '1px solid rgba(249,115,22,.15)',
+                  margin: '0 auto 14px', color: '#cf3f26',
+                  border: '1px solid rgba(207, 63, 38,.15)',
                 }}>
                   <CheckCircle width={32} height={32} strokeWidth={1.8} />
                 </div>
@@ -496,13 +496,13 @@ export default function NotificationBell() {
                           padding: '13px 18px', cursor: 'pointer',
                           transition: 'background .12s',
                           borderBottom: '1px solid var(--border)',
-                          background: n.is_read ? 'transparent' : 'rgba(249,115,22,.04)',
-                          [isRTL?'borderRight':'borderLeft']: n.is_read ? '3px solid transparent' : '3px solid #f97316',
+                          background: n.is_read ? 'transparent' : 'rgba(207, 63, 38,.04)',
+                          [isRTL?'borderRight':'borderLeft']: n.is_read ? '3px solid transparent' : '3px solid #cf3f26',
                           display: 'flex', gap: 12, alignItems: 'flex-start',
                           position: 'relative',
                         }}
-                        onMouseEnter={e => e.currentTarget.style.background = n.is_read ? 'var(--bg-hover)' : 'rgba(249,115,22,.08)'}
-                        onMouseLeave={e => e.currentTarget.style.background = n.is_read ? 'transparent' : 'rgba(249,115,22,.04)'}
+                        onMouseEnter={e => e.currentTarget.style.background = n.is_read ? 'var(--bg-hover)' : 'rgba(207, 63, 38,.08)'}
+                        onMouseLeave={e => e.currentTarget.style.background = n.is_read ? 'transparent' : 'rgba(207, 63, 38,.04)'}
                       >
                         {/* Icon */}
                         <div style={{
@@ -528,9 +528,9 @@ export default function NotificationBell() {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                               {!n.is_read && (
                                 <span style={{
-                                  width: 8, height: 8, borderRadius: '50%', background: '#f97316',
+                                  width: 8, height: 8, borderRadius: '50%', background: '#cf3f26',
                                   animation: 'bellPulse 2s infinite',
-                                  boxShadow: '0 0 0 3px rgba(249,115,22,.18)',
+                                  boxShadow: '0 0 0 3px rgba(207, 63, 38,.18)',
                                 }} />
                               )}
                               <button
@@ -596,13 +596,13 @@ export default function NotificationBell() {
           }}>
             <button onClick={() => { setOpen(false); navigate('/notifications'); }}
               style={{
-                border: 'none', background: 'transparent', color: '#f97316',
+                border: 'none', background: 'transparent', color: '#cf3f26',
                 fontSize: '.82rem', fontWeight: 700, cursor: 'pointer',
                 display: 'inline-flex', alignItems: 'center', gap: 5,
                 padding: '6px 10px', borderRadius: 8,
                 transition: 'background .15s',
               }}
-              onMouseEnter={e => e.currentTarget.style.background = 'rgba(249,115,22,.08)'}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(207, 63, 38,.08)'}
               onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
             >
               {t('notifBell.view_all')}

@@ -21,13 +21,15 @@ import { useState, useEffect, useCallback, useContext, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  Archive, Refresh, CheckCircle, WarningTriangle, Calendar, Package, PageEdit,
+  Refresh, CheckCircle, WarningTriangle, Calendar, Package,
   NavArrowRight, Bell, Hourglass, Search, Car, Xmark, User, Clock,
 } from 'iconoir-react';
 import api from '../lib/api';
 import Toast, { useToast } from '../components/Toast';
 import { categoryLabel, preferenceOf } from '../components/NewEstimateModal';
 import { AuthContext } from '../context/AuthContext';
+// Integrations hub: stock, price and ETA from the parts vendors (Sandbox in the demo).
+import VendorCheckDialog from '../components/integrations/VendorCheckDialog';
 import './Store.css';
 
 const POLL_MS = 60000;
@@ -94,6 +96,7 @@ export default function Store() {
   const [dates, setDates] = useState({});                // itemId → YYYY-MM-DD
   const [busy, setBusy] = useState(null);
   const [today, setToday] = useState(() => ymdLocal());
+  const [vendorFor, setVendorFor] = useState(null);        // requisition line in the vendor check
 
   const load = useCallback(async () => {
     try {
@@ -257,42 +260,44 @@ export default function Store() {
   };
 
   const FILTERS = [
-    { key: 'all', label: t('store.filter_all', 'All lines'), cls: '' },
-    { key: 'recheck', label: t('store.filter_recheck', 'Re-check now'), cls: 'st-tile-hot' },
-    { key: 'check', label: t('store.filter_check', 'To check'), cls: 'st-tile-check' },
-    { key: 'waiting', label: t('store.filter_waiting', 'Waiting for parts to arrive'), cls: 'st-tile-wait' },
+    { key: 'all', label: t('store.filter_all', 'All lines'), dot: 'var(--slate-500)', sub: t('store.sub_all', 'open requisition lines') },
+    { key: 'recheck', label: t('store.filter_recheck', 'Check again now'), dot: 'var(--rose-600)', sub: t('store.sub_recheck', 'expected date has come') },
+    { key: 'check', label: t('store.filter_check', 'To check'), dot: 'var(--blue-600)', sub: t('store.sub_check', 'issue or give a date') },
+    { key: 'waiting', label: t('store.filter_waiting', 'Waiting for parts to arrive'), dot: 'var(--amber-600)', sub: t('store.sub_waiting', 'with an expected date') },
   ];
 
   return (
-    <div className="st-wrap">
-      <header className="st-head">
+    <div className="pk-page st-wrap">
+      <div className="pk-head">
         <div>
-          <h1 className="st-title"><Archive width={24} height={24} /> {t('store.title', 'Store')}</h1>
-          <p className="st-sub">{t('store.subtitle', 'Parts requested from the floor, and estimate parts waiting for a price.')}</p>
+          <h1 className="pk-title">{t('store.title', 'Store')}</h1>
+          <p className="pk-sub">{t('store.subtitle', 'Parts requested from the floor, and estimate parts waiting for a price.')}</p>
         </div>
-        <button type="button" className="st-btn st-btn-ghost" onClick={() => { setLoading(true); load(); }}>
-          <Refresh width={15} height={15} /> {t('store.refresh', 'Refresh')}
-        </button>
-      </header>
+        <div className="pk-actions">
+          <button type="button" className="pk-btn" onClick={() => { setLoading(true); load(); }}>
+            <Refresh width={16} height={16} /> {t('store.refresh', 'Refresh')}
+          </button>
+        </div>
+      </div>
 
       {!canAct && (
-        <div className="st-note">
+        <div className="pk-banner">
           <User width={15} height={15} />
           {t('store.view_only', 'View only — issuing parts and recording expected arrival dates is done by the Store (Storekeeper or Part Advisor) or a manager.')}
         </div>
       )}
 
-      <div className="st-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'requisitions'}
-          className={`st-tab${tab === 'requisitions' ? ' st-tabOn' : ''}`} onClick={() => setTab('requisitions')}>
-          <Package width={16} height={16} /> {t('store.tab_requisitions', 'Requisitions')}
-          <span className="st-count">{counts.all}</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'pricing'}
-          className={`st-tab${tab === 'pricing' ? ' st-tabOn' : ''}`} onClick={() => setTab('pricing')}>
-          <PageEdit width={16} height={16} /> {t('store.tab_pricing', 'Parts to price')}
-          <span className="st-count">{estimates.length}</span>
-        </button>
+      <div className="pk-scope">
+        <div className="pk-scope-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'requisitions'}
+            className={`pk-scope-tab${tab === 'requisitions' ? ' is-on' : ''}`} onClick={() => setTab('requisitions')}>
+            {t('store.tab_requisitions', 'Requisitions')} <span className="pk-count">{counts.all}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'pricing'}
+            className={`pk-scope-tab${tab === 'pricing' ? ' is-on' : ''}`} onClick={() => setTab('pricing')}>
+            {t('store.tab_pricing', 'Parts to price')} <span className="pk-count">{estimates.length}</span>
+          </button>
+        </div>
       </div>
 
       {loadError && !loading && (
@@ -305,39 +310,41 @@ export default function Store() {
       {/* ══ Requisitions ══ */}
       {tab === 'requisitions' && (
         <>
-          <div className="st-tiles">
+          <div className="pk-numbers">
             {FILTERS.map(f => (
-              <button key={f.key} type="button"
-                className={`st-tile ${f.cls}${filter === f.key ? ' st-tileOn' : ''}`}
+              <button key={f.key} type="button" className={`pk-num${filter === f.key ? ' is-on' : ''}`}
                 onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}>
-                <span className="st-tile-n">{counts[f.key]}</span>
-                <span className="st-tile-l">{f.label}</span>
+                <span className="pk-num-label"><span className="pk-dot" style={{ background: f.dot }} />{f.label}</span>
+                <span className="pk-num-value">{counts[f.key]}</span>
+                <span className="pk-num-sub">{f.sub}</span>
               </button>
             ))}
           </div>
 
-          <div className="st-searchWrap">
-            <Search width={15} height={15} />
-            <input className="st-search" value={search} onChange={e => setSearch(e.target.value)}
-              placeholder={t('store.search_placeholder', 'Part, work order, plate, job card…')} />
+          <div className="pk-filters">
+            <div className="pk-search">
+              <Search width={16} height={16} />
+              <input className="pk-input" value={search} onChange={e => setSearch(e.target.value)}
+                placeholder={t('store.search_placeholder', 'Part, work order, plate, job card…')} />
+            </div>
             {search && (
-              <button type="button" className="st-clear" onClick={() => setSearch('')} aria-label={t('store.clear', 'Clear')}>
-                <Xmark width={14} height={14} />
+              <button type="button" className="pk-btn" onClick={() => setSearch('')}>
+                <Xmark width={14} height={14} /> {t('store.clear', 'Clear')}
               </button>
             )}
           </div>
 
           {loading && items.length === 0 ? (
-            <div className="st-empty">{t('store.loading', 'Loading…')}</div>
+            <div className="pk-card pk-empty"><p>{t('store.loading', 'Loading…')}</p></div>
           ) : groups.length === 0 ? (
-            <div className="st-empty">
-              <CheckCircle width={40} height={40} className="st-empty-ico" />
-              <div className="st-empty-title">
+            <div className="pk-card pk-empty">
+              <span className="pk-empty-icon"><CheckCircle width={24} height={24} /></span>
+              <h3>
                 {counts.all === 0
-                  ? t('store.empty_all', 'Nothing to do — no open requisitions.')
+                  ? t('store.empty_all', 'Nothing to do: no open requisitions.')
                   : t('store.empty_filter', 'No lines match this filter.')}
-              </div>
-              <div className="st-empty-hint">
+              </h3>
+              <p>
                 {counts.all === 0
                   ? t('store.empty_all_hint', 'When a technician requests parts on a job card, the lines appear here.')
                   : (
@@ -345,7 +352,7 @@ export default function Store() {
                       {t('store.show_all', 'Show all lines')}
                     </button>
                   )}
-              </div>
+              </p>
             </div>
           ) : (
             <div className="st-groups">
@@ -399,6 +406,9 @@ export default function Store() {
                                 {i.availability === 'not_available'
                                   ? t('store.change_date', 'Still not here — new date')
                                   : t('store.not_on_shelf', 'Not available')}
+                              </button>
+                              <button type="button" className="st-btn st-btn-ghost" disabled={isBusy} onClick={() => setVendorFor(i)}>
+                                <Package width={15} height={15} /> {t('store.check_vendors', 'Check vendors')}
                               </button>
                             </div>
                           )}
@@ -459,12 +469,12 @@ export default function Store() {
       {/* ══ Parts to price ══ */}
       {tab === 'pricing' && (
         loading && estimates.length === 0 ? (
-          <div className="st-empty">{t('store.loading', 'Loading…')}</div>
+          <div className="pk-card pk-empty"><p>{t('store.loading', 'Loading…')}</p></div>
         ) : estimates.length === 0 ? (
-          <div className="st-empty">
-            <CheckCircle width={40} height={40} className="st-empty-ico" />
-            <div className="st-empty-title">{t('store.empty_pricing', 'No estimates are waiting for part prices.')}</div>
-            <div className="st-empty-hint">{t('store.empty_pricing_hint', 'Draft estimates with unpriced part lines show up here.')}</div>
+          <div className="pk-card pk-empty">
+            <span className="pk-empty-icon"><CheckCircle width={24} height={24} /></span>
+            <h3>{t('store.empty_pricing', 'No estimates are waiting for part prices.')}</h3>
+            <p>{t('store.empty_pricing_hint', 'Draft estimates with unpriced part lines show up here.')}</p>
           </div>
         ) : (
           <ul className="st-estimates">
@@ -496,6 +506,7 @@ export default function Store() {
         )
       )}
 
+      {vendorFor && <VendorCheckDialog item={vendorFor} canRequest={canAct} onClose={() => setVendorFor(null)} />}
       <Toast toasts={toasts} />
     </div>
   );

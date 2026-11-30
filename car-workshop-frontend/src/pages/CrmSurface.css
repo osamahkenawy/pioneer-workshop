@@ -22,7 +22,7 @@
   --cs-rule-soft:  #f1f4f8;
   --cs-surface:    #ffffff;
   --cs-hover:      #fafbfd;
-  --cs-navy:       #1e3a6b;
+  --cs-navy:       #244066;
 
   --cs-rose:       #c0392b;
   --cs-rose-wash:  #fdf1f1;
@@ -434,6 +434,6 @@
 /* Link from a task to the record it is about (enquiry, estimate, job card). */
 .cs-task-link {
   margin-top: 4px; padding: 0; border: 0; background: none; cursor: pointer;
-  font: inherit; font-size: 12px; font-weight: 700; color: #ea580c; text-align: start;
+  font: inherit; font-size: 12px; font-weight: 700; color: #b9381f; text-align: start;
 }
 .cs-task-link:hover { text-decoration: underline; }

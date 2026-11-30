@@ -21,8 +21,9 @@
  *   POST  /:id/share         { channel: whatsapp | email | link } send the customer the report
  *   POST  /:id/share/reset   a new link (the old one stops working)
  *
- * service_lines: [{ job, service_type (a lib/intake-rules.js JOB_TYPES key,
- * required on every line since 3 Nov 2026), labour, hours,
+ * service_lines: [{ job, service_type (a job type key: the workshop's list in
+ * Settings, lib/intake-rules.js jobTypesFor — required on every line since
+ * 3 Nov 2026), labour, hours,
  * parts: [{ description, part_number, quantity }], notes }].
  *
  * The findings field left the report on 3 Nov 2026: it is no longer written
@@ -52,7 +53,7 @@ import { isTechnician } from '../lib/access.js';
 import { stripMarkup, clampText } from '../lib/sanitize.js';
 import { jobCardGate, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
 import { getMainJobCard, notifyGroups } from '../lib/workflow.js';
-import { JOB_TYPES, jobTypesOf } from '../lib/intake-rules.js';
+import { DEFAULT_JOB_TYPES, jobTypesOf, jobTypesFor, allowedJobTypeKeys, activeJobTypeLabels, jobTypeRefusal, jobTypeLabelIn, orderJobTypeKeys } from '../lib/intake-rules.js';
 import { sendNotificationEmail } from '../lib/email.js';
 import { customerAppBase } from '../lib/customer-link.js';
 import { waDigits } from '../lib/portal-access.js';
@@ -137,19 +138,21 @@ function numberOf(v, { min = 0, above = false, max, what }) {
   return { value: r };
 }
 
-const typeList = () => Object.values(JOB_TYPES).join(', ');
 /** A line without a known service type: { error, code, line } (line: its index), as the save and the completion refuse it. */
-const typeRequired = i => ({
-  error: `Service line ${i + 1}: choose its service type (${typeList()}).`, code: 'SERVICE_TYPE_REQUIRED', line: i,
+const typeRequired = (i, types = DEFAULT_JOB_TYPES) => ({
+  error: `Service line ${i + 1}: choose its service type (${activeJobTypeLabels(types)}).`, code: 'SERVICE_TYPE_REQUIRED', line: i,
 });
 
 /**
  * The service lines of a request: { lines } cleaned, or { error, code?, line? }.
  * A line or a part row left completely empty (added on the screen, never
  * filled in) is dropped; anything else has to be valid. Every line has a job
- * and a service type (client meeting, 3 Nov 2026).
+ * and a service type (client meeting, 3 Nov 2026): one of the workshop's
+ * active job types (`types`, jobTypesFor) — or one of `keep`, the types the
+ * saved report already has (made inactive since).
  */
-export function parseServiceLines(input) {
+export function parseServiceLines(input, types = DEFAULT_JOB_TYPES, keep = []) {
+  const allowed = allowedJobTypeKeys(types, keep);
   if (!Array.isArray(input)) return { error: 'service_lines must be a list.' };
   if (input.length > MAX.lines) return { error: `At most ${MAX.lines} service lines.` };
   const lines = [];
@@ -171,8 +174,8 @@ export function parseServiceLines(input) {
     const jobName = label(job.value, MAX.job);
     if (!jobName) return { error: `${at}: the job / service is required.`, line: i };
     const type = blank(raw.service_type) ? null : String(raw.service_type).trim().toLowerCase();
-    if (!type) return typeRequired(i);
-    if (!JOB_TYPES[type]) return { error: `${at}: the service type must be one of: ${typeList()}.`, line: i };
+    if (!type) return typeRequired(i, types);
+    if (!allowed.has(type)) return { error: `${at}: ${jobTypeRefusal([type], types, 'the service type')}`, line: i };
 
     const parts = [];
     for (const [j, p] of rawParts.entries()) {
@@ -196,8 +199,13 @@ export function parseServiceLines(input) {
   return { lines };
 }
 
-/** A line the estimate can be raised from: the job, and its labour or parts. */
-const usableLine = l => !!String(l?.job || '').trim() && (!!String(l.labour || '').trim() || (Array.isArray(l.parts) && l.parts.length > 0));
+/** A line the estimate can be raised from: the job (client feedback, 27 Nov 2026, point 9: the
+ *  report is the jobs selected — the labour and parts are priced on the estimate). */
+const usableLine = l => !!String(l?.job || '').trim();
+
+/** How the vehicle was inspected (point 7): a test drive, on the jack, or both. */
+const METHODS = ['test_drive', 'on_jack', 'both'];
+const METHOD_LABEL = { test_drive: 'Test drive', on_jack: 'On the jack', both: 'Test drive and on the jack' };
 
 /* ── The customer's link ──────────────────────────────────────────────── */
 
@@ -274,8 +282,9 @@ router.get('/', async (req, res) => {
     const header = {
       id: wo.id, work_order_number: wo.work_order_number, status: wo.status, workshop_name: wo.workshop_name || null,
       job_card_number: main?.job_card_number || null,
-      // The inspection can start: the main job card is open, or the customer is internal.
-      ready: gate.internal || gate.jobCardOpen,
+      // The inspection can start once the Inspection job card is open (an
+      // internal customer's opens when the vehicle is received, 27 Nov 2026).
+      ready: gate.jobCardOpen,
       customer_name: wo.customer_full_name || wo.customer_name || null,
       plate_number: wo.plate_number || null, make: wo.make || null, model: wo.model || null, year: wo.year || null, vin: wo.vin || null,
       odometer_in: wo.odometer_in, complaint: wo.description || null,
@@ -293,6 +302,60 @@ router.get('/', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/technical-inspections/reports?search=&status=completed|draft&page=&limit=
+ * The technical reports kept on their own (client feedback, 27 Nov 2026,
+ * point 8): one row per report, newest first, with the job, the vehicle, who
+ * inspected it and how. Staff only.
+ */
+router.get('/reports', async (req, res) => {
+  try {
+    if (isTechnician(req.user)) return res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: 'Your account does not have access to this.' });
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 25));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const status = ['completed', 'draft'].includes(req.query.status) ? req.query.status : null;
+    const search = String(req.query.search || '').trim().slice(0, 80);
+    let where = 'ti.workshop_id = ?';
+    const params = [req.workshopId];
+    if (status) { where += ' AND ti.status = ?'; params.push(status); }
+    if (search) {
+      where += ' AND (wo.work_order_number LIKE ? OR v.plate_number LIKE ? OR wo.customer_name LIKE ? OR c.full_name LIKE ? OR jc.job_card_number LIKE ?)';
+      params.push(...Array(5).fill(`%${search}%`));
+    }
+    const FROM = `FROM technical_inspections ti
+       JOIN work_orders wo ON wo.id = ti.work_order_id
+       LEFT JOIN customers c ON c.id = wo.customer_id
+       LEFT JOIN vehicles v ON v.id = wo.vehicle_id
+       LEFT JOIN job_cards jc ON jc.id = ti.job_card_id
+       LEFT JOIN users ui ON ui.id = ti.inspected_by
+       LEFT JOIN users uc ON uc.id = ti.completed_by`;
+    const [{ total }] = await query(`SELECT COUNT(*) AS total ${FROM} WHERE ${where}`, params);
+    const rows = await query(
+      `SELECT ti.id, ti.status, ti.inspection_method, ti.service_lines, ti.completed_at, ti.created_at, ti.shared_at,
+              wo.id AS work_order_id, wo.work_order_number, COALESCE(c.full_name, wo.customer_name) AS customer_name,
+              v.plate_number, v.make, v.model, jc.job_card_number, jc.converted_at, jc.stopped_at_inspection_at,
+              ui.full_name AS inspected_by_name, uc.full_name AS completed_by_name
+         ${FROM} WHERE ${where}
+        ORDER BY COALESCE(ti.completed_at, ti.created_at) DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params);
+    const [counts] = await query(
+      `SELECT SUM(status = 'completed') AS completed, SUM(status = 'draft') AS draft FROM technical_inspections WHERE workshop_id = ?`, [req.workshopId]);
+    const jobTypes = await jobTypesFor(req.workshopId);
+    res.json({
+      success: true,
+      data: rows.map(r => {
+        const lines = parseLines(r.service_lines);
+        const { service_lines: _l, ...rest } = r;
+        return { ...rest, jobs: lines.map(l => ({ job: l.job, service_type: l.service_type, service_type_label: l.service_type ? jobTypeLabelIn(jobTypes, l.service_type) : null })) };
+      }),
+      pagination: { total: Number(total) || 0, page, limit },
+      counts: { completed: Number(counts?.completed) || 0, draft: Number(counts?.draft) || 0 },
+    });
+  } catch (err) {
+    console.error('GET /technical-inspections/reports error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the technical reports' });
+  }
+});
+
 // POST /api/technical-inspections — { work_order_id }: start the inspection
 // (a draft), or get the one already started.
 router.post('/', INSPECT, async (req, res) => {
@@ -307,9 +370,11 @@ router.post('/', INSPECT, async (req, res) => {
     // The report is written under the main job card, which an external
     // customer's job only has once they acknowledged the physical inspection.
     const gate = await jobCardGate({ workOrderId: wo.id, workshopId: req.workshopId });
-    if (!gate.internal && !gate.jobCardOpen) {
-      return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED,
-        message: 'The technical inspection starts once the job card is open — the customer has not acknowledged the physical inspection yet.' });
+    if (!gate.jobCardOpen) {
+      return res.status(409).json(gate.internal
+        ? { success: false, code: 'VEHICLE_NOT_RECEIVED', message: 'The technical inspection starts once the vehicle is received and the Inspection job card is open.' }
+        : { success: false, ...PHYSICAL_INSPECTION_REQUIRED,
+          message: 'The technical inspection starts once the job card is open — the customer has not acknowledged the physical inspection yet.' });
     }
     const main = await getMainJobCard(wo.id, req.workshopId);
     let created = true;
@@ -350,11 +415,18 @@ router.put('/:id', INSPECT, async (req, res) => {
     const body = req.body || {};
     const sets = [], params = [];
     if (body.service_lines !== undefined) {
-      const p = parseServiceLines(body.service_lines);
+      const p = parseServiceLines(body.service_lines, await jobTypesFor(req.workshopId), (row.service_lines || []).map(l => l?.service_type));
       if (p.error) {
         return res.status(400).json({ success: false, code: p.code || 'VALIDATION_ERROR', message: p.error, ...(p.line != null ? { line: p.line } : {}) });
       }
       sets.push('service_lines = ?'); params.push(JSON.stringify(p.lines));
+    }
+    if (body.inspection_method !== undefined) {
+      const m = body.inspection_method === null || body.inspection_method === '' ? null : String(body.inspection_method);
+      if (m !== null && !METHODS.includes(m)) {
+        return res.status(400).json({ success: false, code: 'METHOD_INVALID', message: 'The inspection method is a test drive, on the jack, or both.' });
+      }
+      sets.push('inspection_method = ?'); params.push(m);
     }
     if (sets.length) {
       // Only a draft: completed by someone else in the meantime → refused.
@@ -390,11 +462,18 @@ router.patch('/:id/complete', INSPECT, async (req, res) => {
     const lines = row.service_lines;
     if (!lines.some(usableLine)) {
       return res.status(400).json({ success: false, code: 'REPORT_INCOMPLETE',
-        message: 'Add at least one service line with the job and its labour or parts before completing the report.' });
+        message: 'Select at least one job before storing the report.' });
     }
-    const untyped = lines.findIndex(l => !JOB_TYPES[l.service_type]);
+    if (!METHODS.includes(row.inspection_method)) {
+      return res.status(400).json({ success: false, code: 'METHOD_REQUIRED',
+        message: 'Choose how the vehicle was inspected: a test drive, on the jack, or both.' });
+    }
+    // Every line's type is one of the workshop's (an inactive one saved earlier still counts).
+    const jobTypes = await jobTypesFor(req.workshopId);
+    const known = new Set(jobTypes.map(t => t.key));
+    const untyped = lines.findIndex(l => !known.has(l.service_type));
     if (untyped >= 0) {
-      const e = typeRequired(untyped);
+      const e = typeRequired(untyped, jobTypes);
       return res.status(400).json({ success: false, code: e.code, line: e.line, message: e.error });
     }
     // The customer's link is made now (kept from an earlier completion), so it is there to send.
@@ -406,36 +485,35 @@ router.patch('/:id/complete', INSPECT, async (req, res) => {
 
     // Job types (Step 4): the advisor's ticks stay, the report's service types are added.
     const before = jobTypesOf(wo);
-    const types = new Set([...before, ...lines.map(l => l.service_type).filter(t => JOB_TYPES[t])]);
-    const jobTypes = [...Object.keys(JOB_TYPES).filter(k => types.has(k)), ...before.filter(k => !JOB_TYPES[k])];
-    if (jobTypes.join(',') !== before.join(',')) {
-      await execute('UPDATE work_orders SET job_types = ? WHERE id = ? AND workshop_id = ?', [JSON.stringify(jobTypes), wo.id, req.workshopId]);
+    const woTypes = orderJobTypeKeys([...before, ...lines.map(l => l.service_type).filter(t => known.has(t))], jobTypes);
+    if (woTypes.join(',') !== before.join(',')) {
+      await execute('UPDATE work_orders SET job_types = ? WHERE id = ? AND workshop_id = ?', [JSON.stringify(woTypes), wo.id, req.workshopId]);
     }
 
     const n = lines.length;
     const lineWords = `${n} service line${n === 1 ? '' : 's'}`;
-    const typeWords = [...new Set(lines.map(l => JOB_TYPES[l.service_type]).filter(Boolean))].join(', ');
+    const typeWords = [...new Set(lines.map(l => jobTypeLabelIn(jobTypes, l.service_type)).filter(Boolean))].join(', ');
     await execute(
       'INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
-      [wo.id, wo.status, req.user.id, `Technical report completed — ${lineWords}${typeWords ? ` (${typeWords})` : ''}`]);
+      [wo.id, wo.status, req.user.id, `Technical report stored — ${lineWords}${typeWords ? ` (${typeWords})` : ''}; ${METHOD_LABEL[row.inspection_method].toLowerCase()}`]);
     // The advisor raises the estimate from it — unless one was raised already (without the report).
     const customer = wo.customer_full_name || wo.customer_name;
     const estimate = await liveEstimate(wo.id, req.workshopId);
     if (!estimate) {
       await notifyGroups(req.workshopId, ['service_advisor'], {
-        title: `Technical report ready for ${wo.work_order_number}: raise the estimate`,
+        title: `Technical report stored for ${wo.work_order_number}`,
         body: `${req.user.full_name || 'The Supervisor'} completed the technical inspection${wo.plate_number ? ` of ${wo.plate_number}` : ''}`
-          + `${customer ? ` (${customer})` : ''}: ${lineWords}. Raise the estimate from the report — price the labour; the parts go to the Store.`
-          + ' Send the customer their copy of the report from there.',
+          + `${customer ? ` (${customer})` : ''}: ${lineWords}. Convert the Inspection job card to the Main job card and raise the estimate`
+          + ' — or stop the job at the inspection.',
         link: `/work-orders/${wo.id}/technical-inspection`, orderId: wo.id, icon: '🔧', type: 'workflow_tech_report_ready', exceptUserId: req.user.id,
       });
     }
     await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'COMPLETE', entityType: 'technical_inspections', entityId: row.id,
-      newValue: { work_order_id: wo.id, service_lines: n, job_types: jobTypes } });
+      newValue: { work_order_id: wo.id, service_lines: n, job_types: woTypes } });
     const shareRow = await loadForShare(row.id, req.workshopId);
-    res.json({ success: true, data: await byId(row.id, req.workshopId), job_types: jobTypes, share: shareRow ? shareState(shareRow, req.user) : null,
+    res.json({ success: true, data: await byId(row.id, req.workshopId), job_types: woTypes, share: shareRow ? shareState(shareRow, req.user) : null,
       message: estimate ? `Technical report completed (estimate ${estimate.estimate_number} is already raised).`
-        : 'Technical report completed — the Service Advisor has been told to raise the estimate.' });
+        : 'Technical report stored — the Service Advisor converts the job card and raises the estimate.' });
   } catch (err) {
     console.error('PATCH /technical-inspections/:id/complete error:', err);
     res.status(500).json({ success: false, message: 'Failed to complete the technical report' });

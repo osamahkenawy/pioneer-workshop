@@ -3,17 +3,17 @@
   "configurations": [
     {
       "name": "car-workshop-frontend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["DEV_PORT=5174", "DEV_API=http://localhost:4100", "npm", "run", "dev"],
       "cwd": "car-workshop-frontend",
-      "port": 5173
+      "port": 5174
     },
     {
       "name": "car-workshop-backend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["PORT=4100", "BACKEND_URL=http://localhost:4100", "BASE_URL=http://localhost:4100", "FRONTEND_URL=http://localhost:5174", "npm", "run", "dev"],
       "cwd": "car-workshop-backend",
-      "port": 4000
+      "port": 4100
     }
   ]
 }

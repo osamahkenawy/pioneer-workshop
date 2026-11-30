@@ -17,6 +17,16 @@
  *  Reads are open to staff; making, changing and checking in bookings
  *  is front-desk work (capability 'job.open': Service Advisor,
  *  Supervisor, managers).
+ *
+ *  Capacity (23 Nov 2026, lib/capacity.js — the same model as the Capacity
+ *  page): the free times offered (GET /available-slots) and the check on
+ *  saving or moving a booking agree. A booking must fall on an open day and
+ *  start within its opening hours, find a free bay place and a free
+ *  technician at that time, and fit in the day's labour hours (technicians
+ *  on duty × shift × efficiency). Past the labour capacity it is refused
+ *  (409 OVER_CAPACITY / NO_TECHNICIAN_FREE — a manager may book anyway with
+ *  override_capacity: true); into the booking buffer it is saved with a
+ *  capacity_warning.
  * ═══════════════════════════════════════════════════════════════
  */
 import express from 'express';
@@ -25,12 +35,13 @@ import { authMiddleware } from '../middleware/auth.js';
 import { logAudit } from '../lib/audit.js';
 import { requireCapability } from '../lib/roles.js';
 import { openJobCardIfReady } from '../lib/physical-inspection.js';
-import { fulfilReminders } from '../lib/workflow.js';
+import { fulfilReminders, assignDefaultAdvisor } from '../lib/workflow.js';
 import { serviceStatusToken } from '../lib/tokens.js';
 import {
   customerForEnquiry, vehicleForEnquiry, customerForContact, notePlateConflict,
   intakeChannelFor, payerTypeForClass, snapshotIntakeClass,
 } from '../lib/crm-cycle.js';
+import { woCategory, availableSlots, bookingCapacityCheck, canManageCapacity } from '../lib/capacity.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -45,27 +56,13 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const normTime = t => (String(t).length === 5 ? `${t}:00` : String(t));
 
 // work_orders.service_category is an ENUM; appointments.service_category is
-// free text (older bookings say things like "Tyre replacement").
-const WO_CATEGORIES = ['oil_change', 'brake_repair', 'diagnostic', 'bodywork', 'tire_service', 'engine_repair',
-  'transmission', 'electrical', 'general_maintenance', 'other'];
+// free text (older bookings say things like "Tyre replacement") — woCategory()
+// in lib/capacity.js maps one onto the other.
 const CATEGORY_LABEL = {
   oil_change: 'Oil change', brake_repair: 'Brake repair', diagnostic: 'Diagnostic', bodywork: 'Bodywork',
   tire_service: 'Tyre service', engine_repair: 'Engine repair', transmission: 'Transmission',
   electrical: 'Electrical', general_maintenance: 'General maintenance', other: 'Other',
 };
-function woCategory(raw) {
-  const s = String(raw || '').trim().toLowerCase();
-  if (!s) return 'general_maintenance';
-  if (WO_CATEGORIES.includes(s)) return s;
-  const rules = [
-    [/oil|lube/, 'oil_change'], [/brake/, 'brake_repair'], [/diagnos|scan|check.?engine/, 'diagnostic'],
-    [/body|paint|dent|scratch/, 'bodywork'], [/tyre|tire|wheel|alignment|balanc/, 'tire_service'],
-    [/engine/, 'engine_repair'], [/transmission|gearbox|clutch/, 'transmission'],
-    [/electr|battery|wiring|a\/?c\b|air.?con/, 'electrical'], [/service|maintenance/, 'general_maintenance'],
-  ];
-  for (const [re, cat] of rules) if (re.test(s)) return cat;
-  return 'other';
-}
 
 // One SELECT for the list and the detail, so the page gets the same shape
 // from both: the booking plus the enquiry / quote / job card it is tied to.
@@ -138,6 +135,21 @@ async function capacityProblem({ workshopId, bayId, date, time, duration, exclud
   return null;
 }
 
+/**
+ * The labour side, as the Capacity page counts it (lib/capacity.js): open
+ * day and hours, a bay place and a technician free at that time, room in
+ * the day's labour. Returns { problem } (send it) or { warning, day }.
+ */
+async function labourCheck(req, { bayId, date, time, duration, excludeId = null }) {
+  const override = req.body?.override_capacity === true && canManageCapacity(req.user);
+  const r = await bookingCapacityCheck({ workshopId: req.workshopId, date, time, durationMin: duration, bayId, excludeAppointmentId: excludeId, override });
+  if (r.problem) {
+    const { status, ...body } = r.problem;
+    return { problem: { status, body: { success: false, ...body, can_override: !!body.overridable && canManageCapacity(req.user) } } };
+  }
+  return { warning: r.warning, day: r.day, override: override && !!r.warning };
+}
+
 // ══════════════════════════════════════════════════════════════
 // GET /api/appointments/available-slots
 // Returns capacity-aware available slots for a given date range
@@ -147,101 +159,20 @@ async function capacityProblem({ workshopId, bayId, date, time, duration, exclud
 router.get('/available-slots', async (req, res) => {
   try {
     const { date, service_bay_id, duration_min = 60 } = req.query;
-    if (!date) return res.status(400).json({ success: false, message: 'date required (YYYY-MM-DD)' });
-
-    // Get workshop settings for operating hours
-    const [settings] = await query(
-      `SELECT settings FROM workshops WHERE id = ?`,
-      [req.workshopId]
-    );
-    const ws = settings?.settings ? (typeof settings.settings === 'string' ? JSON.parse(settings.settings) : settings.settings) : {};
-    const openHour  = ws.open_hour  || 8;
-    const closeHour = ws.close_hour || 18;
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return res.status(400).json({ success: false, message: 'date required (YYYY-MM-DD)' });
     const slotDurationMin = Math.min(Math.max(parseInt(duration_min, 10) || 60, 15), 600);
 
-    // Get bays to check against
-    let bayQuery = 'SELECT id, name, capacity FROM service_bays WHERE workshop_id = ? AND is_active = 1';
-    const bayParams = [req.workshopId];
-    if (service_bay_id) { bayQuery += ' AND id = ?'; bayParams.push(service_bay_id); }
-    const bays = await query(bayQuery, bayParams);
-
-    if (!bays.length) {
-      return res.json({ success: true, slots: [], message: 'No active service bays found' });
-    }
-
-    // Get existing bookings for the date
-    const bookedSlots = await query(
-      `SELECT appointment_time, slot_duration_min, service_bay_id, status
-       FROM appointments
-       WHERE workshop_id = ? AND appointment_date = ? AND status NOT IN ('cancelled','no_show')`,
-      [req.workshopId, date]
-    );
-
-    // Generate time slots
-    const slots = [];
-    for (let hour = openHour; hour < closeHour; hour++) {
-      for (let min = 0; min < 60; min += slotDurationMin) {
-        if (hour * 60 + min + slotDurationMin > closeHour * 60) break;
-        const timeStr = `${String(hour).padStart(2,'0')}:${String(min).padStart(2,'0')}:00`;
-
-        // Count how many bookings overlap with this slot
-        const overlapping = bookedSlots.filter(b => {
-          const bStart = b.appointment_time;
-          const bEnd = addMinutes(bStart, b.slot_duration_min);
-          const sEnd = addMinutes(timeStr, slotDurationMin);
-          return bStart < sEnd && bEnd > timeStr;
-        });
-        // Asked about one bay: only that bay's bookings count against it.
-        const relevant = service_bay_id
-          ? overlapping.filter(b => String(b.service_bay_id) === String(service_bay_id))
-          : overlapping;
-
-        // Total capacity across all relevant bays
-        const totalCapacity = bays.reduce((sum, bay) => sum + (bay.capacity || 1), 0);
-        const baySlots = [];
-
-        for (const bay of bays) {
-          const bayBooked = overlapping.filter(b => b.service_bay_id === bay.id).length;
-          const bayCapacity = bay.capacity || 1;
-          baySlots.push({
-            bay_id:    bay.id,
-            bay_name:  bay.name,
-            capacity:  bayCapacity,
-            booked:    bayBooked,
-            available: Math.max(0, bayCapacity - bayBooked),
-          });
-        }
-
-        // Bookings with no bay still take a place on the floor, so the
-        // slot is limited by both the free bays and the total head-count.
-        const totalAvailable = Math.max(0, Math.min(
-          baySlots.reduce((sum, b) => sum + b.available, 0),
-          totalCapacity - relevant.length
-        ));
-        slots.push({
-          time:           timeStr,
-          duration_min:   slotDurationMin,
-          total_capacity: totalCapacity,
-          total_booked:   relevant.length,
-          total_available: totalAvailable,
-          is_available:   totalAvailable > 0,
-          bays:           baySlots,
-        });
-      }
-    }
-
-    res.json({ success: true, date, slots });
+    // The day's opening hours, bays, technicians and labour, as the Capacity page sees them.
+    const r = await availableSlots({ workshopId: req.workshopId, date, durationMin: slotDurationMin, bayId: service_bay_id || null });
+    const base = { success: true, date, closed: r.closed, open: r.open, close: r.close, capacity: r.capacity, settings: r.settings, can_override: canManageCapacity(req.user) };
+    if (r.closed) return res.json({ ...base, slots: [], message: 'The workshop is closed on this day.' });
+    if (!r.bays_n) return res.json({ ...base, slots: [], message: 'No active service bays found' });
+    res.json({ ...base, slots: r.slots });
   } catch (err) {
     console.error('GET /appointments/available-slots error:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch available slots' });
   }
 });
-
-function addMinutes(timeStr, minutes) {
-  const [h, m] = timeStr.split(':').map(Number);
-  const total = h * 60 + m + minutes;
-  return `${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}:00`;
-}
 
 // ══════════════════════════════════════════════════════════════
 // GET /api/appointments/stats — the booking funnel
@@ -504,11 +435,13 @@ router.post('/', canBook, async (req, res) => {
       }
     }
 
-    // Capacity check — prevent overbooking (req 61)
+    // Capacity check — prevent overbooking (req 61): the bay, then the labour.
     const problem = await capacityProblem({
       workshopId: req.workshopId, bayId: service_bay_id || null, date: appointment_date, time, duration,
     });
     if (problem) return res.status(problem.status).json({ success: false, message: problem.message });
+    const labour = await labourCheck(req, { bayId: service_bay_id || null, date: appointment_date, time, duration });
+    if (labour.problem) return res.status(labour.problem.status).json(labour.problem.body);
 
     const result = await execute(
       `INSERT INTO appointments
@@ -526,10 +459,12 @@ router.post('/', canBook, async (req, res) => {
     );
 
     await logAudit(req.workshopId, req.user?.id, 'CREATE', 'appointments', result.insertId, null,
-      { appointment_date, appointment_time: time, service_bay_id, enquiry_id: enquiry_id || null, estimate_id: estimate_id || null });
+      { appointment_date, appointment_time: time, service_bay_id, enquiry_id: enquiry_id || null, estimate_id: estimate_id || null,
+        ...(labour.override ? { over_capacity_override: true } : {}) });
 
     const appointment = await loadAppointment(result.insertId, req.workshopId);
-    res.status(201).json({ success: true, appointmentId: result.insertId, appointment, message: 'Booking saved' });
+    res.status(201).json({ success: true, appointmentId: result.insertId, appointment, message: 'Booking saved',
+      capacity_warning: labour.warning || null, capacity: labour.day || null });
   } catch (err) {
     console.error('POST /appointments error:', err);
     res.status(500).json({ success: false, message: 'Failed to create appointment' });
@@ -818,6 +753,11 @@ router.post('/:id/check-in', canBook, async (req, res) => {
     // An external customer's job card waits for the physical inspection.
     let jobCard = null; let inspectionFirst = false;
     try {
+      // Checked in: the vehicle is here (client feedback, 27 Nov 2026, point 4),
+      // and the job has its Service Advisor (point 3).
+      await execute('UPDATE work_orders SET vehicle_received_at = NOW(), vehicle_received_by = ? WHERE id = ? AND vehicle_received_at IS NULL',
+        [req.user?.id || null, workOrderId]);
+      await assignDefaultAdvisor({ workOrderId, workshopId: req.workshopId, userId: req.user?.id || null });
       const r = await openJobCardIfReady({ workOrderId, workshopId: req.workshopId, userId: req.user?.id || null });
       jobCard = r.jobCard;
       inspectionFirst = r.reason === 'PHYSICAL_INSPECTION_REQUIRED';
@@ -876,9 +816,12 @@ router.put('/:id', canBook, async (req, res) => {
     const time = appointment_time ? normTime(appointment_time) : normTime(appt.appointment_time);
     const duration = parseInt(slot_duration_min, 10) || appt.slot_duration_min || 60;
     const bayId = service_bay_id || appt.service_bay_id || null;
+    let labour = {};
     if (appointment_date || appointment_time || service_bay_id || slot_duration_min) {
       const problem = await capacityProblem({ workshopId: req.workshopId, bayId, date, time, duration, excludeId: appt.id });
       if (problem) return res.status(problem.status).json({ success: false, message: problem.message });
+      labour = await labourCheck(req, { bayId, date, time, duration, excludeId: appt.id });
+      if (labour.problem) return res.status(labour.problem.status).json(labour.problem.body);
     }
 
     await execute(
@@ -895,8 +838,9 @@ router.put('/:id', canBook, async (req, res) => {
        req.params.id, req.workshopId]
     );
 
-    await logAudit(req.workshopId, req.user?.id, 'UPDATE', 'appointments', req.params.id, null, { appointment_date, appointment_time });
-    res.json({ success: true, message: 'Appointment updated' });
+    await logAudit(req.workshopId, req.user?.id, 'UPDATE', 'appointments', req.params.id, null,
+      { appointment_date, appointment_time, ...(labour.override ? { over_capacity_override: true } : {}) });
+    res.json({ success: true, message: 'Appointment updated', capacity_warning: labour.warning || null, capacity: labour.day || null });
   } catch (err) {
     console.error('PUT /appointments/:id error:', err);
     res.status(500).json({ success: false, message: 'Failed to update appointment' });

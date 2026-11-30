@@ -7,17 +7,24 @@
  * main job card, then goes straight to it), or records a no-show / a
  * cancellation with its reason.
  *
+ * Under the date: the day's capacity as the Capacity page counts it
+ * (labour booked, hours free for bookings, technicians on duty, bays), from
+ * GET /appointments/available-slots — the same figures the booking form and
+ * the server's overbooking check use.
+ *
  * URLs: /appointments?date=YYYY-MM-DD
  *       /appointments?new=1                 — open the booking form
  *       /appointments?new=1&enquiry=<id>    — booking for an enquiry
  *       /appointments?new=1&estimate=<id>   — booking for a quote
+ *       /appointments?new=1&date=&time=&duration=&service=
+ *                                           — a free time picked on the Capacity page
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Calendar, NavArrowLeft, NavArrowRight, Plus, Check, Xmark, LogIn, UserXmark, Refresh,
-  Car, Clock, Phone, WarningCircle, OpenNewWindow,
+  Car, Clock, Phone, WarningCircle, OpenNewWindow, DashboardSpeed, Group, Garage,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
@@ -59,6 +66,7 @@ export default function Appointments() {
   const [showNew, setShowNew] = useState(false);
   const [preset, setPreset] = useState(null);
   const [dialog, setDialog] = useState(null); // { kind: 'checkin'|'cancel'|'no_show', appt }
+  const [dayCap, setDayCap] = useState(null);  // the day's capacity (lib/capacity.js)
   const reqRef = useRef(0);
   const toastTimer = useRef(null);
 
@@ -94,13 +102,24 @@ export default function Appointments() {
 
   useEffect(() => { load(); }, [load]);
 
+  // The day's capacity, as the booking form and the Capacity page see it.
+  const loadCap = useCallback(async () => {
+    try {
+      const r = await api.get(`/appointments/available-slots?date=${encodeURIComponent(date)}&duration_min=60`);
+      setDayCap(r?.success && r.capacity ? { ...r.capacity, closed: !!r.closed } : null);
+    } catch { setDayCap(null); }
+  }, [date]);
+  useEffect(() => { loadCap(); }, [loadCap, rows]);
+
   // ?new=1 [&enquiry=<id> | &estimate=<id>] opens the booking form, pre-filled.
   useEffect(() => {
     if (params.get('new') !== '1') return;
     const enquiryId = params.get('enquiry');
     const estimateId = params.get('estimate');
+    const slot = { date: params.get('date'), time: params.get('time'), duration: params.get('duration'), service: params.get('service') };
     const next = new URLSearchParams(params);
     next.delete('new'); next.delete('enquiry'); next.delete('estimate');
+    next.delete('time'); next.delete('duration'); next.delete('service');
     setParams(next, { replace: true });
     if (!mayBook) { flash(t('bookings.err_no_permission', 'Your role cannot make bookings.')); return; }
 
@@ -132,6 +151,14 @@ export default function Appointments() {
             vehicle_id: q.vehicle_id || undefined,
             notes: [q.vehicle_description, q.description].filter(Boolean).join(' — '),
           });
+        } else if (slot.time || slot.duration || slot.service || slot.date) {
+          // A free time picked on the Capacity page.
+          setPreset({
+            date: slot.date && DATE_RE.test(slot.date) ? slot.date : undefined,
+            time: slot.time && /^\d{2}:\d{2}$/.test(slot.time) ? slot.time : undefined,
+            duration: Number(slot.duration) || undefined,
+            service_category: slot.service ? String(slot.service).slice(0, 100) : undefined,
+          });
         } else {
           setPreset(null);
         }
@@ -144,10 +171,12 @@ export default function Appointments() {
 
   const openNew = () => { setPreset(null); setShowNew(true); };
 
-  const onBooked = appt => {
+  const onBooked = (appt, capacityWarning) => {
     setShowNew(false);
     setPreset(null);
-    flash(t('bookings.saved', 'Booking saved.'));
+    flash(capacityWarning
+      ? t('bookings.saved_warning', 'Booking saved — {{warning}}', { warning: capacityWarning })
+      : t('bookings.saved', 'Booking saved.'));
     if (appt?.appointment_date && appt.appointment_date !== date) setDate(appt.appointment_date);
     else load();
   };
@@ -227,7 +256,8 @@ export default function Appointments() {
     <div className="bk-wrap">
       <div className="bk-head">
         <div className="bk-headText">
-          <h1 className="bk-title"><Calendar width={24} height={24} /> {t('bookings.title', 'Bookings')}</h1>
+          {/* "Appointments" (owner, 30 Nov 2026), as in the menu — bookings.title in the locale files still says Bookings */}
+          <h1 className="bk-title"><Calendar width={24} height={24} /> {t('bookings.page_title', 'Appointments')}</h1>
           <p className="bk-sub">
             {t('bookings.subtitle', 'Book the visit, confirm it, and check the car in — check-in opens the job card.')}
           </p>
@@ -264,6 +294,8 @@ export default function Appointments() {
           <Refresh width={17} height={17} />
         </button>
       </div>
+
+      {dayCap && <DayCapacityStrip cap={dayCap} date={date} t={t} />}
 
       {/* ── summary tiles (also filters) ── */}
       <div className="bk-tiles">
@@ -548,6 +580,34 @@ function ActionDialog({ dialog, t, busy, onClose, onCheckIn, onStatus }) {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** The day's capacity: labour booked, hours free for bookings, technicians on duty, bays. */
+function DayCapacityStrip({ cap, date, t }) {
+  const fmt = n => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (cap.closed) {
+    return (
+      <div className="bk-cap is-closed">
+        <DashboardSpeed width={16} height={16} /> <b>{t('bookings.cap_closed', 'The workshop is closed on this day.')}</b>
+        <Link className="bk-capLink" to={`/capacity?date=${date}`}>{t('bookings.cap_planner', 'Capacity planner')}</Link>
+      </div>
+    );
+  }
+  if (!cap.technicians) return null;
+  const tone = cap.hard_free_h <= 0 ? 'over' : cap.status === 'over' ? 'over' : cap.status === 'busy' ? 'busy' : 'ok';
+  const pct = cap.committed_pct ?? cap.utilisation_pct;
+  return (
+    <div className={`bk-cap is-${tone}`}>
+      <span className="bk-capPct"><DashboardSpeed width={16} height={16} /> {pct == null ? '—' : `${pct}%`} <small>{t('bookings.cap_booked', 'booked')}</small></span>
+      <span className="bk-capBar" aria-hidden="true"><i style={{ width: `${Math.min(100, pct || 0)}%` }} /></span>
+      <span className="bk-capFacts">
+        <span><b>{fmt(Math.max(0, cap.bookable_free_h))} h</b> {t('bookings.cap_free_short', 'free for bookings')}</span>
+        <span><Group width={13} height={13} /> {t('bookings.cap_techs', '{{n}} of {{total}} technicians on duty', { n: cap.on_duty, total: cap.technicians })}{cap.on_leave_n > 0 ? ` · ${t('bookings.cap_leave', '{{count}} on leave', { count: cap.on_leave_n })}` : ''}</span>
+        <span><Garage width={13} height={13} /> {t('bookings.cap_bays', 'Bays {{pct}}%', { pct: cap.bays?.utilisation_pct ?? 0 })}</span>
+      </span>
+      <Link className="bk-capLink" to={`/capacity?date=${date}`}>{t('bookings.cap_planner', 'Capacity planner')}</Link>
     </div>
   );
 }

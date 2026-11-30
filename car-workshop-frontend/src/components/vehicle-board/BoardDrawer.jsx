@@ -250,8 +250,9 @@ export default function BoardDrawer({ item, sheet = false, onClose, actions }) {
                     <Fact label={t('vehicleBoard.drawer.est_number', 'Number')}><span dir="ltr">{est.estimate_number}</span></Fact>
                     <Fact label={t('vehicleBoard.drawer.est_status', 'Status')}>{t(`vehicleBoard.est.${est.status}`, EST_EN[est.status] || est.status)}</Fact>
                     {/* A total for each category the customer asked for (older payloads: Genuine / After-Market). */}
-                    {est.pricing && (est.pricing.preference || PREFERENCE_DEFAULT).map(c => (
-                      <Fact key={c} label={t(`vehicleBoard.drawer.${c}`, CATEGORY_EN[c] || c)}>
+                    {/* One part type per job (30 Nov 2026): the one total. */}
+                    {est.pricing && (est.pricing.per_job_type ? [(est.pricing.preference || PREFERENCE_DEFAULT)[0]] : (est.pricing.preference || PREFERENCE_DEFAULT)).map(c => (
+                      <Fact key={c} label={est.pricing.per_job_type ? t('vehicleBoard.drawer.total', 'Total') : t(`vehicleBoard.drawer.${c}`, CATEGORY_EN[c] || c)}>
                         {money(est.pricing.totals?.[c] ?? (c === 'genuine' ? est.pricing.total_genuine : c === 'after_market' ? est.pricing.total_after_market : null), currency)}
                       </Fact>
                     ))}
@@ -289,7 +290,7 @@ export default function BoardDrawer({ item, sheet = false, onClose, actions }) {
                             <span className="vsb-badge" style={{ background: tone.bg, color: tone.color }}>{jcLabel(t, c.status)}</span>
                           </div>
                           <div className="vsb-muted vsb-small">
-                            {c.parent_job_card_id ? t('vehicleBoard.drawer.sub_card', 'Sub-job card') : t('vehicleBoard.drawer.main_card', 'Inspection job card')}
+                            {c.parent_job_card_id ? t('vehicleBoard.drawer.sub_card', 'Sub-job card') : c.converted_at ? t('workflow.main_card', 'Main job card') : t('vehicleBoard.drawer.main_card', 'Inspection job card')}
                             {c.department ? ` · ${deptLabel(t, c.department)}` : ''}
                             {c.parent_job_card_id && c.title ? ` · ${c.title}` : ''}
                           </div>

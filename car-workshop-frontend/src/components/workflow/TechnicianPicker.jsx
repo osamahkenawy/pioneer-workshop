@@ -39,7 +39,7 @@ import { useTranslation } from 'react-i18next';
 import { NavArrowDown, Search, Check, WarningTriangle, Xmark } from 'iconoir-react';
 import './TechnicianPicker.css';
 
-const AVATAR_BG = ['#1e3a6b', '#0369a1', '#0e7490', '#7c3aed', '#b45309', '#be185d'];
+const AVATAR_BG = ['#244066', '#0369a1', '#0e7490', '#7c3aed', '#b45309', '#be185d'];
 const STATE_RANK = { available: 0, busy: 1, working: 1, on_break: 2, off: 3 };
 
 const norm = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

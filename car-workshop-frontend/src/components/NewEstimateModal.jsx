@@ -69,10 +69,11 @@ import {
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
+import RecipientsPicker from './RecipientsPicker';
 import { AuthContext } from '../context/AuthContext';
 
-const ORANGE = '#f97316';
-const NAVY = '#1e3a6b';
+const ORANGE = '#cf3f26';
+const NAVY = '#244066';
 
 /* ── Who may price what (mirrors lib/workflow.js ROLE_GROUPS) ─────────── */
 const MANAGER_ROLES = ['admin', 'super_admin', 'general_manager', 'workshop_manager'];
@@ -140,8 +141,12 @@ export function hasCategoryPricing(l) {
   return PART_CATEGORIES.some(c => { const col = catCols(c); return (l[col.price] ?? null) !== null || (l[col.available] ?? null) !== null; });
 }
 
+/** The categories a line is priced in: its job's part type when set (30 Nov 2026), else the estimate's preference. */
+export const linePreference = (l, pref) => (l && PART_CATEGORIES.includes(l.part_type) ? [l.part_type] : pref);
+
 /** The requested categories and the alternative (priced, outside the preference) of a part line. */
-export function partOptions(l, pref) {
+export function partOptions(l, estimatePref) {
+  const pref = linePreference(l, estimatePref);
   const requested = pref.map(c => partCategory(l, c));
   let alternative = null;
   const alt = l.alternative_option;
@@ -183,15 +188,18 @@ export const jobKeyOf = l => String(l.job_name || l.description || 'Job').trim()
  * a category only when priced and available in it (else the job is flagged
  * na), alternatives are listed apart and in no total.
  */
-export function summarisePricing(lines, pref = DEFAULT_PREFERENCE) {
+export function summarisePricing(lines, basePref = DEFAULT_PREFERENCE) {
+  // The preference, plus any job part type outside it (30 Nov 2026).
+  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => l.part_type === c));
   const jobs = new Map();
   const alternatives = [];
   let unpricedParts = 0, unpricedLabour = 0, partLines = 0;
   for (const l of lines || []) {
     if (l.line_type === 'discount') continue;
     const key = jobKeyOf(l);
-    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: Object.fromEntries(pref.map(c => [c, 0])), na: {}, alternative: 0, partLines: 0, waiting: 0 });
+    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: Object.fromEntries(pref.map(c => [c, 0])), na: {}, alternative: 0, partLines: 0, waiting: 0, type: null });
     const j = jobs.get(key);
+    if (!j.type && PART_CATEGORIES.includes(l.part_type)) j.type = l.part_type;
     const qty = Number(l.quantity) || 1;
     if (l.line_type === 'labour') {
       if (!(Number(l.unit_price) > 0)) unpricedLabour++;
@@ -214,14 +222,20 @@ export function summarisePricing(lines, pref = DEFAULT_PREFERENCE) {
     }
   }
   const r2 = n => Math.round(n * 100) / 100;
+  // A job with its own part type counts at it in every column (lib/workflow.js does the same).
+  for (const j of jobs.values()) {
+    if (j.type && pref.includes(j.type)) for (const c of pref) { j.parts[c] = j.parts[j.type] || 0; j.na[c] = j.na[j.type]; }
+  }
   const out = [...jobs.values()].map(j => ({
-    job: j.job, labour: r2(j.labour), other: r2(j.other), part_lines: j.partLines, waiting: j.waiting, na: j.na,
+    job: j.job, part_type: j.type, labour: r2(j.labour), other: r2(j.other), part_lines: j.partLines, waiting: j.waiting, na: j.na,
     parts: Object.fromEntries(pref.map(c => [c, r2(j.parts[c])])),
     totals: Object.fromEntries(pref.map(c => [c, r2(j.labour + j.parts[c] + j.other)])),
     alternative_parts: r2(j.alternative),
   }));
   return {
     preference: pref, jobs: out, alternatives,
+    // Every job has its own part type: one total, no column per type.
+    per_job_type: out.length > 0 && out.every(j => j.part_type),
     totals: Object.fromEntries(pref.map(c => [c, r2(out.reduce((s, j) => s + j.totals[c], 0))])),
     unpricedParts, unpricedLabour, partLines,
   };
@@ -248,6 +262,7 @@ function jobsFromLines(lines) {
     if (!['labour', 'parts'].includes(l.line_type)) { extras.push(l); continue; }
     const name = String(l.job_name || '').trim();
     if (!byName.has(name)) byName.set(name, { key: uid(), name, labour: [], parts: [] });
+    if (!byName.get(name).type && PART_CATEGORIES.includes(l.part_type)) byName.get(name).type = l.part_type;
     byName.get(name)[l.line_type].push({
       key: uid(), id: l.id, description: l.description || '', quantity: Number(l.quantity) || 1,
       unit_price: num(l.unit_price) ?? '', part_number: l.part_number || '', urgency: l.urgency || 'now',
@@ -378,10 +393,20 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   // The customer's parts preference: which categories the Store prices and the customer chooses from.
   // A supplementary estimate has one: its fixed type.
   const [prefState, setPref] = useState(DEFAULT_PREFERENCE);
-  const pref = supp ? [fixedType || prefState[0] || 'genuine'] : prefState;
   // As the customer asked at the enquiry / work order (client review,
   // 2 Nov 2026): then the estimate offers only those categories.
   const [askedPref, setAskedPref] = useState(null);
+  // One part type per job (client feedback, 30 Nov 2026): the Service Advisor
+  // picks it on each job, a new job starts at the type the customer asked for
+  // (else Genuine), and the estimate's preference is the types its jobs use.
+  // An estimate saved before (no job types) keeps its one preference.
+  const legacyPref = isEdit && !supp && !(editEstimate?.lines || []).some(l => PART_CATEGORIES.includes(l.part_type));
+  const perJob = !supp && !legacyPref;
+  const defaultType = (askedPref && askedPref[0]) || prefState[0] || 'genuine';
+  const typeOfJob = j => (PART_CATEGORIES.includes(j.type) ? j.type : defaultType);
+  const jobTypes = PART_CATEGORIES.filter(c => jobs.some(j => typeOfJob(j) === c));
+  const pref = supp ? [fixedType || prefState[0] || 'genuine'] : perJob ? (jobTypes.length ? jobTypes : [defaultType]) : prefState;
+  const setJobType = (key, type) => setJobs(js => js.map(j => (j.key === key ? { ...j, type } : j)));
   const [submitting, setSubmitting] = useState(null); // null | 'draft' | 'store' | 'send' | 'save'
   const [error, setError] = useState('');
   const [result, setResult] = useState(null); // { kind, estimateId, estimate_number, … }
@@ -525,8 +550,10 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   const fixedAmount = fixedOn && fixedFee?.amount > 0 ? Number(fixedFee.amount) : 0;
   const labourTotal = allLabour.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0) + fixedAmount;
   // Parts per category of the preference — no fallback to another category.
-  const partsByCat = summarisePricing(allParts.map(r => ({ ...rowAsPart(r, pref, canParts), quantity: Number(r.quantity) || 0, job_name: 'all' })), pref);
-  const catParts = c => partsByCat.jobs[0]?.parts[c] || 0;
+  const partsByCat = summarisePricing(jobs.flatMap(j => filled(j.parts).map(r => ({
+    ...rowAsPart(r, perJob ? [typeOfJob(j)] : pref, canParts), ...(perJob ? { part_type: typeOfJob(j) } : {}),
+    quantity: Number(r.quantity) || 0, job_name: perJob ? j.key : 'all' }))), pref);
+  const catParts = c => partsByCat.jobs.reduce((sum, x) => sum + (x.parts[c] || 0), 0);
   const partsWaiting = partsByCat.unpricedParts;
   const labourUnpriced = allLabour.filter(r => !(Number(r.unit_price) > 0)).length;
   const withVat = n => n * (1 + vatRate / 100);
@@ -548,6 +575,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
           quantity: Number(r.quantity) || 1,
           unit_cost: Number(o.unit_cost) || 0,
           urgency: r.urgency,
+          ...(perJob ? { part_type: typeOfJob(j) } : {}),
         };
         if (type === 'labour') {
           line.unit_price = Number(r.unit_price) || 0;
@@ -558,7 +586,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
           // The categories of the preference only; a delivery date or an
           // alternative set on the Estimates screen is kept by the server.
           if (canParts) {
-            for (const c of pref) {
+            for (const c of (perJob ? [typeOfJob(j)] : pref)) {
               if (!r.na[c] && num(r.price[c]) == null) continue;
               const col = catCols(c);
               line[col.price] = r.na[c] ? null : num(r.price[c]);
@@ -805,7 +833,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                     })}
                   </div>
                 </div>
-              ) : (
+              ) : legacyPref && (
               <div style={st.prefBox}>
                 <div style={st.prefHead}>
                   <span style={st.fieldLabel} id="est-pref-label">{t('estimates.pref_label', 'Customer’s parts preference')}</span>
@@ -861,7 +889,8 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
 
               {jobs.map((j, ji) => (
                 <JobBlock
-                  key={j.key} t={t} job={j} index={ji} canRemove={jobs.length > 1} pref={pref} fromReport={supp && j.reportKey != null}
+                  key={j.key} t={t} job={j} index={ji} canRemove={jobs.length > 1} pref={perJob ? [typeOfJob(j)] : pref} fromReport={supp && j.reportKey != null}
+                  type={perJob ? typeOfJob(j) : null} onType={c => setJobType(j.key, c)}
                   canParts={canParts} canLabour={canLabour}
                   onName={v => setJobName(j.key, v)}
                   onRemove={() => removeJob(j.key)}
@@ -883,12 +912,12 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                 {fixedAmount > 0 && <Row label={t('estimates.fixed_fee_row', 'Fixed cost — {{label}}', { label: fixedFee.label })} value={money(fixedAmount)} />}
                 {allParts.length > 0 && (partsWaiting === allParts.length ? (
                   <Row label={t('estimates.parts', 'Parts')} value={t('estimates.priced_by_store', 'Priced by the Store')} muted />
-                ) : pref.map(c => (
-                  <Row key={c} label={t('estimates.parts_cat', 'Parts — {{cat}}', { cat: categoryLabel(t, c) })} value={money(catParts(c))} />
+                ) : (perJob ? [pref[0]] : pref).map(c => (
+                  <Row key={c} label={perJob ? t('estimates.parts', 'Parts') : t('estimates.parts_cat', 'Parts — {{cat}}', { cat: categoryLabel(t, c) })} value={money(catParts(c))} />
                 )))}
                 <div style={st.totalDivider} />
-                {allParts.length > 0 && partsWaiting < allParts.length ? pref.map(c => (
-                  <Row key={c} label={t('estimates.total_cat_vat', 'Total with {{cat}} parts (incl. {{v}}% VAT)', { cat: categoryLabel(t, c), v: vatRate })}
+                {allParts.length > 0 && partsWaiting < allParts.length ? (perJob ? [pref[0]] : pref).map(c => (
+                  <Row key={c} label={perJob ? t('estimates.total_vat', 'Estimate total (incl. {{v}}% VAT)', { v: vatRate }) : t('estimates.total_cat_vat', 'Total with {{cat}} parts (incl. {{v}}% VAT)', { cat: categoryLabel(t, c), v: vatRate })}
                     value={money(withVat(labourTotal + catParts(c)))} strong />
                 )) : (
                   <Row label={allParts.length ? t('estimates.labour_vat', 'Labour (incl. {{v}}% VAT)', { v: vatRate }) : t('estimates.total_vat', 'Estimate total (incl. {{v}}% VAT)', { v: vatRate })}
@@ -899,6 +928,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                     <Label width={14} height={14} style={{ flexShrink: 0 }} />
                     {canParts
                       ? t('estimates.parts_unpriced_self_cat', '{{n}} part line(s) have no price yet — enter {{cats}} or mark it not available.', { n: partsWaiting, cats: categoryWords(t, pref) })
+                      : perJob ? t('estimates.parts_to_store_job', '{{n}} part line(s) will go to the Store for pricing when you save.', { n: partsWaiting })
                       : t('estimates.parts_to_store_cat', '{{n}} part line(s) will go to the Store for pricing ({{cats}}) when you save.', { n: partsWaiting, cats: categoryWords(t, pref) })}
                   </p>
                 )}
@@ -1121,11 +1151,13 @@ function ReportPicker({ t, report, jobs, onToggle }) {
 }
 
 /* ── One job: name + labour lines + part lines ─────────────────────────── */
-function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName, onRemove, onLine, onAdd, onDel, fromReport = false }) {
+function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName, onRemove, onLine, onAdd, onDel, fromReport = false, type = null, onType }) {
   const lab = job.labour.filter(r => r.description.trim());
   const par = job.parts.filter(r => r.description.trim());
   const labour = lab.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0);
-  const sum = summarisePricing(par.map(r => ({ ...rowAsPart(r, pref, canParts), quantity: Number(r.quantity) || 0, job_name: 'job' })), pref);
+  // `type`: the job's part type (30 Nov 2026) — its lines are priced in it only.
+  const asLine = r => ({ ...rowAsPart(r, pref, canParts), ...(type ? { part_type: type } : {}) });
+  const sum = summarisePricing(par.map(r => ({ ...asLine(r), quantity: Number(r.quantity) || 0, job_name: 'job' })), pref);
   const waiting = sum.unpricedParts;
   const parts = c => sum.jobs[0]?.parts[c] || 0;
   return (
@@ -1142,6 +1174,15 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
           </button>
         )}
       </div>
+      {type && (
+        <div style={st.typeRow} role="radiogroup" aria-label={t('estimates.job_part_type', 'Part type for this job')}>
+          <span style={st.typeLbl}>{t('estimates.job_part_type_short', 'Part type')}</span>
+          {PART_CATEGORIES.map(c => (
+            <button key={c} type="button" role="radio" aria-checked={type === c} onClick={() => onType?.(c)}
+              style={{ ...st.typeBtn, ...(type === c ? st.typeBtnOn : null) }}>{categoryLabel(t, c)}</button>
+          ))}
+        </div>
+      )}
 
       <div style={st.sectionLabel}><Wrench width={13} height={13} /> {t('estimates.labour', 'Labour')}</div>
       {job.labour.map(r => (
@@ -1159,7 +1200,6 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
               {Number(r.unit_price) > 0 ? money(r.unit_price) : t('estimates.priced_by_sa', 'Priced by the Service Advisor')}
             </span>
           )}
-          <UrgencySelect t={t} value={r.urgency} onChange={v => onLine('labour', r.key, 'urgency', v)} />
           <button style={st.lineDel} onClick={() => onDel('labour', r.key)} aria-label={t('estimates.remove_line', 'Remove line')}><Trash width={15} height={15} /></button>
         </div>
       ))}
@@ -1172,13 +1212,16 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
       {job.parts.map(r => (
         <div key={r.key} style={st.partBlock}>
           <div style={{ ...st.lineRow, marginBottom: 0 }}>
-            <input style={{ ...st.input, flex: '2 1 180px' }} placeholder={t('estimates.part_desc_ph', 'Part description')}
+            <input style={{ ...st.input, flex: '2 1 180px' }} placeholder={canParts ? t('estimates.part_desc_ph', 'Part description') : t('estimates.part_name_ph', 'Part needed, e.g. Front brake pads')}
               value={r.description} onChange={e => onLine('parts', r.key, 'description', e.target.value)} />
-            <input style={{ ...st.input, flex: '1 1 90px', minWidth: 80 }} placeholder={t('estimates.part_no', 'Part no.')}
-              value={r.part_number} onChange={e => onLine('parts', r.key, 'part_number', e.target.value)} />
+            {/* The Service Advisor names the part; the Storekeeper adds its number and prices
+                (client feedback, 27 Nov 2026, point 11). No urgency (point 12). */}
+            {canParts && (
+              <input style={{ ...st.input, flex: '1 1 90px', minWidth: 80 }} placeholder={t('estimates.part_no', 'Part no.')}
+                value={r.part_number} onChange={e => onLine('parts', r.key, 'part_number', e.target.value)} />
+            )}
             <input style={{ ...st.input, width: 62 }} type="number" min="0" step="1" placeholder={t('estimates.qty', 'Qty')}
               value={r.quantity} onChange={e => onLine('parts', r.key, 'quantity', e.target.value)} />
-            <UrgencySelect t={t} value={r.urgency} onChange={v => onLine('parts', r.key, 'urgency', v)} />
             <button style={st.lineDel} onClick={() => onDel('parts', r.key)} aria-label={t('estimates.remove_line', 'Remove line')}><Trash width={15} height={15} /></button>
           </div>
           {canParts ? (
@@ -1190,7 +1233,7 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
               ))}
             </div>
           ) : r.orig ? (
-            <div style={st.priceReadonly}><StorePrices t={t} line={r.orig} pref={pref} /></div>
+            <div style={st.priceReadonly}><StorePrices t={t} line={type ? { ...r.orig, part_type: type } : r.orig} pref={pref} /></div>
           ) : null}
         </div>
       ))}
@@ -1359,6 +1402,8 @@ export function SendEstimatePanel({ data, onDone, onCancel, cancelLabel }) {
   const [channel, setChannel] = useState(() => (!e.customer_email && e.customer_phone ? 'whatsapp' : 'email'));
   const [email, setEmail] = useState(e.customer_email || '');
   const [phone, setPhone] = useState(e.customer_phone || '');
+  // Several people at the customer's entity (client feedback, 27 Nov 2026, point 14).
+  const [picked, setPicked] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -1378,15 +1423,20 @@ export function SendEstimatePanel({ data, onDone, onCancel, cancelLabel }) {
     if (channel === 'whatsapp' && !needsSignOff) { try { win = window.open('', '_blank'); } catch { win = null; } }
     try {
       // The estimate goes out in its parts preference (set when it was raised; Edit changes it).
+      const extra = channel === 'email' ? email.trim() : phone.trim();
+      const many = [...new Set([...(e.customer_id ? picked : []), ...(extra ? [extra] : [])])];
       const res = await api.post(`/estimates/${e.id}/send`, {
         channel,
         email: channel === 'email' ? (email.trim() || undefined) : undefined,
         phone: channel === 'whatsapp' ? (phone.trim() || undefined) : undefined,
+        ...(many.length ? (channel === 'email' ? { emails: many } : { phones: many }) : {}),
       });
       if (res.success) {
-        if (res.whatsapp_url) {
-          if (win && !win.closed) { try { win.opener = null; } catch { /* ignore */ } win.location.href = res.whatsapp_url; }
-          else window.open(res.whatsapp_url, '_blank', 'noopener');
+        const links = Array.isArray(res.whatsapp_urls) && res.whatsapp_urls.length ? res.whatsapp_urls.map(w => w.url) : (res.whatsapp_url ? [res.whatsapp_url] : []);
+        if (links.length) {
+          if (win && !win.closed) { try { win.opener = null; } catch { /* ignore */ } win.location.href = links[0]; }
+          else window.open(links[0], '_blank', 'noopener');
+          links.slice(1).forEach(u => window.open(u, '_blank', 'noopener'));
         } else if (win) win.close();
         onDone?.({ ...res, channel });
         return;
@@ -1424,7 +1474,23 @@ export function SendEstimatePanel({ data, onDone, onCancel, cancelLabel }) {
         </div>
       )}
 
-      {parts.length > 0 && (
+      {parts.length > 0 && summary.per_job_type && !fixed && (
+        /* One part type per job (30 Nov 2026): each job at its type, one total. */
+        <>
+          <div style={sp.h}>{t('estimates.send_jobs', 'Jobs')}</div>
+          <div style={sp.formats}>
+            {summary.jobs.map(j => (
+              <div key={j.job} style={sp.fmt}>
+                <span style={sp.fmtLabel}>{j.job}</span>
+                <span style={sp.fmtSub}>{categoryLabel(t, j.part_type)}</span>
+                <span style={sp.fmtAmt}>{money(j.totals[pref[0]])}</span>
+              </div>
+            ))}
+          </div>
+          <p style={sp.vatNote}>{t('estimates.send_total_excl', 'Total {{amt}} before {{v}}% VAT.', { amt: money(summary.totals[pref[0]]), v: vat })}</p>
+        </>
+      )}
+      {parts.length > 0 && !(summary.per_job_type && !fixed) && (
         <>
           <div style={sp.h}>{fixed ? t('estimates.send_fixed', 'Fixed cost') : t('estimates.send_pref', 'Customer’s parts preference')}</div>
           <div style={sp.formats}>
@@ -1458,12 +1524,17 @@ export function SendEstimatePanel({ data, onDone, onCancel, cancelLabel }) {
           <Whatsapp width={16} height={16} /> {t('estimates.whatsapp', 'WhatsApp')}
         </button>
       </div>
+      {e.customer_id && (
+        <div style={{ marginBottom: 8 }}>
+          <RecipientsPicker customerId={e.customer_id} channel={channel} onChange={setPicked} />
+        </div>
+      )}
       {channel === 'email' ? (
         <input style={st.input} type="email" value={email} onChange={ev => setEmail(ev.target.value)}
-          placeholder={t('estimates.email_ph', 'Customer email (blank = the one on file)')} />
+          placeholder={e.customer_id ? t('estimates.email_ph_more', 'Another e-mail (optional)') : t('estimates.email_ph', 'Customer email (blank = the one on file)')} />
       ) : (
         <input style={st.input} type="tel" value={phone} onChange={ev => setPhone(ev.target.value)}
-          placeholder={t('estimates.phone_ph', 'Customer mobile (blank = the one on file)')} />
+          placeholder={e.customer_id ? t('estimates.phone_ph_more', 'Another mobile (optional)') : t('estimates.phone_ph', 'Customer mobile (blank = the one on file)')} />
       )}
 
       {err && (
@@ -1528,10 +1599,10 @@ const st = {
   subtitle: { margin: '4px 0 0', fontSize: 13, color: '#64748b', maxWidth: 560, lineHeight: 1.45 },
   chips: { display: 'flex', flexWrap: 'wrap', gap: '0 8px', alignItems: 'center' },
   suppChip: { display: 'inline-block', margin: '6px 0 0', fontSize: 12.5, fontWeight: 700, color: NAVY, background: '#eef2f8', border: '1px solid #c9d4e8', borderRadius: 999, padding: '3px 10px' },
-  suppNote: { display: 'flex', gap: 8, alignItems: 'flex-start', background: '#eef2f8', border: '1px solid #c9d4e8', color: '#1e3a6b', padding: '10px 12px', borderRadius: 10, fontSize: 13, marginBottom: 14, lineHeight: 1.45 },
+  suppNote: { display: 'flex', gap: 8, alignItems: 'flex-start', background: '#eef2f8', border: '1px solid #c9d4e8', color: '#244066', padding: '10px 12px', borderRadius: 10, fontSize: 13, marginBottom: 14, lineHeight: 1.45 },
   notice: { display: 'flex', gap: 10, alignItems: 'flex-start', background: '#fdf4e5', border: '1px solid #f3d9a8', color: '#92400e', padding: '12px 14px', borderRadius: 12, fontSize: 13.5, marginBottom: 14, lineHeight: 1.5 },
   checking: { padding: '18px 4px', textAlign: 'center', color: '#94a3b8', fontSize: 13.5 },
-  woChip: { display: 'inline-block', margin: '6px 0 0', fontSize: 12.5, fontWeight: 700, color: '#9a3412', background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 999, padding: '3px 10px' },
+  woChip: { display: 'inline-block', margin: '6px 0 0', fontSize: 12.5, fontWeight: 700, color: '#9a3412', background: '#fef4f1', border: '1px solid #f5a393', borderRadius: 999, padding: '3px 10px' },
   closeBtn: { background: '#f1f5f9', border: 'none', borderRadius: 10, width: 32, height: 32, cursor: 'pointer', color: '#475569', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' },
   body: { padding: '18px 24px', overflowY: 'auto', flex: 1 },
   error: { background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px 14px', borderRadius: 10, fontSize: 13, marginBottom: 14, fontWeight: 500 },
@@ -1542,7 +1613,7 @@ const st = {
   field: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
   fieldLabel: { fontSize: 12, fontWeight: 700, color: '#475569' },
   input: { border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '9px 11px', fontSize: 13.5, outline: 'none', color: '#1e293b', background: '#fff', fontFamily: 'inherit', minWidth: 0, boxSizing: 'border-box' },
-  prefBox: { border: '1.5px solid #fed7aa', background: '#fffaf5', borderRadius: 14, padding: '12px 14px', marginBottom: 14 },
+  prefBox: { border: '1.5px solid #fac8bf', background: '#fffaf5', borderRadius: 14, padding: '12px 14px', marginBottom: 14 },
   reportBox: { border: '1.5px solid #bae6fd', background: '#f5fbff', borderRadius: 14, padding: '12px 14px', marginBottom: 14 },
   reportCount: { fontSize: 11, fontWeight: 800, color: '#075985', background: '#e0f2fe', borderRadius: 999, padding: '1px 8px' },
   reportList: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 },
@@ -1560,7 +1631,12 @@ const st = {
   prefHint: { fontSize: 12, color: '#64748b', lineHeight: 1.4 },
   prefChips: { display: 'flex', flexWrap: 'wrap', gap: 8 },
   prefChip: { display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '6px 14px', borderRadius: 999, borderWidth: 1.5, borderStyle: 'solid', borderColor: '#e2e8f0', background: '#fff', color: '#475569', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' },
-  prefChipOn: { borderColor: ORANGE, background: '#fff7ed', color: '#c2410c' },
+  prefChipOn: { borderColor: ORANGE, background: '#fef4f1', color: '#a3311b' },
+  // The job's part type (30 Nov 2026): one small segmented choice under the job name
+  typeRow: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '-2px 0 10px' },
+  typeLbl: { fontSize: 12, fontWeight: 700, color: '#64748b', marginInlineEnd: 2 },
+  typeBtn: { padding: '4px 11px', borderRadius: 999, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
+  typeBtnOn: { border: `1px solid ${NAVY}`, background: NAVY, color: '#fff' },
   jobCard: { border: '1.5px solid #e2e8f0', borderRadius: 14, padding: '12px 14px 14px', marginBottom: 12, background: '#fff' },
   jobHead: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' },
   jobNo: { fontSize: 11, fontWeight: 800, color: '#fff', background: NAVY, borderRadius: 999, padding: '3px 10px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 },
@@ -1576,7 +1652,7 @@ const st = {
   naToggle: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color: '#64748b', cursor: 'pointer' },
   lineDel: { width: 32, height: 32, borderRadius: 8, border: 'none', background: '#fef2f2', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   addLineBtn: { display: 'inline-flex', alignItems: 'center', gap: 6, border: '1.5px dashed #cbd5e1', background: '#f8fafc', color: NAVY, borderRadius: 10, padding: '7px 12px', cursor: 'pointer', fontSize: 12.5, fontWeight: 600 },
-  addJobBtn: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', border: `1.5px dashed ${ORANGE}`, background: '#fff7ed', color: '#c2410c', borderRadius: 12, padding: '11px 12px', cursor: 'pointer', fontSize: 13.5, fontWeight: 700, marginBottom: 14 },
+  addJobBtn: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', border: `1.5px dashed ${ORANGE}`, background: '#fef4f1', color: '#a3311b', borderRadius: 12, padding: '11px 12px', cursor: 'pointer', fontSize: 13.5, fontWeight: 700, marginBottom: 14 },
   jobFoot: { display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 10, paddingTop: 8, borderTop: '1px solid #f1f5f9', fontSize: 12.5, color: '#64748b' },
   note: { fontSize: 12.5, color: '#64748b', margin: '0 0 12px' },
   waitNote: { display: 'flex', alignItems: 'center', gap: 6, margin: '8px 0 0', fontSize: 12.5, color: '#b45309', fontWeight: 600 },
@@ -1584,7 +1660,7 @@ const st = {
   totalDivider: { height: 1, background: '#e2e8f0', margin: '6px 0' },
   footer: { display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '14px 24px', borderTop: '1px solid #eef1f5' },
   ghostBtn: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 13.5, fontWeight: 600, fontFamily: 'inherit' },
-  primaryBtn: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 20px', borderRadius: 10, border: 'none', background: `linear-gradient(135deg,${ORANGE},#ea580c)`, color: '#fff', cursor: 'pointer', fontSize: 13.5, fontWeight: 700, boxShadow: '0 4px 14px rgba(249,115,22,0.3)', fontFamily: 'inherit' },
+  primaryBtn: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '10px 20px', borderRadius: 10, border: 'none', background: `linear-gradient(135deg,${ORANGE},#b9381f)`, color: '#fff', cursor: 'pointer', fontSize: 13.5, fontWeight: 700, boxShadow: '0 4px 14px rgba(207, 63, 38,0.3)', fontFamily: 'inherit' },
   resultBox: { background: '#ecfdf3', border: '1px solid #bbf7d0', borderRadius: 12, padding: '20px 22px', textAlign: 'center', fontSize: 14, color: '#334155', lineHeight: 1.5 },
   resultTitle: { fontSize: 16, fontWeight: 800, color: '#15803d', marginBottom: 8 },
   approvalLink: { fontSize: 12, color: '#64748b', wordBreak: 'break-all', marginTop: 8 },
@@ -1597,7 +1673,7 @@ const sp = {
   wrap: { display: 'flex', flexDirection: 'column' },
   h: { fontSize: 11.5, fontWeight: 800, color: NAVY, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '6px 0 8px' },
   formats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 },
-  fmt: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'start', padding: '11px 12px', borderRadius: 12, border: `1.5px solid ${ORANGE}`, background: '#fff7ed' },
+  fmt: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'start', padding: '11px 12px', borderRadius: 12, border: `1.5px solid ${ORANGE}`, background: '#fef4f1' },
   fmtLabel: { fontSize: 14.5, fontWeight: 800, color: '#1e293b' },
   fmtSub: { fontSize: 12, color: '#64748b', lineHeight: 1.35 },
   fmtAmt: { fontSize: 12.5, fontWeight: 700, color: NAVY, marginTop: 4, fontVariantNumeric: 'tabular-nums' },
@@ -1605,7 +1681,7 @@ const sp = {
   vatNote: { fontSize: 11.5, color: '#94a3b8', margin: '6px 0 8px' },
   channels: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 },
   chan: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '10px 12px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#334155', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' },
-  chanOn: { borderColor: ORANGE, background: '#fff7ed', color: '#c2410c' },
+  chanOn: { borderColor: ORANGE, background: '#fef4f1', color: '#a3311b' },
   chanWa: { borderColor: '#25d366', background: '#ecfdf3', color: '#128c4b' },
   note: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.45, marginBottom: 10, border: '1px solid' },
   noteHold: { background: '#fdf4e5', borderColor: '#f3d9a8', color: '#92400e' },

@@ -60,7 +60,7 @@ export default function ResetPassword() {
     if (/[0-9]/.test(pw))          score++;
     if (/[^A-Za-z0-9]/.test(pw))   score++;
     if (score <= 1) return { label: t('resetPassword.strength_weak'),   color: '#ef4444', width: '25%' };
-    if (score === 2) return { label: t('resetPassword.strength_fair'),   color: '#f97316', width: '50%' };
+    if (score === 2) return { label: t('resetPassword.strength_fair'),   color: '#cf3f26', width: '50%' };
     if (score === 3) return { label: t('resetPassword.strength_good'),   color: '#3b82f6', width: '75%' };
     return           { label: t('resetPassword.strength_strong'), color: '#22c55e', width: '100%' };
   }
@@ -77,7 +77,7 @@ export default function ResetPassword() {
                 alt="Pioneer Car Service Center"
                 onError={e => { e.target.style.display='none'; e.target.nextSibling.style.display='block'; }}
               />
-              <span style={{ display:'none', fontSize:28, fontWeight:800, color:'#1e3a6b' }}>Pioneer</span>
+              <span style={{ display:'none', fontSize:28, fontWeight:800, color:'#244066' }}>Pioneer</span>
             </div>
           </div>
 

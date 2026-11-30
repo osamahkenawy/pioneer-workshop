@@ -84,16 +84,16 @@
   font-family: inherit;
 }
 .bts-card:hover {
-  border-color: var(--card-color, #1e3a6b);
+  border-color: var(--card-color, #244066);
   transform: translateY(-4px);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
 }
 .bts-card.selected {
-  border-color: var(--card-color, #1e3a6b);
+  border-color: var(--card-color, #244066);
   background: linear-gradient(135deg, 
-    color-mix(in srgb, var(--card-color, #1e3a6b) 4%, #fff), 
+    color-mix(in srgb, var(--card-color, #244066) 4%, #fff), 
     #fff);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--card-color, #1e3a6b) 20%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--card-color, #244066) 20%, transparent);
 }
 .bts-card.coming-soon {
   opacity: 0.55;
@@ -130,7 +130,7 @@
   width: 64px;
   height: 64px;
   border-radius: 18px;
-  background: var(--card-gradient, linear-gradient(135deg, #1e3a6b, #3b6cb3));
+  background: var(--card-gradient, linear-gradient(135deg, #244066, #3b6cb3));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -154,7 +154,7 @@
 }
 .bts-card-subtitle {
   font-size: 13px;
-  color: var(--card-color, #1e3a6b);
+  color: var(--card-color, #244066);
   font-weight: 600;
 }
 .bts-card-desc {
@@ -181,12 +181,12 @@
   transition: all 0.2s ease;
 }
 .bts-card:hover .bts-feature-tag {
-  background: color-mix(in srgb, var(--card-color, #1e3a6b) 8%, #fff);
-  color: var(--card-color, #1e3a6b);
+  background: color-mix(in srgb, var(--card-color, #244066) 8%, #fff);
+  color: var(--card-color, #244066);
 }
 .bts-card.selected .bts-feature-tag {
-  background: color-mix(in srgb, var(--card-color, #1e3a6b) 12%, #fff);
-  color: var(--card-color, #1e3a6b);
+  background: color-mix(in srgb, var(--card-color, #244066) 12%, #fff);
+  color: var(--card-color, #244066);
 }
 
 /* Check mark */

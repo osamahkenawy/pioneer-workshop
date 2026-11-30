@@ -31,7 +31,7 @@
 .fi-head {
   padding: 26px 28px 20px;
   border-bottom: 1px solid #e9eef5;
-  background: linear-gradient(135deg, #15294a 0%, #1e3a6b 60%, #2c5091 100%);
+  background: linear-gradient(135deg, #15294a 0%, #244066 60%, #2c5091 100%);
   color: #fff;
 }
 .fi-eyebrow {
@@ -75,7 +75,7 @@
   color: #4d5a6e;
   margin-bottom: 5px;
 }
-.fi-req { color: #f97316; }
+.fi-req { color: #cf3f26; }
 
 .fi-input {
   width: 100%;
@@ -91,8 +91,8 @@
 }
 .fi-input:focus {
   outline: none;
-  border-color: #f97316;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, .13);
+  border-color: #cf3f26;
+  box-shadow: 0 0 0 3px rgba(207, 63, 38, .13);
 }
 .fi-input::placeholder { color: #b9c4d4; }
 .fi-textarea { resize: vertical; min-height: 82px; line-height: 1.5; }
@@ -117,7 +117,7 @@
   padding: 13px 20px;
   border: none;
   border-radius: 11px;
-  background: #f97316;
+  background: #cf3f26;
   color: #fff;
   font-size: 15.5px;
   font-weight: 700;
@@ -129,7 +129,7 @@
 .fi-btn:disabled { opacity: .6; cursor: not-allowed; }
 .fi-btnGhost {
   background: #fff;
-  color: #1e3a6b;
+  color: #244066;
   border: 1.5px solid #dde4ee;
   margin-top: 22px;
   width: auto;
@@ -167,7 +167,7 @@
 .fi-spinner {
   width: 30px; height: 30px;
   border: 3px solid #e9eef5;
-  border-top-color: #f97316;
+  border-top-color: #cf3f26;
   border-radius: 50%;
   margin: 0 auto 14px;
   animation: fi-spin .8s linear infinite;

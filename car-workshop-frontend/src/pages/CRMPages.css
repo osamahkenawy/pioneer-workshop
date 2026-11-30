@@ -1,7 +1,7 @@
 /* Shared CRM Pages Styles - Enhanced UI */
 
 :root {
-  --primary: #1e3a6b;
+  --primary: #244066;
   --primary-dark: #14284d;
   --primary-light: #2f5aa0;
   --accent: #159fd9;
@@ -417,7 +417,7 @@
 
 .deal-actions button:hover,
 .activity-actions button:hover {
-  background: #1e3a6b;
+  background: #244066;
   color: white;
   transform: scale(1.05);
 }
@@ -1135,7 +1135,7 @@ textarea.form-control {
 .job-assignment-card[draggable="true"]:active { cursor: grabbing; }
 .job-assignment-card.dragging {
   opacity: 0.45; transform: scale(0.97);
-  box-shadow: 0 0 0 2px #1e3a6b, 0 8px 20px rgba(36,64,102,0.18);
+  box-shadow: 0 0 0 2px #244066, 0 8px 20px rgba(36,64,102,0.18);
 }
 /* Let the mechanic-picker dropdown escape the card's rounded-corner clipping
    and paint above later sibling cards while it's open. The dropdown itself
@@ -1152,7 +1152,7 @@ textarea.form-control {
   transition: all 0.2s ease;
 }
 .mechanic-card.drag-over {
-  border-color: #1e3a6b !important; border-style: solid !important;
+  border-color: #244066 !important; border-style: solid !important;
   background: #edf2f8;
   box-shadow: 0 0 0 2px rgba(36,64,102,0.2), 0 4px 12px rgba(36,64,102,0.12);
   transform: scale(1.02);
@@ -1166,10 +1166,10 @@ textarea.form-control {
   display: flex; align-items: center; gap: 6px; transition: all 0.2s;
   white-space: nowrap; border-radius: 12px; position: relative;
 }
-.job-assignment-filter-toggle:hover { border-color: #1e3a6b; color: #1e3a6b; }
-.job-assignment-filter-toggle.active { border-color: #1e3a6b; color: #1e3a6b; background: #edf2f8; }
+.job-assignment-filter-toggle:hover { border-color: #244066; color: #244066; }
+.job-assignment-filter-toggle.active { border-color: #244066; color: #244066; background: #edf2f8; }
 .job-assignment-filter-badge {
-  background: #1e3a6b; color: #fff; font-size: 10px; font-weight: 800;
+  background: #244066; color: #fff; font-size: 10px; font-weight: 800;
   min-width: 18px; height: 18px; border-radius: 9px;
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0 5px; line-height: 1;
@@ -1194,7 +1194,7 @@ textarea.form-control {
 }
 .job-assignment-filter-group select:focus,
 .job-assignment-filter-group input[type="date"]:focus {
-  border-color: #1e3a6b; background: #fff; box-shadow: 0 0 0 2px rgba(36,64,102,0.08);
+  border-color: #244066; background: #fff; box-shadow: 0 0 0 2px rgba(36,64,102,0.08);
 }
 .job-assignment-filter-clear {
   padding: 7px 14px; border-radius: 8px; border: 1.5px solid #fecaca;
@@ -1206,7 +1206,7 @@ textarea.form-control {
 .job-assignment-active-tag {
   display: inline-flex; align-items: center; padding: 2px 8px;
   background: #fff; border-radius: 6px; border: 1px solid #bfdbfe;
-  font-size: 11px; font-weight: 700; color: #1e3a6b; white-space: nowrap;
+  font-size: 11px; font-weight: 700; color: #244066; white-space: nowrap;
 }
 
 /* ============================================================
@@ -1982,9 +1982,9 @@ textarea.form-control {
   border-radius: 10px;
   padding: 12px 8px;
   text-align: center;
-  border-bottom: 3px solid var(--accent, #1e3a6b);
+  border-bottom: 3px solid var(--accent, #244066);
 }
-.drv-perf-val { font-size: 18px; font-weight: 700; color: var(--accent, #1e3a6b); line-height: 1; }
+.drv-perf-val { font-size: 18px; font-weight: 700; color: var(--accent, #244066); line-height: 1; }
 .drv-perf-lbl { font-size: 10px; color: #94a3b8; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
 
 /* ── GPS ping chip ── */
@@ -2067,13 +2067,13 @@ textarea.form-control {
   box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.06);
 }
 .drv-card:focus-within {
-  border-color: var(--primary, #1e3a6b);
+  border-color: var(--primary, #244066);
   box-shadow: 0 0 0 3px rgba(36,64,102,.10);
 }
 .drv-card.selected {
-  border-color: var(--primary, #1e3a6b);
+  border-color: var(--primary, #244066);
   background: #f8faff;
-  box-shadow: 0 0 0 1px var(--primary, #1e3a6b);
+  box-shadow: 0 0 0 1px var(--primary, #244066);
 }
 .drv-card.inactive { opacity: .55; filter: grayscale(.2); }
 
@@ -2204,10 +2204,10 @@ textarea.form-control {
   transition: all .15s ease;
   position: relative;
 }
-.drv-card-select input[type="checkbox"]:hover { border-color: var(--primary, #1e3a6b); }
+.drv-card-select input[type="checkbox"]:hover { border-color: var(--primary, #244066); }
 .drv-card-select input[type="checkbox"]:checked {
-  background: var(--primary, #1e3a6b);
-  border-color: var(--primary, #1e3a6b);
+  background: var(--primary, #244066);
+  border-color: var(--primary, #244066);
 }
 .drv-card-select input[type="checkbox"]:checked::after {
   content: "";
@@ -2228,14 +2228,14 @@ textarea.form-control {
   padding: 10px 14px;
   margin: 0 0 12px;
   background: #ffffff;
-  border: 1px solid var(--primary, #1e3a6b);
+  border: 1px solid var(--primary, #244066);
   border-radius: 10px;
   box-shadow: 0 4px 14px rgba(36,64,102,.08);
 }
 .drv-bulk-count {
   font-weight: 700;
   font-size: 13px;
-  color: var(--primary, #1e3a6b);
+  color: var(--primary, #244066);
   padding-right: 8px;
   border-right: 1px solid #e5e7eb;
 }
@@ -2283,16 +2283,16 @@ textarea.form-control {
   font-size: 10.5px;
 }
 .drv-tab.active .drv-tab-badge {
-  background: var(--primary, #1e3a6b);
+  background: var(--primary, #244066);
   color: #fff;
 }
 
 /* Performance cards — soft tinted background instead of heavy bottom rule */
 .drv-perf-row { gap: 10px; }
 .drv-perf-card {
-  background: color-mix(in srgb, var(--accent, #1e3a6b) 6%, #ffffff);
-  border: 1px solid color-mix(in srgb, var(--accent, #1e3a6b) 14%, #eef2f6);
-  border-bottom: 1px solid color-mix(in srgb, var(--accent, #1e3a6b) 14%, #eef2f6);
+  background: color-mix(in srgb, var(--accent, #244066) 6%, #ffffff);
+  border: 1px solid color-mix(in srgb, var(--accent, #244066) 14%, #eef2f6);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent, #244066) 14%, #eef2f6);
   border-radius: 10px;
   padding: 12px 8px 10px;
 }
@@ -2379,10 +2379,10 @@ textarea.form-control {
   width: 44px; height: 44px;
   border-radius: 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--primary, #1e3a6b) 10%, #ffffff);
-  color: var(--primary, #1e3a6b);
+  background: color-mix(in srgb, var(--primary, #244066) 10%, #ffffff);
+  color: var(--primary, #244066);
   flex-shrink: 0;
-  border: 1px solid color-mix(in srgb, var(--primary, #1e3a6b) 18%, #eef2f6);
+  border: 1px solid color-mix(in srgb, var(--primary, #244066) 18%, #eef2f6);
 }
 .drv-form-modal .drv-form-header-text { flex: 1; min-width: 0; }
 .drv-form-modal .drv-form-header-text h3 {
@@ -2434,7 +2434,7 @@ textarea.form-control {
   margin: 0 0 14px;
   font-size: 11px;
   letter-spacing: .08em;
-  color: var(--primary, #1e3a6b);
+  color: var(--primary, #244066);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2466,7 +2466,7 @@ textarea.form-control {
 .drv-form-modal .form-field input:focus,
 .drv-form-modal .form-field select:focus,
 .drv-form-modal .form-field textarea:focus {
-  border-color: var(--primary, #1e3a6b);
+  border-color: var(--primary, #244066);
   box-shadow: 0 0 0 3px rgba(36,64,102,.10);
   background: #fff;
 }
@@ -2522,7 +2522,7 @@ textarea.form-control {
 [dir="rtl"] .drv-form-modal .drv-pwd-toggle { right: auto; left: 6px; }
 .drv-form-modal .drv-pwd-toggle:hover { background: #f1f5f9; color: #334155; }
 .drv-form-modal .drv-pwd-toggle:focus-visible {
-  outline: 2px solid var(--primary, #1e3a6b);
+  outline: 2px solid var(--primary, #244066);
   outline-offset: 1px;
 }
 
@@ -2579,8 +2579,8 @@ textarea.form-control {
 .bc-select-box {  z-index: 1; color: #94a3b8; display: flex; align-items: center; }
 .bc-select-box.checked { color: var(--accent); }
 .bc-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; transition: box-shadow .2s; }
-.bc-card-highlighted { box-shadow: 0 0 0 3px #f97316, 0 4px 20px rgba(249,115,22,.25); }
-.bc-highlighted-wrap { border-color: #f97316 !important; }
+.bc-card-highlighted { box-shadow: 0 0 0 3px #cf3f26, 0 4px 20px rgba(207, 63, 38,.25); }
+.bc-highlighted-wrap { border-color: #cf3f26 !important; }
 .bc-status-pill { font-size: .65rem; font-weight: 700; padding: 2px 8px; border-radius: 20px; white-space: nowrap; text-transform: capitalize; flex-shrink: 0; }
 /* Scan-to-find bar */
 .bc-scan-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -2603,7 +2603,7 @@ textarea.form-control {
 .bc-qr-label { font-size: .65rem; color: #94a3b8; text-align: center; }
 .bc-footer { padding: 8px 16px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: #f8fafc; }
 .bc-token { font-family: monospace; font-size: .72rem; color: #64748b; }
-.bc-type { font-size: .72rem; font-weight: 700; color: #f97316; }
+.bc-type { font-size: .72rem; font-weight: 700; color: #cf3f26; }
 .bc-print-only { display: none; }
 @media print {
   .bc-screen { display: none !important; }
@@ -2783,7 +2783,7 @@ textarea.form-control {
 /* ═══════════════════════════════════════════════════════════
    VEHICLES MODULE
    ═══════════════════════════════════════════════════════════ */
-.veh-page { --veh-primary: #1e3a6b; --veh-accent: #159fd9; }
+.veh-page { --veh-primary: #244066; --veh-accent: #159fd9; }
 
 /* Header */
 .veh-header {

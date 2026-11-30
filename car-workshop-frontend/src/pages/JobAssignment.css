@@ -11,10 +11,10 @@
 .ja-parts b { font-weight: 700; }
 .ja-parts-btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px;
-  background: #1e3a6b; color: #fff; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  background: #244066; color: #fff; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
 }
 .ja-parts-btn:hover { filter: brightness(1.12); }
-.ja-parts-btn:focus-visible { outline: 2px solid #ea580c; outline-offset: 2px; }
+.ja-parts-btn:focus-visible { outline: 2px solid #b9381f; outline-offset: 2px; }
 .btn-sm.ja-blocked { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; opacity: .55; cursor: not-allowed; }
 .ja-notice {
   display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #bbf7d0; border-radius: 12px;

@@ -10,7 +10,8 @@
  *     lines included), grouped by their estimate line's job name; a labour
  *     line without a job name is a job of its own, a part without one belongs
  *     to no job. The job's service type is the technical report's for the
- *     same job name (lib/intake-rules.js JOB_TYPES).
+ *     same job name (a job type key: the workshop's list in Settings,
+ *     lib/intake-rules.js jobTypesFor).
  *   - syncJobTasks() brings the tasks in line with the approved work: a new
  *     job gets a task, a job whose lines are gone is cancelled (unless time
  *     was booked on it). It runs whenever the tasks are read, printed or
@@ -45,7 +46,7 @@
  */
 import crypto from 'crypto';
 import pool, { query, execute } from './database.js';
-import { JOB_TYPES } from './intake-rules.js';
+import { DEFAULT_JOB_TYPES, isJobTypeKey, allowedJobTypeKeys, orderJobTypeKeys, jobTypeRefusal, jobTypesFor, jobTypeLabelIn } from './intake-rules.js';
 import { logAudit } from './audit.js';
 import { notifyGroups, FLOOR } from './workflow.js';
 import { syncWorkOrderFromJobCards } from './workflow-sync.js';
@@ -71,20 +72,25 @@ export const isBadgeCode = c => new RegExp(`^${BADGE_PREFIX}\\d{8}$`).test(c);
 /** The key a job is matched on: its name, trimmed, single-spaced, lower case. */
 export const jobKey = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 200);
 
-/** mechanics.skills → the service type keys, or null when never recorded. */
+/** mechanics.skills → the service type keys (the workshop's job types, inactive ones too), or null when never recorded. */
 export function skillsOf(row) {
   let v = row?.skills ?? null;
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
-  return Array.isArray(v) ? v.filter(k => JOB_TYPES[k]) : null;
+  return Array.isArray(v) ? v.filter(isJobTypeKey) : null;
 }
 
-/** Skills from a request: an array of JOB_TYPES keys ([] = none). { value } (JSON) or { error }. */
-export function parseSkills(input) {
+/**
+ * Skills from a request: an array of job type keys ([] = none). { value } (JSON) or { error }.
+ * `types` is the workshop's list (jobTypesFor); `keep` the technician's current
+ * skills — an inactive type they have may stay, a new one must be active.
+ */
+export function parseSkills(input, types = DEFAULT_JOB_TYPES, keep = []) {
   if (!Array.isArray(input)) return { error: 'skills must be a list of service types.' };
   const clean = [...new Set(input.map(s => String(s).trim().toLowerCase()))];
-  const bad = clean.filter(k => !JOB_TYPES[k]);
-  if (bad.length) return { error: `Unknown service type: ${bad.join(', ')}. Use: ${Object.keys(JOB_TYPES).join(', ')}.` };
-  return { value: JSON.stringify(Object.keys(JOB_TYPES).filter(k => clean.includes(k))) };
+  const allowed = allowedJobTypeKeys(types, keep);
+  const bad = clean.filter(k => !allowed.has(k));
+  if (bad.length) return { error: jobTypeRefusal(bad, types, 'A skill') };
+  return { value: JSON.stringify(orderJobTypeKeys(clean, types)) };
 }
 
 /** Is a technician with these skills qualified for a job of this service type? A job without a type takes anyone. */
@@ -93,7 +99,8 @@ export const qualifiedFor = (skills, serviceType) => !serviceType || (Array.isAr
 /** Job card statuses the technician still works on. */
 const CARD_WORKABLE = ['open', 'parts_requested', 'parts_issued', 'in_progress', 'qc_failed'];
 /** Who is told a job card is ready for the quality check (as POST /job-cards/:id/done). */
-const QC_ROLES = ['supervisor', 'foreman', 'team_leader'];
+// The Quality Analyst first (client feedback, 27 Nov 2026, point 20).
+const QC_ROLES = ['quality_analyst', 'supervisor', 'foreman', 'team_leader'];
 
 /** The technical report's service type per job (job name key → type). */
 async function serviceTypesByJob(workOrderId, workshopId) {
@@ -104,7 +111,7 @@ async function serviceTypesByJob(workOrderId, workshopId) {
   const map = new Map();
   for (const l of Array.isArray(lines) ? lines : []) {
     const key = jobKey(l?.job);
-    if (key && JOB_TYPES[l.service_type] && !map.has(key)) map.set(key, l.service_type);
+    if (key && isJobTypeKey(l.service_type) && !map.has(key)) map.set(key, l.service_type);
   }
   return map;
 }
@@ -278,15 +285,15 @@ const TASK_SELECT = `
     LEFT JOIN mechanics m ON m.id = t.mechanic_id
     LEFT JOIN users u ON u.id = t.assigned_by`;
 
-/** A task row in the shape the screens and the sheet read. */
-function taskShape(t) {
+/** A task row in the shape the screens and the sheet read (`types`: the workshop's job types, for the label). */
+function taskShape(t, types) {
   const running = !!t.running_since;
   // 'in_progress' with no clock running: the clock was paused (or stopped on the job card).
   const status = running ? 'in_progress' : t.status === 'in_progress' ? 'paused' : t.status;
   return {
     id: t.id, work_order_id: t.work_order_id, job_card_id: t.job_card_id, job_card_number: t.job_card_number,
     is_main: !!Number(t.is_main), job_card_title: t.job_card_title, job_card_status: t.job_card_status,
-    job_name: t.job_name, service_type: t.service_type, service_type_label: t.service_type ? (JOB_TYPES[t.service_type] || t.service_type) : null,
+    job_name: t.job_name, service_type: t.service_type, service_type_label: t.service_type ? jobTypeLabelIn(types, t.service_type) : null,
     mechanic_id: t.mechanic_id, mechanic_name: t.mechanic_name || null,
     qualified: t.mechanic_id ? qualifiedFor(skillsOf({ skills: t.mechanic_skills }), t.service_type) : null,
     inherited: !!t.mechanic_id && t.assigned_by == null,
@@ -301,13 +308,14 @@ export async function listJobTasks({ workOrderId, workshopId, includeCancelled =
   const rows = await query(
     `${TASK_SELECT} WHERE t.work_order_id = ? AND t.workshop_id = ? ${includeCancelled ? '' : "AND t.status <> 'cancelled'"}
       ORDER BY t.status = 'cancelled', jc.parent_job_card_id IS NOT NULL, t.sort_order, t.id`, [workOrderId, workshopId]);
-  return rows.map(taskShape);
+  const types = await jobTypesFor(workshopId);
+  return rows.map(r => taskShape(r, types));
 }
 
 /** One task by id. */
 export async function getJobTask(id, workshopId) {
   const [row] = await query(`${TASK_SELECT} WHERE t.id = ? AND t.workshop_id = ?`, [id, workshopId]);
-  return row ? taskShape(row) : null;
+  return row ? taskShape(row, await jobTypesFor(workshopId)) : null;
 }
 
 /** For the printed job card: synced, live tasks only. */
@@ -329,7 +337,8 @@ export async function technicianOpenTasks(mechanicId, workshopId) {
      WHERE t.mechanic_id = ? AND t.workshop_id = ? AND t.status IN ('open','in_progress','paused')
        AND wo.status NOT IN ('completed','cancelled') AND jc.status IN (?)
      ORDER BY t.work_order_id DESC, t.sort_order LIMIT 8`, [mechanicId, workshopId, CARD_WORKABLE]);
-  return rows.map(taskShape);
+  const types = await jobTypesFor(workshopId);
+  return rows.map(r => taskShape(r, types));
 }
 
 /**
@@ -388,7 +397,7 @@ export async function scanTask({ code, badgeCode = null, requireBadge = false, w
   if (!found) return refuse(404, 'TASK_NOT_FOUND', 'This code is not a job on any job card. Check you scanned the job card, and that it is the latest print.');
   const job = {
     task_id: found.id, job_name: found.job_name, service_type: found.service_type,
-    service_type_label: found.service_type ? (JOB_TYPES[found.service_type] || found.service_type) : null,
+    service_type_label: found.service_type ? jobTypeLabelIn(await jobTypesFor(workshopId), found.service_type) : null,
     job_card_number: found.job_card_number, work_order_id: found.work_order_id, work_order_number: found.work_order_number,
     plate: found.plate, vehicle: [found.make, found.model].filter(Boolean).join(' ') || null,
     mechanic_id: found.mechanic_id, mechanic_name: found.mechanic_name,

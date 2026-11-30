@@ -48,7 +48,7 @@ import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
 import NewEstimateModal, {
   mayPriceParts, summarisePricing, partUnpriced, effectiveOption, jobKeyOf, PART_CATEGORIES, categoryLabel, categoryWords,
-  catCols, preferenceOf, partOptions, hasCategoryPricing, SendEstimatePanel, CopyButton,
+  catCols, preferenceOf, partOptions, hasCategoryPricing, SendEstimatePanel, CopyButton, linePreference,
 } from '../components/NewEstimateModal';
 import './Estimates.css';
 import { canDo } from '../lib/permissions';
@@ -395,6 +395,9 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
   const pref = preferenceOf(e);
   // The server's per-job, per-category numbers (lib/workflow.js); the same arithmetic here as a fallback.
   const summary = data.pricing?.totals ? data.pricing : summarisePricing(lines, pref);
+  // One part type per job (30 Nov 2026): one total column, the type beside each job.
+  const perJobType = !!summary.per_job_type;
+  const cols = perJobType ? [pref[0]] : pref;
   const groups = groupByJob(lines);
   const showGroupRows = groups.length > 1 || lines.some(l => l.job_name);
   const vatRate = Number(e.vat_rate || 0);
@@ -553,7 +556,7 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
                     <tr>
                       <th>{t('estimates.col_job', 'Job')}</th>
                       <th className="es-num">{t('estimates.col_labour', 'Labour')}</th>
-                      {pref.map(c => <th key={c} className="es-num es-colTot es-colHi">{t('estimates.col_total_cat', 'Total {{cat}}', { cat: categoryLabel(t, c) })}</th>)}
+                      {cols.map(c => <th key={c} className="es-num es-colTot es-colHi">{perJobType ? t('estimates.col_total', 'Total') : t('estimates.col_total_cat', 'Total {{cat}}', { cat: categoryLabel(t, c) })}</th>)}
                       {summary.alternatives?.length > 0 && <th className="es-num">{t('estimates.col_alternative', 'Alternative')}</th>}
                     </tr>
                   </thead>
@@ -564,10 +567,11 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
                         <tr key={j.job}>
                           <td>
                             <span className="es-jobName">{j.job}</span>
+                            {perJobType && j.part_type && <span className={`es-catChip es-cat-${j.part_type}`}>{categoryLabel(t, j.part_type)}</span>}
                             {j.waiting > 0 && <span className="es-badge es-badgeWait">{t('estimates.n_waiting_store', '{{n}} waiting for Store', { n: j.waiting })}</span>}
                           </td>
                           <td className="es-num">{aed(j.labour)}</td>
-                          {pref.map(c => (
+                          {cols.map(c => (
                             <td key={c} className="es-num es-colTot es-colHi">
                               {aed(j.totals?.[c])}
                               {j.part_lines > 0 && (
@@ -594,12 +598,12 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
                   <tfoot>
                     <tr>
                       <td colSpan={2}>{t('estimates.total_excl_vat', 'Total (excl. VAT)')}</td>
-                      {pref.map(c => <td key={c} className="es-num es-colTot es-colHi">{aed(summary.totals?.[c])}</td>)}
+                      {cols.map(c => <td key={c} className="es-num es-colTot es-colHi">{aed(summary.totals?.[c])}</td>)}
                       {summary.alternatives?.length > 0 && <td />}
                     </tr>
                     <tr className="es-jobsVat">
                       <td colSpan={2}>{t('estimates.total_incl_vat', 'Total incl. {{v}}% VAT', { v: vatRate })}</td>
-                      {pref.map(c => <td key={c} className="es-num es-colTot es-colHi">{aed(Number(summary.totals?.[c] || 0) * (1 + vatRate / 100))}</td>)}
+                      {cols.map(c => <td key={c} className="es-num es-colTot es-colHi">{aed(Number(summary.totals?.[c] || 0) * (1 + vatRate / 100))}</td>)}
                       {summary.alternatives?.length > 0 && <td />}
                     </tr>
                   </tfoot>
@@ -624,7 +628,7 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
                 <tbody key={job}>
                   {showGroupRows && <tr className="es-groupRow"><td colSpan={5}>{job}</td></tr>}
                   {ls.map(l => (
-                    <LineRow key={l.id} t={t} estimateId={e.id} line={l} pref={pref} fixed={supp}
+                    <LineRow key={l.id} t={t} estimateId={e.id} line={l} pref={linePreference(l, pref)} fixed={supp}
                       canDecide={canDecideInPerson} busy={busy} onDecide={decide} needsConsent={supp && !consentReady}
                       pricingOpen={pricingOpen && l.line_type === 'parts' && l.customer_status === 'pending'}
                       onPriced={res => {

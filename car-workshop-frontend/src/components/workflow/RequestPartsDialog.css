@@ -2,7 +2,7 @@
    13px body, 14px title, 1px #e6eaf0 lines, 12px radius. */
 .rpd-layer {
   --rpd-ink: #0f172a; --rpd-text: #334155; --rpd-muted: #64748b; --rpd-faint: #94a3b8;
-  --rpd-line: #e6eaf0; --rpd-soft: #f8fafc; --rpd-navy: #1e3a6b;
+  --rpd-line: #e6eaf0; --rpd-soft: #f8fafc; --rpd-navy: #244066;
   position: fixed; inset: 0; z-index: 10050; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: rgba(15, 23, 42, .5); font-size: 13px; color: var(--rpd-text);
 }
@@ -13,7 +13,7 @@
 }
 .rpd:focus { outline: none; }
 .rpd-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--rpd-line); }
-.rpd-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; background: #fff7ed; color: #c2410c; }
+.rpd-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 10px; background: #fef4f1; color: #a3311b; }
 .rpd-titles { flex: 1; min-width: 0; }
 .rpd-titles h2 { margin: 0; color: var(--rpd-ink); font-size: 14px; font-weight: 650; line-height: 1.35; }
 .rpd-titles p { margin: 2px 0 0; color: var(--rpd-muted); font-size: 12.5px; line-height: 1.45; }

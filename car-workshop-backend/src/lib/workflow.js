@@ -38,6 +38,9 @@ export const ROLE_GROUPS = {
   service_advisor: ['service_advisor', 'dispatcher'],
   storekeeper:     ['storekeeper', 'part_advisor'],
   manager:         ['admin', 'general_manager', 'workshop_manager'],
+  // Client feedback, 27 Nov 2026, point 20
+  quality_analyst: ['quality_analyst'],
+  security:        ['security_guard'],
 };
 
 /** The floor: who is told when a request is raised or work is ready to assign. */
@@ -318,11 +321,15 @@ export async function buildWorkflow(workOrderId, workshopId) {
   const [wo] = await query(
     `SELECT wo.*, c.full_name AS customer_full_name, c.customer_class, c.customer_subcategory, c.code AS customer_code,
             c.email AS customer_email_ref, v.plate_number, v.make, v.model, v.year, v.vin,
-            m.full_name AS mechanic_name
+            m.full_name AS mechanic_name, sa.full_name AS service_advisor_name,
+            ur.full_name AS vehicle_received_by_name, c.entity_id, ce.name AS entity_name
        FROM work_orders wo
        LEFT JOIN customers c ON c.id = wo.customer_id
+       LEFT JOIN customer_entities ce ON ce.id = c.entity_id
        LEFT JOIN vehicles v  ON v.id = wo.vehicle_id
        LEFT JOIN mechanics m ON m.id = wo.mechanic_id
+       LEFT JOIN users sa ON sa.id = wo.service_advisor_id
+       LEFT JOIN users ur ON ur.id = wo.vehicle_received_by
       WHERE wo.id = ? AND wo.workshop_id = ?`,
     [workOrderId, workshopId]
   );
@@ -339,6 +346,12 @@ export async function buildWorkflow(workOrderId, workshopId) {
   );
   const jcIds = jobCards.map(j => j.id);
   const main = jobCards.find(j => !j.parent_job_card_id) || null;
+  // The jobs on each card and who works them (technicians per job, 16 Nov
+  // 2026): the Work Order page lists every job card with them (30 Nov 2026).
+  const jobTasks = jcIds.length ? await query(
+    `SELECT t.id, t.job_card_id, t.job_name, t.status, t.mechanic_id, m.full_name AS mechanic_name
+       FROM job_card_tasks t LEFT JOIN mechanics m ON m.id = t.mechanic_id
+      WHERE t.job_card_id IN (?) AND t.status <> 'cancelled' ORDER BY t.sort_order, t.id`, [jcIds]).catch(() => []) : [];
   // A job closed on a rejected estimate cancels its job card; it was still opened.
   const [everOpened] = main ? [main] : await query(
     'SELECT job_card_number FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND parent_job_card_id IS NULL ORDER BY id LIMIT 1',
@@ -365,12 +378,16 @@ export async function buildWorkflow(workOrderId, workshopId) {
         ORDER BY id DESC`, [workshopId, wo.id, wo.id]),
     query(`SELECT id, inspection_type, entry_mode, status, completed_at, customer_present, signed_at, signed_via, signed_by_name, shared_at, shared_via
              FROM vehicle_inspections WHERE work_order_id = ? AND workshop_id = ? ORDER BY id`, [wo.id, workshopId]),
-    query(`SELECT id, invoice_number, status, total_amount, amount_paid, created_at FROM invoices
+    query(`SELECT id, invoice_number, status, total_amount, amount_paid, created_at,
+                  sent_for_approval_at, customer_approved_at, customer_approved_name, customer_approval_channel
+             FROM invoices
             WHERE work_order_id = ? AND workshop_id = ? AND status NOT IN ('void','cancelled') ORDER BY id DESC`, [wo.id, workshopId]),
     query(
       `SELECT c.*, u.full_name AS contacted_by_name FROM work_order_contacts c LEFT JOIN users u ON u.id = c.contacted_by
         WHERE c.work_order_id = ? AND c.workshop_id = ? ORDER BY c.id DESC`, [wo.id, workshopId]),
-    query(`SELECT * FROM gate_passes WHERE work_order_id = ? AND workshop_id = ? AND status <> 'voided' ORDER BY id DESC`, [wo.id, workshopId]),
+    query(`SELECT gp.*, ui.full_name AS issued_by_name, ur.full_name AS released_by_name
+             FROM gate_passes gp LEFT JOIN users ui ON ui.id = gp.issued_by LEFT JOIN users ur ON ur.id = gp.released_by
+            WHERE gp.work_order_id = ? AND gp.workshop_id = ? AND gp.status <> 'voided' ORDER BY gp.id DESC`, [wo.id, workshopId]),
     query(
       `SELECT a.assigned_at, a.scheduled_start_at, a.scheduled_end_at, u.full_name AS assigned_by_name
          FROM work_order_assignments a LEFT JOIN users u ON u.id = a.assigned_by
@@ -385,7 +402,7 @@ export async function buildWorkflow(workOrderId, workshopId) {
         WHERE sl.work_order_id = ? ORDER BY sl.id LIMIT 1`, [wo.id]),
     // Step 4: the technical inspection and its report (routes/technical-inspections.js).
     query(
-      `SELECT ti.id, ti.status, ti.completed_at, ti.service_lines, ti.shared_at, ti.shared_via,
+      `SELECT ti.id, ti.status, ti.inspection_method, ti.completed_at, ti.service_lines, ti.shared_at, ti.shared_via,
               ui.full_name AS inspected_by_name, uc.full_name AS completed_by_name
          FROM technical_inspections ti
          LEFT JOIN users ui ON ui.id = ti.inspected_by LEFT JOIN users uc ON uc.id = ti.completed_by
@@ -417,7 +434,7 @@ export async function buildWorkflow(workOrderId, workshopId) {
               genuine_price, genuine_available, genuine_expected_date,
               aftermarket_price, aftermarket_available, aftermarket_expected_date,
               used_price, used_available, used_expected_date,
-              alternative_option, alternative_for, alternative_approved, part_option, customer_status
+              alternative_option, alternative_for, alternative_approved, part_option, part_type, customer_status
          FROM estimate_lines WHERE estimate_id = ? AND line_type <> 'discount' ORDER BY sort_order, id`, [stepEstimate.id]);
     // Totals in the categories of the customer's parts preference.
     pricing = summariseEstimatePricing(lines, stepEstimate);
@@ -445,6 +462,7 @@ export async function buildWorkflow(workOrderId, workshopId) {
     time_logs: timeLogs.filter(t => t.job_card_id === jc.id),
     qc: qcRows.find(q => q.job_card_id === jc.id) || null,
     parts: reqItems.filter(r => r.job_card_id === jc.id),
+    tasks: jobTasks.filter(x => x.job_card_id === jc.id),
   }));
 
   const invoice = invoices[0] || null;
@@ -511,13 +529,24 @@ export async function buildWorkflow(workOrderId, workshopId) {
   // Step 4: the Supervisor / Foreman's technical inspection, whose report the
   // estimate is raised from (client review, 2 Nov 2026). lines: how many service lines.
   const technical = techRow ? {
-    id: techRow.id, status: techRow.status, completed_at: techRow.completed_at || null,
+    id: techRow.id, status: techRow.status, inspection_method: techRow.inspection_method || null, completed_at: techRow.completed_at || null,
     completed_by_name: techRow.completed_by_name || null, inspected_by_name: techRow.inspected_by_name || null,
     lines: countLines(techRow.service_lines),
     // The customer's copy (client meeting, 3 Nov 2026, point 8).
     shared_at: techRow.shared_at || null, shared_via: techRow.shared_via || null,
   } : null;
   const techDone = technical?.status === 'completed';
+  // Client feedback (27 Nov 2026). Point 4: an internal customer's vehicle is
+  // received before its Inspection job card opens. Point 5: after the
+  // technical report the Inspection job card becomes the Main job card — or
+  // the job stops at the inspection (the vehicle goes back with a gate pass).
+  const received = !!wo.vehicle_received_at;
+  const converted = !!main?.converted_at;
+  const stopped = !!main?.stopped_at_inspection_at;
+  // Point 20: after the quality check the invoice goes to the customer for
+  // approval; the gate pass is issued, then released by the Security Guard.
+  const invoiceApproved = !!invoice?.customer_approved_at;
+  const gateIssued = !!gatePass;
 
   // Every visible string is sent with an i18n key + params (the screen
   // translates it; the English text is the fallback).
@@ -565,18 +594,28 @@ export async function buildWorkflow(workOrderId, workshopId) {
       // opened (before the rule, a manager's override) — the first check
       // then says what did not happen. title_key: the screen's
       // workflow.steps.* key for this title (the key stays 'job_card').
-      n: 3, key: 'job_card', title_key: 'physical_inspection', title: 'Physical inspection & Inspection job card',
+      // An internal customer: Service Advisor → vehicle received → Inspection
+      // job card (client feedback, 27 Nov 2026, point 4); no walk-around.
+      n: 3, key: 'job_card', title_key: isInternal ? 'received_inspection' : 'physical_inspection',
+      title: isInternal ? 'Vehicle received & Inspection job card' : 'Physical inspection & Inspection job card',
       ...sumOf(main
         ? (cards.length > 1 ? L('sum.jc_with_subs', `${main.job_card_number} + ${cards.length - 1} sub-job card(s)`, { jc: main.job_card_number, n: cards.length - 1 })
                             : L('sum.raw', main.job_card_number, { v: main.job_card_number }))
         : everOpened ? L('sum.jc_cancelled', `${everOpened.job_card_number} (cancelled)`, { jc: everOpened.job_card_number })
+        : isInternal && !wo.service_advisor_id ? L('sum.no_advisor', 'Assign a Service Advisor')
+        : isInternal && !received ? L('sum.waiting_vehicle', 'Waiting for the vehicle')
         : !physical.needed || physical.acknowledged ? L('sum.not_opened', 'Not opened')
         : physical.status === 'none' ? L('sum.pi_not_started', 'Physical inspection not started')
         : physical.status === 'draft' ? L('sum.pi_in_progress', 'Physical inspection in progress')
         : L('sum.pi_awaiting_ack', 'Waiting for the customer\'s acknowledgement')),
       checks: [
-        C('physical_ack', 'Physical inspection acknowledged by the customer', !physical.needed || physical.acknowledged,
-          ...physicalAckDetail(physical, !!everOpened)),
+        C('service_advisor', 'Service Advisor assigned', !!wo.service_advisor_id, wo.service_advisor_name || null),
+        ...(isInternal
+          ? [C('vehicle_received', 'Vehicle received', received || !!everOpened,
+              received ? [fmtStamp(wo.vehicle_received_at), wo.vehicle_received_by_name].filter(Boolean).join(' · ') : everOpened ? 'Before the rule' : null,
+              !received && everOpened ? { key: 'val.before_rule' } : null)]
+          : [C('physical_ack', 'Physical inspection acknowledged by the customer', !physical.needed || physical.acknowledged,
+              ...physicalAckDetail(physical, !!everOpened))]),
         { ...C('main_jc_opened', 'Inspection job card opened', !!everOpened, everOpened ? everOpened.job_card_number : null), label_key: 'inspection_jc_opened' },
         C('floor_notified', 'Supervisor, Foreman and Team Leader notified', !!everOpened, everOpened ? 'On opening' : null, everOpened ? { key: 'val.on_opening' } : null),
       ],
@@ -584,8 +623,10 @@ export async function buildWorkflow(workOrderId, workshopId) {
     },
     {
       n: 4, key: 'inspection_pricing', title_key: 'technical_pricing', title: 'Technical inspection & pricing',
-      ...sumOf(counterPriced ? L('sum.priced_counter', 'Priced at the counter')
-        : !stepEstimate ? (techDone ? L('sum.tech_report_ready', 'Technical report ready — raise the estimate')
+      ...sumOf(stopped ? L('sum.stopped_inspection', 'Stopped at the Inspection job card')
+        : counterPriced ? L('sum.priced_counter', 'Priced at the counter')
+        : !stepEstimate ? (techDone && !converted ? L('sum.tech_report_convert', 'Technical report stored — convert to the Main job card')
+          : techDone ? L('sum.tech_report_ready', 'Technical report ready — raise the estimate')
           : technical ? L('sum.tech_in_progress', 'Technical inspection in progress')
           : physical.job_card_open || !physical.needed ? L('sum.tech_not_started', 'Technical inspection not started')
           : L('sum.no_estimate', 'No estimate yet'))
@@ -602,6 +643,10 @@ export async function buildWorkflow(workOrderId, workshopId) {
       // (the report guides the advisor, it does not hold the estimate).
       checks: [
         C('technical_inspection', 'Technical inspection', techDone || !!stepEstimate, ...techInspectionDetail(technical, stepEstimate, counterPriced)),
+        // Point 5: the report stored, the Inspection job card becomes the Main job card.
+        C('main_jc', 'Converted to the Main job card', converted || (!!stepEstimate && !stopped) || counterPriced,
+          converted ? main.job_card_number : stopped ? 'Stopped at the inspection' : stepEstimate || counterPriced ? 'Before the rule' : null,
+          stopped ? { key: 'val.stopped_inspection' } : !converted && (stepEstimate || counterPriced) ? { key: 'val.before_rule' } : null),
         // label_key: the screen's workflow.chk.* key for this wording (the check key stays).
         { ...C('parts_priced', `Parts priced by the Storekeeper (${prefText(partsPreference(stepEstimate))})`, !!pricing && pricing.unpricedParts === 0,
           pricing ? `${pricing.partLines - pricing.unpricedParts}/${pricing.partLines} part lines` : counterPriced ? 'Priced at the counter, not by the Storekeeper' : null,
@@ -670,22 +715,37 @@ export async function buildWorkflow(workOrderId, workshopId) {
       stopped: rejectedAll,
     },
     {
-      n: 7, key: 'closure', title: 'Quality check, collection & closure',
-      ...sumOf(isClosed ? L('sum.closed', 'Closed') : qcFailed ? L('sum.qc_failed', 'Quality check failed — back to the Team Leader')
+      n: 7, key: 'closure', title: 'Quality check, invoice & release',
+      // Client feedback (27 Nov 2026), point 20: the Quality Analyst passes the
+      // vehicle, the invoice goes to the customer for approval, the Service
+      // Advisor issues the gate pass and the Security Guard releases the car.
+      // A job stopped at the inspection only needs the gate pass (point 5).
+      ...sumOf(isClosed ? L('sum.closed', 'Closed')
+        : stopped ? (!gateIssued ? L('sum.stopped_gate_pass', 'Stopped at inspection — issue the gate pass')
+          : !gateReleased ? L('sum.at_the_gate', 'At the gate — waiting for Security') : L('sum.released_close', 'Vehicle released — close the job'))
+        : qcFailed ? L('sum.qc_failed', 'Quality check failed — back to the Team Leader')
         : !qcPassed ? (workDone ? L('sum.waiting_qc', 'Waiting for the quality check') : L('sum.raw', '—', { v: '—' }))
-        : !pickupContacted ? L('sum.contact_customer', 'Ready for collection — call the customer')
+        : !invoice ? L('sum.raise_invoice', 'Quality check passed — raise the invoice')
+        : !invoiceApproved ? (invoice.sent_for_approval_at ? L('sum.invoice_with_customer', 'Invoice with the customer for approval')
+          : L('sum.send_invoice', 'Send the invoice to the customer for approval'))
         : !paid ? L('sum.waiting_payment', 'Waiting for payment')
-        : !gateReleased ? L('sum.issue_gate_pass', 'Issue the gate pass')
-        : L('sum.ready_to_close', 'Ready to close')),
-      checks: [
+        : !gateIssued ? L('sum.issue_gate_pass', 'Issue the gate pass')
+        : !gateReleased ? L('sum.at_the_gate', 'At the gate — waiting for Security')
+        : L('sum.released_close', 'Vehicle released — close the job')),
+      checks: stopped ? [
+        C('gate_pass', 'Gate pass issued by the Service Advisor', gateIssued, gatePass ? [gatePass.gate_pass_number, gatePass.issued_by_name].filter(Boolean).join(' · ') : null),
+        C('released', 'Vehicle released at the gate (Security)', gateReleased, gateReleased ? [fmtStamp(gatePass.released_at), gatePass.released_by_name].filter(Boolean).join(' · ') : null),
+        C('job_closed', 'Job closed', isClosed),
+      ] : [
         C('qc_passed', 'Quality check & test drive passed', qcPassed, qcFailed ? 'Failed — rework' : null, qcFailed ? { key: 'val.failed_rework' } : null),
-        C('sa_notified', 'Service Advisor told: ready for collection', qcPassed),
-        C('pickup_contacted', 'Customer called to arrange collection', pickupContacted,
-          contacts[0] ? `${cap(contacts[0].channel)} · ${fmtOutcome(contacts[0].outcome)}` : sentNotices.length ? 'Automatic "ready for collection" message sent — call to agree a time' : null,
-          contacts[0] ? { key: 'val.contact', params: { channel: contacts[0].channel, outcome: contacts[0].outcome || '' } } : sentNotices.length ? { key: 'val.auto_ready_sent' } : null),
-        C('payment', 'Payment & invoice', paid, invoice ? `${invoice.invoice_number} · ${invoice.status.replace('_', ' ')}` : 'No invoice yet',
+        C('invoice_raised', 'Invoice raised', !!invoice, invoice ? invoice.invoice_number : null),
+        C('invoice_approved', 'Invoice approved by the customer', invoiceApproved,
+          invoiceApproved ? [fmtStamp(invoice.customer_approved_at), invoice.customer_approved_name].filter(Boolean).join(' · ')
+            : invoice?.sent_for_approval_at ? `Sent ${fmtStamp(invoice.sent_for_approval_at)}` : null),
+        C('payment', 'Payment', paid, invoice ? `${invoice.invoice_number} · ${invoice.status.replace('_', ' ')}` : 'No invoice yet',
           invoice ? { key: `val.invoice_${invoice.status}`, params: { inv: invoice.invoice_number } } : { key: 'val.no_invoice' }),
-        C('gate_pass', 'Final gate pass', gateReleased, gatePass?.gate_pass_number || null),
+        C('gate_pass', 'Gate pass issued by the Service Advisor', gateIssued, gatePass ? [gatePass.gate_pass_number, gatePass.issued_by_name].filter(Boolean).join(' · ') : null),
+        C('released', 'Vehicle released at the gate (Security)', gateReleased, gateReleased ? [fmtStamp(gatePass.released_at), gatePass.released_by_name].filter(Boolean).join(' · ') : null),
         C('job_closed', 'Job closed', isClosed),
       ],
       done: isClosed,
@@ -696,6 +756,9 @@ export async function buildWorkflow(workOrderId, workshopId) {
   let currentFound = false;
   for (const s of steps) {
     if (isCancelled || (rejectedAll && s.n > 6)) { s.state = s.done ? 'done' : 'stopped'; continue; }
+    // Stopped at the inspection: the steps of the work are skipped; the
+    // vehicle still leaves with a gate pass (Step 7).
+    if (stopped && s.n >= 4 && s.n <= 6) { s.state = s.n === 4 && techDone ? 'done' : 'stopped'; continue; }
     if (s.stopped) { s.state = 'stopped'; currentFound = true; continue; }
     if (s.done && !currentFound) { s.state = 'done'; continue; }
     if (!currentFound) { s.state = 'current'; currentFound = true; continue; }
@@ -724,10 +787,20 @@ export async function buildWorkflow(workOrderId, workshopId) {
       vehicle_id: wo.vehicle_id, vin: wo.vin || null, odometer_in: wo.odometer_in, description: wo.description,
       customer_approved_at: wo.customer_approved_at, intake_channel: wo.intake_channel, updated_at: wo.updated_at,
       enquiry_id: wo.enquiry_id || null, fleet_intake_id: wo.fleet_intake_id || null,
+      // Client feedback, 27 Nov 2026 (points 3, 4)
+      service_advisor_id: wo.service_advisor_id || null, service_advisor_name: wo.service_advisor_name || null,
+      vehicle_received_at: wo.vehicle_received_at || null, vehicle_received_by_name: wo.vehicle_received_by_name || null,
+      entity_id: wo.entity_id || null, entity_name: wo.entity_name || null,
     },
+    // Point 5: the Inspection job card → Main job card, or stopped at the inspection.
+    main_job_card: main ? {
+      id: main.id, job_card_number: main.job_card_number, converted_at: main.converted_at || null,
+      stopped_at: main.stopped_at_inspection_at || null, stopped_reason: main.stopped_reason || null,
+    } : null,
     steps,
     current_step: steps.find(s => s.state === 'current')?.n || null,
-    next: nextAction({ wo, steps, estimate: stepEstimate, pricing, approved, counterPriced, managerApproved, intakeMissing, cards, workDone, qcPassed, qcFailed, pickupContacted, paid, gateReleased, isClosed, isCancelled, rejectedAll, partsWaiting, mrnMissing, customerClass, physical, techDone }),
+    next: nextAction({ wo, steps, estimate: stepEstimate, pricing, approved, counterPriced, managerApproved, intakeMissing, cards, workDone, qcPassed, qcFailed, pickupContacted, paid, gateReleased, isClosed, isCancelled, rejectedAll, partsWaiting, mrnMissing, customerClass, physical, techDone,
+      isInternal, received, converted, stopped, invoice, invoiceApproved, gateIssued }),
     // Step 3: where the physical inspection and the customer's acknowledgement stand.
     physical_inspection: physical,
     // Step 4: the technical inspection (null = not started).
@@ -824,11 +897,21 @@ export function hasCategoryPricing(l) {
 }
 
 /**
+ * The categories a line is priced and chosen in: its job's part type when
+ * the Service Advisor set one (client feedback, 30 Nov 2026: "add part type
+ * for each job on the estimation page"), else the estimate's preference.
+ */
+export function linePreference(l, pref) {
+  return l && PART_CATEGORIES.includes(l.part_type) ? [l.part_type] : pref;
+}
+
+/**
  * What the customer can choose for a part line: each requested category,
  * and the alternative (priced and available, a category outside the
- * preference) or null.
+ * preference) or null. A line of a job with a part type offers that type only.
  */
-export function partOptions(l, pref) {
+export function partOptions(l, estimatePref) {
+  const pref = linePreference(l, estimatePref);
   const requested = pref.map(c => partCategory(l, c));
   let alternative = null;
   const alt = l.alternative_option;
@@ -878,9 +961,9 @@ export const UNPRICED_PART_SQL = `(l.line_type = 'parts' AND CASE
     WHEN l.genuine_price IS NULL AND l.aftermarket_price IS NULL AND l.used_price IS NULL
      AND l.genuine_available IS NULL AND l.aftermarket_available IS NULL AND l.used_available IS NULL
     THEN COALESCE(l.unit_price, 0) = 0
-    ELSE (FIND_IN_SET('genuine', e.parts_preference) > 0 AND l.genuine_price IS NULL AND COALESCE(l.genuine_available, 1) <> 0)
-      OR (FIND_IN_SET('after_market', e.parts_preference) > 0 AND l.aftermarket_price IS NULL AND COALESCE(l.aftermarket_available, 1) <> 0)
-      OR (FIND_IN_SET('used', e.parts_preference) > 0 AND l.used_price IS NULL AND COALESCE(l.used_available, 1) <> 0)
+    ELSE (FIND_IN_SET('genuine', COALESCE(l.part_type, e.parts_preference)) > 0 AND l.genuine_price IS NULL AND COALESCE(l.genuine_available, 1) <> 0)
+      OR (FIND_IN_SET('after_market', COALESCE(l.part_type, e.parts_preference)) > 0 AND l.aftermarket_price IS NULL AND COALESCE(l.aftermarket_available, 1) <> 0)
+      OR (FIND_IN_SET('used', COALESCE(l.part_type, e.parts_preference)) > 0 AND l.used_price IS NULL AND COALESCE(l.used_available, 1) <> 0)
   END)`;
 
 /**
@@ -896,16 +979,19 @@ export const UNPRICED_PART_SQL = `(l.line_type = 'parts' AND CASE
  * screens that read them (null when that category was not asked for).
  */
 export function summariseEstimatePricing(lines, preference = null) {
-  const pref = partsPreference(preference);
+  // The estimate's preference, plus any job part type outside it (30 Nov 2026).
+  const basePref = partsPreference(preference);
+  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => l.part_type === c));
   const zero = () => Object.fromEntries(pref.map(c => [c, 0]));
   const jobs = new Map();
   const alternatives = [];
   let unpricedParts = 0, unpricedLabour = 0, partLines = 0, labourLines = 0, rejected = 0;
   for (const l of lines) {
     const key = (l.job_name || l.description || 'Job').trim();
-    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: zero(), na: Object.fromEntries(pref.map(c => [c, false])), alternative: 0, alternatives: 0, waiting: 0, partLines: 0, lines: 0 });
+    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: zero(), na: Object.fromEntries(pref.map(c => [c, false])), alternative: 0, alternatives: 0, waiting: 0, partLines: 0, lines: 0, type: null });
     const j = jobs.get(key);
     j.lines++;
+    if (!j.type && PART_CATEGORIES.includes(l.part_type)) j.type = l.part_type;
     if (l.customer_status === 'rejected') rejected++;
     const qty = Number(l.quantity) || 1;
     if (l.line_type === 'labour') {
@@ -940,10 +1026,15 @@ export function summariseEstimatePricing(lines, preference = null) {
   const r2 = n => Math.round(n * 100) / 100;
   const has = c => pref.includes(c);
   const out = [...jobs.values()].map(j => {
+    // A job with its own part type (30 Nov 2026) is priced in that type only:
+    // it counts at it whichever column is read, so every total is the real one.
+    if (j.type && pref.includes(j.type)) {
+      for (const c of pref) { j.parts[c] = j.parts[j.type]; j.na[c] = j.na[j.type]; }
+    }
     const parts = Object.fromEntries(pref.map(c => [c, r2(j.parts[c])]));
     const totals = Object.fromEntries(pref.map(c => [c, r2(j.labour + j.parts[c] + j.other)]));
     return {
-      job: j.job, labour: r2(j.labour), other: r2(j.other), parts, totals, na: j.na,
+      job: j.job, part_type: j.type, labour: r2(j.labour), other: r2(j.other), parts, totals, na: j.na,
       alternative_parts: r2(j.alternative), alternatives: j.alternatives, waiting: j.waiting, part_lines: j.partLines,
       genuine_parts: has('genuine') ? parts.genuine : null, after_market_parts: has('after_market') ? parts.after_market : null,
       total_genuine: has('genuine') ? totals.genuine : null, total_after_market: has('after_market') ? totals.after_market : null,
@@ -953,6 +1044,8 @@ export function summariseEstimatePricing(lines, preference = null) {
   const totals = Object.fromEntries(pref.map(c => [c, r2(out.reduce((s, j) => s + j.totals[c], 0))]));
   return {
     preference: pref,
+    // Every job has its own part type: one price per job, no columns per type.
+    per_job_type: out.length > 0 && out.every(j => j.part_type),
     jobs: out,
     totals,
     total_genuine: has('genuine') ? totals.genuine : null,
@@ -980,6 +1073,13 @@ function nextAction(c) {
       return N('service_advisor', 'Service Advisor', 'intake_missing', `Record ${missing} on the work order.`, 'edit', { missing });
     }
     case 'job_card': {
+      // An internal customer: a Service Advisor, then the vehicle received
+      // (client feedback, 27 Nov 2026, point 4), and the card opens.
+      if (c.isInternal) {
+        if (!c.wo.service_advisor_id) return N('service_advisor', 'Service Advisor', 'assign_advisor', 'Assign the job to a Service Advisor.', 'assign_advisor');
+        if (!c.received) return N('service_advisor', 'Service Advisor', 'confirm_received',
+          'Confirm the vehicle is received — the Inspection job card opens.', 'vehicle_received');
+      }
       // An external customer's job card waits for their acknowledgement of
       // the physical inspection (lib/physical-inspection.js), which opens it.
       const p = c.physical;
@@ -998,6 +1098,10 @@ function nextAction(c) {
         // The Supervisor / Foreman's technical report comes first, once the
         // job card is open; the advisor raises the estimate from it (POST
         // /estimates refuses one without a completed report).
+        // Point 5: the report is stored — the job goes ahead on the Main job
+        // card, or stops at the inspection.
+        if (c.techDone && !c.converted) return N('service_advisor', 'Service Advisor', 'convert_main',
+          'The technical report is stored. Convert the Inspection job card to the Main job card to raise the estimate — or stop the job at the inspection.', 'convert_main');
         if (c.techDone) return N('service_advisor', 'Service Advisor', 'create_estimate_from_report',
           'Raise the estimate from the technical report: price the labour; the parts go to the Store.', 'create_estimate');
         if (c.physical.job_card_open || !c.physical.needed) return N('supervisor_foreman', 'Supervisor / Foreman', 'technical_inspection',
@@ -1023,12 +1127,22 @@ function nextAction(c) {
       if (c.partsWaiting.length) return N('storekeeper', 'Storekeeper', 'parts_waiting', `${c.partsWaiting.length} part(s) not issued yet — check the shelf or record the expected arrival date.`, 'parts', { n: c.partsWaiting.length });
       return N('technician', 'Technician', 'work', 'Work the job with time booking (Start / Pause / Stop), then mark it done.', 'time');
     case 'closure':
-      if (c.qcFailed) return N('team_leader_supervisor', 'Team Leader / Supervisor', 'qc_failed', 'The quality check failed. Put the job back in work and re-check.', 'time');
-      if (!c.qcPassed) return N('supervisor_foreman', 'Supervisor / Foreman', 'qc', 'Carry out the quality check, including the test drive.', 'qc');
-      if (!c.pickupContacted) return N('service_advisor', 'Service Advisor', 'contact', 'Job completed — ready for collection. Call the customer to arrange collection.', 'contact');
-      if (!c.paid) return N('cashier', 'Cashier / Service Advisor', 'payment', 'Complete the payment and invoice.', 'invoice');
-      if (!c.gateReleased) return N('service_advisor', 'Service Advisor', 'gate_pass', 'Issue the final gate pass.', 'gate_pass');
-      return N('service_advisor', 'Service Advisor', 'close', 'Close the job.', 'close');
+      // Client feedback (27 Nov 2026), point 20: QC → invoice approved by the
+      // customer → gate pass (Service Advisor) → released at the gate (Security).
+      if (c.stopped) {
+        if (!c.gateIssued) return N('service_advisor', 'Service Advisor', 'gate_pass_stopped', 'The job stopped at the inspection. Issue the gate pass so the vehicle can leave.', 'gate_pass');
+        if (!c.gateReleased) return N('security', 'Security Guard', 'await_release', 'At the gate — the Security Guard checks the gate pass and releases the vehicle.', 'gate_pass');
+        return N('service_advisor', 'Service Advisor', 'close', 'Close the job.', 'close');
+      }
+      if (c.qcFailed) return N('team_leader', 'Team Leader', 'qc_failed', 'The quality check failed. Reassign the job and put it back in work, then re-check.', 'assign');
+      if (!c.qcPassed) return N('quality_analyst', 'Quality Analyst', 'qc', 'Pass or fail the vehicle at the quality check, including the test drive.', 'qc');
+      if (!c.invoice) return N('service_advisor', 'Service Advisor', 'raise_invoice', 'The quality check passed. Raise the invoice and send it to the customer for approval.', 'send_invoice');
+      if (!c.invoiceApproved && !c.invoice.sent_for_approval_at) return N('service_advisor', 'Service Advisor', 'send_invoice', 'Send the invoice to the customer for approval.', 'send_invoice');
+      if (!c.invoiceApproved) return N('customer', 'Customer', 'await_invoice', 'Waiting for the customer to approve the invoice — or record their approval.', 'send_invoice');
+      if (!c.paid) return N('cashier', 'Cashier / Service Advisor', 'payment', 'Take the payment.', 'invoice');
+      if (!c.gateIssued) return N('service_advisor', 'Service Advisor', 'gate_pass', 'Issue the gate pass and share it with the Security Guard.', 'gate_pass');
+      if (!c.gateReleased) return N('security', 'Security Guard', 'await_release', 'At the gate — the Security Guard checks the gate pass and releases the vehicle.', 'gate_pass');
+      return N('service_advisor', 'Service Advisor', 'close', 'The vehicle has left. Close the job.', 'close');
     default: return null;
   }
 }
@@ -1088,6 +1202,12 @@ function prefText(pref) {
   return words.length > 1 ? `${words.slice(0, -1).join(', ')} & ${words.at(-1)}` : words[0] || '';
 }
 function fmtOutcome(o) { return o === 'reached' ? 'reached' : o === 'no_answer' ? 'no answer' : o === 'message_sent' ? 'message sent' : 'logged'; }
+/** 27 Nov, 09:37 — a moment on a check line. */
+function fmtStamp(d) {
+  if (!d) return null;
+  const x = new Date(d);
+  return Number.isNaN(x.getTime()) ? null : x.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+}
 export function fmtMinutes(m) { const h = Math.floor(m / 60); const mm = m % 60; return h ? `${h}h ${mm}m` : `${mm}m`; }
 
 /**
@@ -1163,17 +1283,128 @@ export async function notifyTechnicianAssigned({ workshopId, workOrderId, mechan
   return { jobCardId: jc?.id || null, jobCardNumber: jc?.job_card_number || null, plate, makeModel, complaint, link };
 }
 
+/* ── The Service Advisor in charge (client feedback, 27 Nov 2026) ─────────
+ * Point 3: an entity's fleet is looked after by one Service Advisor
+ * (customer_entities.advisor_user_id), so its jobs go to them. Point 4: an
+ * internal customer's work order is assigned to a Service Advisor first, who
+ * then confirms the vehicle is received. work_orders.service_advisor_id. */
+
+/** Role keys that act as the Service Advisor ('dispatcher': the legacy front desk). */
+export const ADVISOR_ROLE_KEYS = ROLE_GROUPS.service_advisor;
+
+/** True when the user id is an active Service Advisor of the workshop. */
+export async function isServiceAdvisor(userId, workshopId) {
+  if (!userId) return false;
+  const [u] = await query(
+    `SELECT u.id FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.id = ? AND u.workshop_id = ? AND u.is_active = 1 AND COALESCE(r.slug, u.role) IN (?)`,
+    [userId, workshopId, ADVISOR_ROLE_KEYS]);
+  return !!u;
+}
+
+/**
+ * Who a new job goes to: the entity's Service Advisor for an internal
+ * account whose entity has one, else the person opening it when they are a
+ * Service Advisor, else nobody (the job shows "Assign a Service Advisor").
+ */
+export async function defaultServiceAdvisor({ workshopId, customerId = null, userId = null }) {
+  if (customerId) {
+    const [e] = await query(
+      `SELECT ce.advisor_user_id FROM customers c JOIN customer_entities ce ON ce.id = c.entity_id
+        WHERE c.id = ? AND c.workshop_id = ? AND ce.advisor_user_id IS NOT NULL`, [customerId, workshopId]);
+    if (e?.advisor_user_id && await isServiceAdvisor(e.advisor_user_id, workshopId)) return e.advisor_user_id;
+  }
+  return await isServiceAdvisor(userId, workshopId) ? userId : null;
+}
+
+/**
+ * Set the work order's Service Advisor, log it and tell them. `advisorId`
+ * null clears it. Never throws; returns the advisor's name, or null.
+ */
+export async function setServiceAdvisor({ workOrderId, workshopId, advisorId, byUserId = null, note = null }) {
+  try {
+    const [wo] = await query(
+      `SELECT wo.id, wo.work_order_number, wo.status, wo.service_advisor_id, wo.customer_name, wo.description, v.plate_number
+         FROM work_orders wo LEFT JOIN vehicles v ON v.id = wo.vehicle_id WHERE wo.id = ? AND wo.workshop_id = ?`,
+      [workOrderId, workshopId]);
+    if (!wo || Number(wo.service_advisor_id || 0) === Number(advisorId || 0)) return null;
+    await execute('UPDATE work_orders SET service_advisor_id = ? WHERE id = ?', [advisorId || null, wo.id]);
+    const [u] = advisorId ? await query('SELECT full_name FROM users WHERE id = ?', [advisorId]) : [];
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [wo.id, wo.status, byUserId, note || (advisorId ? `Service Advisor: ${u?.full_name || `user #${advisorId}`}` : 'Service Advisor removed')]);
+    if (advisorId && Number(advisorId) !== Number(byUserId || 0)) {
+      const vehicle = wo.plate_number ? ` · ${wo.plate_number}` : '';
+      const complaint = shortText(wo.description, 100);
+      await createInAppNotification({
+        workshopId, userId: advisorId, type: 'workflow_advisor_assigned', icon: '🧾',
+        title: `Assigned to you: ${wo.work_order_number}${vehicle}`,
+        body: `${wo.customer_name || 'A customer'}${complaint ? ` — ${complaint}` : ''}. Confirm when the vehicle is received.`,
+        link: `/work-orders/${wo.id}`, orderId: wo.id,
+      });
+    }
+    return u?.full_name || null;
+  } catch (err) {
+    console.error('[Workflow] set service advisor failed:', err.message);
+    return null;
+  }
+}
+
+/* ── Point 5: the Inspection job card becomes the Main job card ─────────
+ * After the technical report the job either goes ahead — the Inspection job
+ * card is converted to the Main job card (same card and number, so its
+ * barcode and history stay; the Inspection job card is not listed any more)
+ * and the estimate is raised from it — or it stops at the inspection: the
+ * card stays the Inspection job card and the vehicle leaves with a gate pass. */
+
+/**
+ * Convert the work order's Inspection job card to the Main job card. Safe to
+ * call again (returns the card as it is). Returns the main card, or null when
+ * the job has none or stopped at the inspection.
+ */
+export async function convertToMainJobCard({ workOrderId, workshopId, userId = null }) {
+  const main = await getMainJobCard(workOrderId, workshopId);
+  if (!main || main.converted_at) return main;
+  if (main.stopped_at_inspection_at) return null;
+  const r = await execute(
+    `UPDATE job_cards SET converted_at = NOW(), converted_by = ?,
+            title = IF(title IN ('Inspection job card', 'Main job card') OR title IS NULL, 'Main job card', title)
+      WHERE id = ? AND converted_at IS NULL AND stopped_at_inspection_at IS NULL`, [userId, main.id]);
+  if (r.affectedRows) {
+    const [wo] = await query('SELECT status FROM work_orders WHERE id = ?', [workOrderId]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [workOrderId, wo?.status || 'pending', userId, `Inspection job card ${main.job_card_number} converted to the Main job card`]);
+  }
+  return getMainJobCard(workOrderId, workshopId);
+}
+
+/** A new job's Service Advisor (defaultServiceAdvisor), when it has none. Never throws. */
+export async function assignDefaultAdvisor({ workOrderId, workshopId, userId = null }) {
+  try {
+    const [wo] = await query('SELECT customer_id, service_advisor_id FROM work_orders WHERE id = ? AND workshop_id = ?', [workOrderId, workshopId]);
+    if (!wo || wo.service_advisor_id) return;
+    const advisorId = await defaultServiceAdvisor({ workshopId, customerId: wo.customer_id, userId });
+    if (advisorId) await setServiceAdvisor({ workOrderId, workshopId, advisorId, byUserId: userId });
+  } catch (err) {
+    console.error('[Workflow] default advisor failed:', err.message);
+  }
+}
+
 /** Step 6: the customer approved — the floor is told the work is ready to assign. */
 export async function onWorkApproved({ workOrderId, workshopId, userId = null, how = '' }) {
   try {
     // Not for an external job whose physical inspection is not acknowledged
     // yet (a job priced and agreed at the counter): its card opens on the
     // acknowledgement, and only then can it be assigned.
-    const { jobCard: main } = await openJobCardIfReady({ workOrderId, workshopId, userId, notify: false });
+    const { jobCard: opened } = await openJobCardIfReady({ workOrderId, workshopId, userId, notify: false });
+    // Approved work goes ahead on the Main job card (client feedback, 27 Nov 2026, point 5).
+    const main = opened ? (await convertToMainJobCard({ workOrderId, workshopId, userId })) || opened : null;
     const [wo] = await query('SELECT work_order_number, mechanic_id FROM work_orders WHERE id = ? AND workshop_id = ?', [workOrderId, workshopId]);
     if (!wo) return;
+    // Point 17: the parts go to the Store at once, on a material requisition.
+    const mrn = main ? await (await import('./parts-request.js')).autoRaiseRequisition({ workOrderId, workshopId, userId }) : null;
     const next = !main ? 'The job card opens once the customer has acknowledged the physical inspection.'
-      : wo.mechanic_id ? 'A technician is already assigned.' : 'Ready for the Team Leader to assign a technician.';
+      : wo.mechanic_id ? 'A technician is already assigned.'
+      : mrn ? `Parts requested from the Store (${mrn.req_number}); assign a technician once they are issued.` : 'Ready for the Team Leader to assign a technician.';
     await notifyGroups(workshopId, FLOOR, {
       title: `Approved: ${wo.work_order_number}`,
       body: `The customer approved the work${how ? ` (${how})` : ''}. ${next}${main ? ` Job card ${main.job_card_number}.` : ''}`,

@@ -38,7 +38,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { stripMarkupFields, clampTextFields } from '../lib/sanitize.js';
 import { logAudit } from '../lib/audit.js';
 import { notifyWorkOrderStatus, sendCustomNotification } from '../lib/notify.js';
-import { notifyGroups, fulfilReminders } from '../lib/workflow.js';
+import { notifyGroups, fulfilReminders, assignDefaultAdvisor } from '../lib/workflow.js';
 import { openJobCardIfReady } from '../lib/physical-inspection.js';
 import { requireCapability } from '../lib/roles.js';
 import { serviceStatusToken } from '../lib/tokens.js';
@@ -277,8 +277,14 @@ async function insertFleetWorkOrder(conn, row, { customer, vehicleId = null, use
   return { workOrderId, work_order_number };
 }
 
-/** After the commit: the job card when the rule allows (an internal fleet), and the "order placed" message. Never throws. */
+/**
+ * After the commit: the entity's Service Advisor (client feedback, 27 Nov
+ * 2026, point 3), the job card when the rule allows (an internal fleet's
+ * waits for the advisor to mark the vehicle received, point 4), and the
+ * "order placed" message. Never throws.
+ */
 async function announceFleetWorkOrder({ workOrderId, workshopId, userId = null }) {
+  await assignDefaultAdvisor({ workOrderId, workshopId, userId });
   const jc = await openJobCardIfReady({ workOrderId, workshopId, userId })
     .catch(e => { console.error('[FleetIntake] main job card:', e.message); return null; });
   if (!jc?.opened) fulfilReminders({ workshopId, workOrderId });

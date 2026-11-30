@@ -19,11 +19,20 @@ const FleetIntake = lazy(() => import('./pages/FleetIntake'));
 const FleetIntakeQueue = lazy(() => import('./pages/FleetIntakeQueue'));
 const Estimates = lazy(() => import('./pages/Estimates'));
 const Appointments = lazy(() => import('./pages/Appointments'));
+const Capacity = lazy(() => import('./pages/Capacity'));
+const HR = lazy(() => import('./pages/HR'));
+const Inbox = lazy(() => import('./pages/Inbox'));
+const IntegrationsHub = lazy(() => import('./pages/IntegrationsHub'));
 const Customers         = lazy(() => import('./pages/Customers'));
 const Enquiries         = lazy(() => import('./pages/Enquiries'));
 const CustomerFeedback  = lazy(() => import('./pages/CustomerFeedback'));
 const CustomerSurveyPublic = lazy(() => import('./pages/CustomerSurveyPublic'));
 const EstimateApproval = lazy(() => import('./pages/EstimateApproval'));
+// Client feedback (27 Nov 2026): the invoice approval link, the technical
+// reports kept on their own, and the Security Guard's gate passes.
+const InvoiceApproval = lazy(() => import('./pages/InvoiceApproval'));
+const TechnicalReports = lazy(() => import('./pages/TechnicalReports'));
+const GatePasses = lazy(() => import('./pages/GatePasses'));
 const InspectionLink = lazy(() => import('./pages/InspectionLink'));
 const TechnicalReportLink = lazy(() => import('./pages/TechnicalReportLink'));
 const Vehicles          = lazy(() => import('./pages/Vehicles'));
@@ -148,6 +157,7 @@ export default function App() {
         <Route path="/survey/:token" element={<CustomerSurveyPublic />} />
         {/* Public estimate approval — link emailed from POST /estimates/:id/send */}
         <Route path="/estimate-approval/:token" element={<EstimateApproval />} />
+        <Route path="/invoice-approval/:token" element={<InvoiceApproval />} />
         {/* The customer's copy of the vehicle inspection, and where they sign —
             link sent from POST /vehicle-inspections/:id/share */}
         <Route path="/inspection/:token" element={<InspectionLink />} />
@@ -179,6 +189,14 @@ export default function App() {
         <Route path="/fleet-intake" element={<Protected><FleetIntakeQueue /></Protected>} />
         <Route path="/estimates" element={<Protected><Estimates /></Protected>} />
         <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
+        <Route path="/capacity" element={<Protected><Capacity /></Protected>} />
+        <Route path="/hr" element={<Protected><HR view="org" /></Protected>} />
+        <Route path="/hr/attendance" element={<Protected><HR view="attendance" /></Protected>} />
+        <Route path="/hr/transfers" element={<Protected><HR view="transfers" /></Protected>} />
+        <Route path="/technical-reports" element={<Protected><TechnicalReports /></Protected>} />
+        <Route path="/gate-passes" element={<Protected><GatePasses /></Protected>} />
+        <Route path="/inbox" element={<Protected><Inbox /></Protected>} />
+        <Route path="/integrations-hub" element={<Protected module="integrations"><IntegrationsHub /></Protected>} />
         {/* Vehicle Status Board: every car in the workshop, by step. Service Tracking
             (the courier tracking page it replaced) redirects here. */}
         <Route path="/vehicle-board" element={<Protected module={MODULES.vehicleBoard}><VehicleStatusBoard /></Protected>} />

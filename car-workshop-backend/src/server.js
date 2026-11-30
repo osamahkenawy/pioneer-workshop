@@ -52,7 +52,7 @@ import mechanicDocumentsRouter from './routes/mechanic-documents.js';
 import customerAuthRouter from './routes/customer-auth.js';
 import customerPortalRouter from './routes/customer-portal.js';
 import walletRouter from './routes/wallet.js';
-import invoicesRouter from './routes/invoices.js';
+import invoicesRouter, { invoiceApprovalRouter } from './routes/invoices.js';
 import financialAdvancedRouter from './routes/financial-advanced.js';
 import stripeRouter from './routes/stripe.js';
 import webhooksRouter from './routes/webhooks.js';
@@ -62,6 +62,9 @@ import settingsRouter from './routes/settings.js';
 import notificationsRouter from './routes/notifications.js';
 import userNotificationsRouter from './routes/user-notifications.js';
 import integrationsRouter from './routes/integrations.js';
+import integrationsHubRouter from './routes/integrations-hub.js';
+import inboxRouter from './routes/inbox.js';
+import channelWebhooksRouter from './routes/channel-webhooks.js';
 import uploadsRouter from './routes/uploads.js';
 import apiV1Router from './routes/api-v1.js';
 import { apiKeyAuth } from './middleware/api-key-auth.js';
@@ -82,6 +85,8 @@ import superAdminEnhancedRouter from './routes/super-admin-enhanced.js';
 
 // ── SOW: New modules ──────────────────────────────────────────────────────
 import appointmentsRouter from './routes/appointments.js';
+import capacityRouter from './routes/capacity.js';
+import hrRouter from './routes/hr.js';
 import vehicleReceivingRouter from './routes/vehicle-receiving.js';
 import estimatesRouter, { publicEstimateRouter } from './routes/estimates.js';
 import publicInspectionsRouter from './routes/public-inspections.js';
@@ -174,6 +179,9 @@ app.use(cors({ origin: config.frontendUrl === '*' ? true : corsOrigins, credenti
 //    Stripe signature. It's registered here first so its raw-body route
 //    matches before express.json() would otherwise consume the stream. ──
 app.use('/api/stripe', stripeRouter);
+// Meta (WhatsApp / Instagram / Messenger) webhooks: before express.json too — the X-Hub-Signature-256
+// check needs the raw body (routes/channel-webhooks.js; WS2 demo, 23 Nov 2026).
+app.use('/api/public/channels', channelWebhooksRouter);
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -279,6 +287,9 @@ app.use('/api/settings', settingsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/user-notifications', userNotificationsRouter);
 app.use('/api/integrations', integrationsRouter);
+// Integrations hub: connectors (ADNOC ERP / fleet, TAMM, Meta, parts vendors, payments, SMS / e-mail) in
+// sandbox, message log, monitoring, administration (WS2 demo, 23 Nov 2026)
+app.use('/api/integrations-hub', integrationsHubRouter);
 app.use('/api/uploads', uploadsRouter);
 
 // ── External-facing API ─────────────────────────────────────────────────
@@ -304,6 +315,8 @@ app.use('/api/admin/careers', verifySuperAdmin, adminCareersRouter);
 app.use('/api/crm/customers', crmCustomersRouter);
 app.use('/api/crm/tasks', crmTasksRouter);
 app.use('/api/crm/reminders', crmRemindersRouter);
+// Customer channels inbox: WhatsApp, Instagram, Facebook, website, phone, e-mail (WS2 demo, 23 Nov 2026)
+app.use('/api/inbox', inboxRouter);
 
 app.use('/api/legal-pages', legalPublicRouter);
 app.use('/api/admin/legal-pages', legalAdminRouter);
@@ -315,11 +328,17 @@ app.use('/api/super-admin', superAdminEnhancedRouter);
 // ── SOW: Aftersales workshop operations ──────────────────────────────────
 // B1: Service reception & appointment management
 app.use('/api/appointments', appointmentsRouter);
+// Workshop capacity planner: labour and bay hours vs bookings and work in hand (lib/capacity.js)
+app.use('/api/capacity', capacityRouter);
+// HR: org chart, attendance, transfers (30 Nov 2026)
+app.use('/api/hr', hrRouter);
 app.use('/api/vehicle-receiving', vehicleReceivingRouter);
 // B3: Service estimates & operations master
 app.use('/api/estimates', estimatesRouter);
 // Customer-facing approve/reject link, emailed from POST /estimates/:id/send
 app.use('/api/public/estimates', publicEstimateRouter);
+// The customer approves the invoice from its link (client feedback, 27 Nov 2026, point 20).
+app.use('/api/public/invoices', invoiceApprovalRouter);
 // The customer's copy of a vehicle inspection, and their sign-off — link sent
 // from POST /vehicle-inspections/:id/share
 app.use('/api/public/inspections', publicInspectionsRouter);

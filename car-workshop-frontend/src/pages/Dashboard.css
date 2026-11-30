@@ -543,7 +543,7 @@
 }
 .widget-panel-header strong {
   font-size: 13px;
-  color: #1e3a6b;
+  color: #244066;
 }
 .widget-panel-close {
   background: none;
@@ -567,7 +567,7 @@
 }
 .widget-panel-item:hover { background: #f1f5f9; }
 .widget-panel-item input[type="checkbox"] {
-  accent-color: #1e3a6b;
+  accent-color: #244066;
   width: 16px;
   height: 16px;
   cursor: pointer;
@@ -803,7 +803,7 @@
 .dash-loader-orb-2 {
   width: 380px;
   height: 380px;
-  background: radial-gradient(circle, #f97316 0%, transparent 70%);
+  background: radial-gradient(circle, #cf3f26 0%, transparent 70%);
   bottom: -80px;
   left: -80px;
   animation-duration: 11s;
@@ -886,8 +886,8 @@
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
-  color: #f97316;
-  filter: drop-shadow(0 0 16px rgba(249, 115, 22, 0.7)) drop-shadow(0 0 32px rgba(249, 115, 22, 0.35));
+  color: #cf3f26;
+  filter: drop-shadow(0 0 16px rgba(207, 63, 38, 0.7)) drop-shadow(0 0 32px rgba(207, 63, 38, 0.35));
   animation: truckBounce 0.8s ease-in-out infinite;
 }
 
@@ -925,9 +925,9 @@
 .dash-loader-pin-3 {
   top: 2px; left: 50%;
   transform: translateX(-50%);
-  color: #f97316;
+  color: #cf3f26;
   animation-delay: 1.4s;
-  filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.9));
+  filter: drop-shadow(0 0 10px rgba(207, 63, 38, 0.9));
 }
 
 @keyframes pinPulse {
@@ -959,7 +959,7 @@
   font-size: 2rem;
   font-weight: 800;
   letter-spacing: 0.12em;
-  background: linear-gradient(135deg, #ffffff 0%, #93c5fd 50%, #f97316 100%);
+  background: linear-gradient(135deg, #ffffff 0%, #93c5fd 50%, #cf3f26 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -993,7 +993,7 @@
 .dash-loader-bar-fill {
   height: 100%;
   width: 40%;
-  background: linear-gradient(90deg, #1e3a6b, #3b82f6, #f97316);
+  background: linear-gradient(90deg, #244066, #3b82f6, #cf3f26);
   border-radius: 4px;
   animation: barSlide 1.8s ease-in-out infinite;
 }
@@ -1025,7 +1025,7 @@
 .dash-loader-dots span {
   width: 4px;
   height: 4px;
-  background: #f97316;
+  background: #cf3f26;
   border-radius: 50%;
   display: inline-block;
   animation: dotBlink 1.2s ease-in-out infinite;
@@ -1508,7 +1508,7 @@
 }
 .period-empty-hint button {
   border: none; border-radius: 8px; padding: 4px 10px; cursor: pointer;
-  background: #fff; color: #1e3a6b; font-weight: 700; font-size: 12px; font-family: inherit;
+  background: #fff; color: #244066; font-weight: 700; font-size: 12px; font-family: inherit;
 }
 .metric-sub { font-size: 0.75rem; color: var(--gray-400, #94a3b8); font-weight: 500; }
 .metric-trend.neutral { background: #f1f5f9; color: #475569; }

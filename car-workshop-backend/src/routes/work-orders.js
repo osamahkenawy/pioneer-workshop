@@ -47,8 +47,8 @@ import { dispatchWebhook, workOrderStatusToEvent } from '../lib/webhook-dispatch
 import { createInvoiceFromWorkOrder } from './invoices.js';
 import { getFinancialConfig, computeWorkOrderFinancials, recordMechanicEarning } from '../lib/financial.js';
 import { syncJobCardBilling, getInvoiceForWorkOrder, isInvoiceLocked, computeJobCardTotals, resolveVatRate } from '../lib/job-card-billing.js';
-import { announceMainJobCard, fulfilReminders, departmentFor, JC_QC_PASSED, onTechnicianAssigned, onWorkApproved } from '../lib/workflow.js';
-import { openJobCardIfReady, jobCardGate, awaitingPhysicalInspection, AWAITING_PHYSICAL_SQL, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
+import { announceMainJobCard, fulfilReminders, departmentFor, JC_QC_PASSED, onTechnicianAssigned, onWorkApproved, isServiceAdvisor, assignDefaultAdvisor } from '../lib/workflow.js';
+import { openJobCardIfReady, jobCardGate, floorBlock, AWAITING_PHYSICAL_SQL, AWAITING_VEHICLE_SQL, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
 import { tasksForSheet } from '../lib/job-tasks.js';
 import { partsRequestMissing } from '../lib/parts-request.js';
 import { requireCapability, can, isManagerRole } from '../lib/roles.js';
@@ -67,6 +67,7 @@ import { scheduleNextReminder } from './crm-reminders.js';
 import { ASSIGN_WHERE } from '../lib/floor-queues.js';
 import {
   missingVehicleDetails, vehicleDetailsRequired, ODOMETER_REQUIRED, checkOdometer, previousOdometer, parsePartsPreference, parseJobTypes,
+  jobTypesFor, jobTypesOf,
 } from '../lib/intake-rules.js';
 
 // SR-01/SR-16 — sanitise at the write boundary. Identity fields can never
@@ -371,7 +372,8 @@ router.get('/stats', async (req, res) => {
          SUM(status = 'ready_for_pickup') as ready_for_pickup,
          SUM(status = 'completed')        as completed,
          SUM(status = 'cancelled')        as cancelled,
-         COALESCE(SUM(service_fee), 0)    as total_revenue,
+         -- Closed jobs' value: itemised jobs keep it in total_amount (service_fee is the old lump sum)
+         COALESCE(SUM(CASE WHEN status = 'completed' THEN COALESCE(NULLIF(total_amount, 0), service_fee, 0) ELSE 0 END), 0) as total_revenue,
          COALESCE(SUM(cash_amount), 0)    as total_cash,
          COALESCE(SUM(total_amount), 0)   as total_amount,
          COALESCE(SUM(commission_amount), 0) as total_commission,
@@ -463,15 +465,32 @@ router.get('/', async (req, res) => {
               m.specialty as mechanic_specialty, m.status as mechanic_status,
               c.full_name as customer_name_ref, b.name as service_bay_name,
               v.make as vehicle_make, v.model as vehicle_model, v.plate_number as vehicle_plate_number,
-              (SELECT jc.job_card_number FROM job_cards jc
-                WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
-                ORDER BY jc.id LIMIT 1) AS main_job_card_number,
+              mjc.job_card_number AS main_job_card_number,
               ${AWAITING_PHYSICAL_SQL} AS awaiting_physical_inspection,
               wo.scheduled_at,
-              COALESCE(wa.assigned_at, wsl_assign.created_at, wo.created_at) AS assigned_at
+              COALESCE(wa.assigned_at, wsl_assign.created_at, wo.created_at) AS assigned_at,
+              -- Client feedback, 27 Nov 2026: the Service Advisor and the entity
+              -- (points 3, 4), the status of the estimate, the job card and the
+              -- vehicle (point 16), and how often the car has been in (point 2).
+              sa.full_name AS service_advisor_name, ce.name AS entity_name,
+              mjc.status AS main_job_card_status, mjc.converted_at AS main_job_card_converted_at,
+              mjc.stopped_at_inspection_at AS main_job_card_stopped_at,
+              (SELECT se.status FROM service_estimates se
+                WHERE se.workshop_id = wo.workshop_id AND (se.intake_work_order_id = wo.id OR se.work_order_id = wo.id)
+                  AND COALESCE(se.kind, 'main') = 'main'
+                ORDER BY se.id DESC LIMIT 1) AS estimate_status,
+              (SELECT gp.status FROM gate_passes gp
+                WHERE gp.work_order_id = wo.id AND gp.status <> 'voided' ORDER BY gp.id DESC LIMIT 1) AS gate_pass_status,
+              (SELECT COUNT(*) FROM work_orders wv
+                WHERE wv.workshop_id = wo.workshop_id AND wv.vehicle_id = wo.vehicle_id AND wv.id <> wo.id) AS vehicle_visits
        FROM work_orders wo
        LEFT JOIN mechanics m ON wo.mechanic_id = m.id
        LEFT JOIN customers c ON wo.customer_id = c.id
+       LEFT JOIN customer_entities ce ON ce.id = c.entity_id
+       LEFT JOIN users sa ON sa.id = wo.service_advisor_id
+       LEFT JOIN job_cards mjc ON mjc.id = (SELECT jc.id FROM job_cards jc
+                WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
+                ORDER BY jc.id LIMIT 1)
        LEFT JOIN service_bays b ON wo.service_bay_id = b.id
        LEFT JOIN vehicles v ON wo.vehicle_id = v.id
        LEFT JOIN work_order_assignments wa ON wa.work_order_id = wo.id AND wa.mechanic_id = wo.mechanic_id AND wa.is_current = TRUE
@@ -777,11 +796,19 @@ router.get('/:id', async (req, res) => {
               (SELECT jc.job_card_number FROM job_cards jc
                 WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
                 ORDER BY jc.id LIMIT 1) AS main_job_card_number,
+              (SELECT jc.converted_at FROM job_cards jc
+                WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
+                ORDER BY jc.id LIMIT 1) AS main_job_card_converted_at,
               wo.scheduled_at,
-              COALESCE(wa.assigned_at, wsl_assign.created_at, wo.created_at) AS assigned_at
+              COALESCE(wa.assigned_at, wsl_assign.created_at, wo.created_at) AS assigned_at,
+              sa.full_name AS service_advisor_name, ur.full_name AS vehicle_received_by_name,
+              c.entity_id, ce.name AS entity_name
        FROM work_orders wo
        LEFT JOIN mechanics m ON wo.mechanic_id = m.id
        LEFT JOIN customers c ON wo.customer_id = c.id
+       LEFT JOIN customer_entities ce ON ce.id = c.entity_id
+       LEFT JOIN users sa ON sa.id = wo.service_advisor_id
+       LEFT JOIN users ur ON ur.id = wo.vehicle_received_by
        LEFT JOIN service_bays b ON wo.service_bay_id = b.id
        LEFT JOIN vehicles v ON wo.vehicle_id = v.id
        LEFT JOIN users ua ON ua.id = wo.customer_approved_by
@@ -830,6 +857,75 @@ router.get('/:id', async (req, res) => {
       previous_odometer: prevOdo ? prevOdo.last : null, previous_odometer_wo: prevOdo?.work_order_number || null } });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to fetch work order' });
+  }
+});
+
+/**
+ * GET /api/work-orders/:id/history — the vehicle's and the entity's earlier
+ * jobs (client feedback, 27 Nov 2026, point 2: "include the vehicle and the
+ * entity history on the Work Order page"). An external customer has no
+ * entity: their own earlier jobs are given instead. Newest first, 10 each,
+ * with the totals. Technicians are refused by the scope guard above.
+ */
+router.get('/:id/history', async (req, res) => {
+  try {
+    const [wo] = await query(
+      `SELECT wo.id, wo.vehicle_id, wo.customer_id, c.entity_id, ce.name AS entity_name,
+              COALESCE(c.full_name, wo.customer_name) AS customer_name, v.plate_number
+         FROM work_orders wo
+         LEFT JOIN customers c ON c.id = wo.customer_id
+         LEFT JOIN customer_entities ce ON ce.id = c.entity_id
+         LEFT JOIN vehicles v ON v.id = wo.vehicle_id
+        WHERE wo.id = ? AND wo.workshop_id = ?`,
+      [req.params.id, req.workshopId]);
+    if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
+
+    const ROW = `wo.id, wo.work_order_number, wo.status, wo.created_at, wo.completed_at, wo.description,
+                 wo.total_amount, wo.odometer_in, v.plate_number, v.make, v.model,
+                 COALESCE(c.full_name, wo.customer_name) AS customer_name,
+                 (SELECT jc.job_card_number FROM job_cards jc WHERE jc.work_order_id = wo.id
+                   AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled' ORDER BY jc.id LIMIT 1) AS main_job_card_number`;
+    const FROM = `FROM work_orders wo LEFT JOIN vehicles v ON v.id = wo.vehicle_id LEFT JOIN customers c ON c.id = wo.customer_id`;
+
+    const vehicle = wo.vehicle_id ? await Promise.all([
+      query(`SELECT ${ROW} ${FROM} WHERE wo.workshop_id = ? AND wo.vehicle_id = ? AND wo.id <> ?
+              ORDER BY wo.created_at DESC LIMIT 10`, [req.workshopId, wo.vehicle_id, wo.id]),
+      query(`SELECT COUNT(*) AS jobs, COALESCE(SUM(CASE WHEN wo.status = 'completed' THEN wo.total_amount END), 0) AS spent,
+                    MAX(wo.created_at) AS last_visit
+               FROM work_orders wo WHERE wo.workshop_id = ? AND wo.vehicle_id = ? AND wo.id <> ?`,
+            [req.workshopId, wo.vehicle_id, wo.id]),
+    ]) : null;
+
+    // The entity's jobs (every account under it), else the customer's own.
+    const byEntity = !!wo.entity_id;
+    const ownerWhere = byEntity ? 'c.entity_id = ?' : 'wo.customer_id = ?';
+    const ownerId = byEntity ? wo.entity_id : wo.customer_id;
+    const owner = ownerId ? await Promise.all([
+      query(`SELECT ${ROW} ${FROM} WHERE wo.workshop_id = ? AND ${ownerWhere} AND wo.id <> ?
+              ORDER BY wo.created_at DESC LIMIT 10`, [req.workshopId, ownerId, wo.id]),
+      query(`SELECT COUNT(*) AS jobs, COUNT(DISTINCT wo.vehicle_id) AS vehicles,
+                    SUM(wo.status NOT IN ('completed', 'cancelled')) AS open_jobs
+               FROM work_orders wo LEFT JOIN customers c ON c.id = wo.customer_id
+              WHERE wo.workshop_id = ? AND ${ownerWhere} AND wo.id <> ?`, [req.workshopId, ownerId, wo.id]),
+    ]) : null;
+
+    res.json({
+      success: true,
+      data: {
+        vehicle: vehicle ? {
+          plate_number: wo.plate_number, jobs: Number(vehicle[1][0].jobs) || 0, spent: Number(vehicle[1][0].spent) || 0,
+          last_visit: vehicle[1][0].last_visit || null, recent: vehicle[0],
+        } : null,
+        owner: owner ? {
+          kind: byEntity ? 'entity' : 'customer', name: byEntity ? wo.entity_name : wo.customer_name,
+          jobs: Number(owner[1][0].jobs) || 0, vehicles: Number(owner[1][0].vehicles) || 0,
+          open_jobs: Number(owner[1][0].open_jobs) || 0, recent: owner[0],
+        } : null,
+      },
+    });
+  } catch (err) {
+    console.error('GET /work-orders/:id/history error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the history' });
   }
 });
 
@@ -1078,7 +1174,7 @@ router.post('/', requireCapability('job.open'), async (req, res) => {
     // The parts the customer accepts (asked at the enquiry), and the job types.
     const partsPref = parsePartsPreference(body.parts_preference);
     if (partsPref.error) throw new InputError(partsPref.error, 'PARTS_PREFERENCE_INVALID');
-    const jobTypes = parseJobTypes(body.job_types);
+    const jobTypes = parseJobTypes(body.job_types, await jobTypesFor(req.workshopId)); // the workshop's active types (Settings)
     if (jobTypes.error) throw new InputError(jobTypes.error, 'JOB_TYPES_INVALID');
     if (serviceBayId) {
       const [bay] = await query('SELECT id FROM service_bays WHERE id = ? AND workshop_id = ?', [serviceBayId, req.workshopId]);
@@ -1263,9 +1359,23 @@ router.post('/', requireCapability('job.open'), async (req, res) => {
       });
     }
 
-    // Step 3: an internal customer's main job card opens with the job, in
-    // the same transaction. An external customer's waits for the physical
-    // inspection: it opens when they acknowledge it (lib/physical-inspection.js).
+    // Client feedback (27 Nov 2026), point 4: an internal customer's job is
+    // given to a Service Advisor, who confirms the vehicle is received; the
+    // form can say it is here already ("vehicle_received").
+    const advisorPick = body.service_advisor_id ? Number(body.service_advisor_id) : null;
+    if (advisorPick && await isServiceAdvisor(advisorPick, req.workshopId)) {
+      await conn.query('UPDATE work_orders SET service_advisor_id = ? WHERE id = ?', [advisorPick, workOrderId]);
+    }
+    if (req.body.vehicle_received === true || req.body.vehicle_received === 'true' || req.body.vehicle_received === 1) {
+      await conn.query('UPDATE work_orders SET vehicle_received_at = NOW(), vehicle_received_by = ? WHERE id = ?', [req.user.id, workOrderId]);
+      await conn.query('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+        [workOrderId, 'pending', req.user.id, 'Vehicle received']);
+    }
+
+    // Step 3: an internal customer's main job card opens with the job when
+    // the vehicle is here, in the same transaction — else once it is marked
+    // received. An external customer's waits for the physical inspection:
+    // it opens when they acknowledge it (lib/physical-inspection.js).
     const { opened: jobCardOpened } = await openJobCardIfReady({ workOrderId, workshopId: req.workshopId, userId: req.user.id, db: conn });
 
     await conn.commit();
@@ -1284,6 +1394,9 @@ router.post('/', requireCapability('job.open'), async (req, res) => {
         newValue: { channel: approvalChannel, total: totals.total, note: req.body.customer_approval_note || null, at: 'intake' },
       }).catch(e => console.error('[WorkOrders] approval audit:', e.message));
     }
+
+    // The entity's Service Advisor, else the advisor opening it (point 3).
+    await assignDefaultAdvisor({ workOrderId, workshopId: req.workshopId, userId: req.user.id });
 
     const [workOrder] = await query('SELECT * FROM work_orders WHERE id = ?', [workOrderId]);
 
@@ -1503,10 +1616,13 @@ export async function applyStatusChange({ workOrderId, workshopId, userId, statu
 
     if (!skipGates && workOrder.status !== status && ['ready_for_pickup', 'completed'].includes(status)) {
       const cards = await query(
-        "SELECT status FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'",
+        "SELECT status, stopped_at_inspection_at FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'",
         [workOrder.id, workshopId]
       );
-      if (cards.length && !cards.every(c => JC_QC_PASSED.includes(c.status))) {
+      // A card the job stopped at (the inspection, client feedback 27 Nov 2026,
+      // point 5) had no work to check.
+      const worked = cards.filter(c => !c.stopped_at_inspection_at);
+      if (worked.length && !worked.every(c => JC_QC_PASSED.includes(c.status))) {
         return { ok: false, http: 409, code: 'QC_REQUIRED',
           message: 'The quality check (with test drive) has not passed on every job card yet. Record it on the job card first.' };
       }
@@ -1517,7 +1633,7 @@ export async function applyStatusChange({ workOrderId, workshopId, userId, statu
         );
         if (!gp) {
           return { ok: false, http: 409, code: 'GATE_PASS_REQUIRED',
-            message: 'Issue the final gate pass before closing the job.' };
+            message: 'The vehicle has not left yet: the gate pass has to be released at the gate by Security before the job is closed.' };
         }
       }
     }
@@ -1681,9 +1797,8 @@ router.patch('/:id/assign-mechanic', requireCapability('job.assign'), async (req
     if (!workOrder) return res.status(404).json({ success: false, message: 'Work order not found' });
     // An external customer's job has no job card to work on until they
     // acknowledge the physical inspection (Step 3).
-    if (await awaitingPhysicalInspection({ workOrderId: workOrder.id, workshopId: req.workshopId })) {
-      return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED });
-    }
+    const floorBlocked = await floorBlock({ workOrderId: workOrder.id, workshopId: req.workshopId });
+    if (floorBlocked) return res.status(409).json({ success: false, ...floorBlocked });
     // The parts are requested (MRN) before anyone is assigned (lib/parts-request.js).
     const mrn = await partsRequestMissing({ workOrderId: workOrder.id, workshopId: req.workshopId });
     if (mrn) return res.status(409).json({ success: false, ...mrn });
@@ -1889,7 +2004,8 @@ router.put('/:id', requireCapability('job.open'), async (req, res) => {
     // The parts the customer accepts, and the job types (Step 4).
     const partsPref = parsePartsPreference(raw.parts_preference);
     if (partsPref.error) throw new InputError(partsPref.error, 'PARTS_PREFERENCE_INVALID');
-    const jobTypes = parseJobTypes(raw.job_types);
+    // The workshop's active types (Settings); one the work order already has may stay though inactive.
+    const jobTypes = parseJobTypes(raw.job_types, await jobTypesFor(req.workshopId), jobTypesOf(current));
     if (jobTypes.error) throw new InputError(jobTypes.error, 'JOB_TYPES_INVALID');
 
     // ── The rest: what was sent, else what is stored ──

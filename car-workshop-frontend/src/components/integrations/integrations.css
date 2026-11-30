@@ -1,0 +1,72 @@
+/* Integrations hub pieces used on other pages: TAMM check (Vehicles), vendor check (Store).
+ * Scoped .ixc-*; same scale as the dashboard (13px body, 1px #e6eaf0 borders, navy #244066). */
+.ixc-tamm, .ixc-dialog { --ixc-ink: #0f172a; --ixc-text: #334155; --ixc-muted: #64748b; --ixc-line: #e6eaf0; --ixc-navy: #244066; font-size: 13px; color: var(--ixc-text); }
+.ixc-sbx {
+  display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase;
+  color: #7c3aed; background: #f4efff; border: 1px solid #e4d8fd; padding: 1px 6px; border-radius: 999px; white-space: nowrap; vertical-align: 1px;
+}
+.ixc-muted { color: var(--ixc-muted); font-size: 12.5px; margin: 0; line-height: 1.45; }
+.ixc-muted a, .ixc-foot a { color: #1d6fa5; font-weight: 600; }
+.ixc-error { margin: 0; padding: 7px 10px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 12.5px; }
+.ixc-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--ixc-navy); background: var(--ixc-navy); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.ixc-btn:hover:not(:disabled) { background: #14284d; }
+.ixc-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ixc-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.ixc-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ixc-spin 0.7s linear infinite; display: inline-block; }
+@keyframes ixc-spin { to { transform: rotate(360deg); } }
+
+/* TAMM (vehicle drawer) */
+.ixc-tamm { border: 1px solid var(--ixc-line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; background: #fff; }
+.ixc-tamm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ixc-tamm-title { display: flex; align-items: center; gap: 7px; color: var(--ixc-ink); font-size: 14px; }
+.ixc-tamm-title b { font-weight: 600; }
+.ixc-tamm-title svg { color: #b45309; }
+.ixc-tamm-result { display: flex; flex-direction: column; gap: 8px; }
+.ixc-tamm-status { display: flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 8px; flex-wrap: wrap; }
+.ixc-tamm-status b { font-weight: 650; }
+.tone-ok .ixc-tamm-status { background: #f0fdf4; color: #166534; }
+.tone-warn .ixc-tamm-status { background: #fffbeb; color: #92400e; }
+.tone-bad .ixc-tamm-status { background: #fef2f2; color: #991b1b; }
+.ixc-tamm-status .ixc-muted { margin-inline-start: auto; font-size: 11.5px; }
+.ixc-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 0; }
+.ixc-facts div { min-width: 0; }
+.ixc-facts dt { font-size: 11px; color: var(--ixc-muted); }
+.ixc-facts dd { margin: 1px 0 0; font-weight: 600; color: var(--ixc-ink); font-size: 12.5px; }
+.ixc-facts dd.bad { color: #b91c1c; }
+.ixc-facts dd small { display: block; font-weight: 400; font-size: 11.5px; color: var(--ixc-muted); }
+.ixc-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ixc-checks li { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; }
+.ixc-checks li svg { flex-shrink: 0; margin-top: 2px; }
+.ixc-checks li.ok svg { color: #15803d; }
+.ixc-checks li.warn svg { color: #b45309; }
+.ixc-checks li.bad svg { color: #dc2626; }
+.ixc-checks b { font-weight: 500; color: var(--ixc-ink); }
+.ixc-checks small { display: block; font-size: 11.5px; color: var(--ixc-muted); }
+.ixc-foot { margin: 0; font-size: 11.5px; color: var(--ixc-muted); line-height: 1.45; }
+
+/* Vendor check (Store) */
+.ixc-overlay { position: fixed; inset: 0; z-index: 1300; background: rgba(15, 23, 42, 0.42); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ixc-dialog { width: min(820px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: #fff; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); }
+.ixc-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ixc-dialog-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ixc-ink); display: flex; align-items: center; gap: 7px; }
+.ixc-dialog-head p { margin: 4px 0 0; color: var(--ixc-muted); font-size: 12.5px; }
+.ixc-dialog code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; background: #f1f5f9; padding: 1px 5px; border-radius: 5px; }
+.ixc-x { width: 30px; height: 30px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--ixc-line); border-radius: 8px; background: #fff; color: var(--ixc-muted); cursor: pointer; }
+.ixc-loading { display: flex; align-items: center; gap: 8px; padding: 24px; justify-content: center; color: var(--ixc-muted); }
+.ixc-table-wrap { overflow-x: auto; }
+.ixc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ixc-table th { text-align: start; font-size: 11.5px; font-weight: 600; color: var(--ixc-muted); padding: 7px 8px; background: #f8fafc; border-bottom: 1px solid var(--ixc-line); white-space: nowrap; }
+.ixc-table td { padding: 9px 8px; border-bottom: 1px solid #f1f4f8; vertical-align: top; }
+.ixc-table td small { display: block; font-size: 11.5px; color: var(--ixc-muted); margin-top: 1px; }
+.ixc-table td b { color: var(--ixc-ink); font-weight: 600; }
+.ixc-table .num { text-align: end; font-variant-numeric: tabular-nums; }
+.ixc-table .nowrap { white-space: nowrap; }
+.ixc-table tr.is-best td { background: #f7faff; }
+.ixc-best { margin-inline-start: 6px; font-size: 10.5px; font-weight: 650; color: #15803d; background: #ecfdf3; padding: 1px 6px; border-radius: 999px; }
+.ixc-in { color: #15803d; font-weight: 600; white-space: nowrap; }
+.ixc-out { color: #b45309; font-weight: 600; white-space: nowrap; }
+.ixc-done { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 9px; background: #f0fdf4; color: #166534; border: 1px solid #c6f0d6; font-size: 12.5px; }
+@media (max-width: 560px) { .ixc-facts { grid-template-columns: minmax(0, 1fr); } }

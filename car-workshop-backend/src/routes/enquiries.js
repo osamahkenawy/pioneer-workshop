@@ -30,6 +30,7 @@
  */
 import express from 'express';
 import pool, { query, execute } from '../lib/database.js';
+import { assignDefaultAdvisor } from '../lib/workflow.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { openJobCardIfReady } from '../lib/physical-inspection.js';
 import { requireCapability } from '../lib/roles.js';
@@ -661,6 +662,7 @@ router.post('/:id/convert', requireCapability('job.open'), async (req, res) => {
     // After the commit (as fleet-intake and check-in do): Step 3, the main
     // job card when the rule allows it (an internal customer), and the floor
     // told a request was raised.
+    await assignDefaultAdvisor({ workOrderId, workshopId: req.workshopId, userId: req.user?.id || null });
     const jc = await openJobCardIfReady({ workOrderId, workshopId: req.workshopId, userId: req.user?.id || null })
       .catch(e => { console.error('[Enquiries] main job card:', e.message); return null; });
     if (info.conflict) {

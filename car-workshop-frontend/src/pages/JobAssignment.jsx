@@ -1106,7 +1106,7 @@ export default function JobAssignment() {
               title={t('job-assignment.view_details', 'View Details')}
               aria-label={t('job-assignment.view_details', 'View Details')}
               style={{
-                background:'linear-gradient(135deg,#1e3a6b,#1e293b)', color:'#fff',
+                background:'linear-gradient(135deg,#244066,#1e293b)', color:'#fff',
                 border:'none', fontWeight:700, fontSize:12, borderRadius:8,
                 minHeight:44, minWidth:44, padding:'6px 10px', cursor:'pointer',
                 display:'flex', alignItems:'center', justifyContent:'center', gap:4, transition:'all .2s',
@@ -1819,7 +1819,7 @@ export default function JobAssignment() {
                   onChange={e => setMechanicSearch(e.target.value)}
                   placeholder={t('job-assignment.search_mechanics', 'Search mechanics...')}
                   style={{ width:'100%', boxSizing:'border-box', minHeight:40, paddingBlock:7, paddingInlineStart:30, paddingInlineEnd:10, borderRadius:8, border:'1px solid #e2e8f0', fontSize:12, outline:'none', background:'#f8fafc', transition:'border-color .2s' }}
-                  onFocus={e => e.target.style.borderColor = '#1e3a6b'}
+                  onFocus={e => e.target.style.borderColor = '#244066'}
                   onBlur={e => e.target.style.borderColor = '#e2e8f0'}
                 />
                 {mechanicSearch && (
@@ -2020,7 +2020,7 @@ export default function JobAssignment() {
             { key: 'wa', label: t('jobAssignment.drawer.whatsapp', 'WhatsApp the customer'), icon: null, bg: '#15803d',
               onClick: () => sendStatusWhatsApp({ t, wo: jc, workshopName: workshop?.name, dialCode }) },
           ] : []),
-          { key: 'open', label: t('jobAssignment.drawer.open_job_card', 'Open job card'), icon: ArrowRight, bg: '#1e3a6b', onClick: () => { closeDrawer(); navigate(`/work-orders/${jc.id}`); } },
+          { key: 'open', label: t('jobAssignment.drawer.open_job_card', 'Open job card'), icon: ArrowRight, bg: '#244066', onClick: () => { closeDrawer(); navigate(`/work-orders/${jc.id}`); } },
         ];
         return (
         <>

@@ -29,20 +29,17 @@ const TRANSITIONS = {
   installed: ['returned'],
   returned:  ['ordered'],
 };
-const NAVY = '#1e3a6b';
-const ORANGE = '#f97316';
+const NAVY = '#244066';
+const ORANGE = '#cf3f26';
 
-function KPICard({ icon: Icon, label, value, sub, color }) {
+function KPICard({ label, value, sub, color }) {
+  // The page kit number card (Traseallo admin): white card, label with a dot, big number
+  const shown = value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value;
   return (
-    <div style={{ background: '#fff', borderRadius: 16, padding: '16px 18px', flex: 1, minWidth: 0,
-      boxShadow: '0 1px 4px rgba(0,0,0,0.08)', borderTop: `3px solid ${color}` }}>
-      <div style={{ width: 34, height: 34, borderRadius: 10, background: color + '18',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-        <Icon width={18} height={18} color={color} strokeWidth={1.8} />
-      </div>
-      <div style={{ fontSize: 24, fontWeight: 900, color: '#1e293b', lineHeight: 1 }}>{value}</div>
-      <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, fontWeight: 500 }}>{label}</div>
-      {sub && <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{sub}</div>}
+    <div className="pk-num" style={{ flex: 1, minWidth: 155 }}>
+      <span className="pk-num-label"><span className="pk-dot" style={{ background: color }} />{label}</span>
+      <span className="pk-num-value">{shown}</span>
+      {sub && <span className="pk-num-sub">{sub}</span>}
     </div>
   );
 }
@@ -397,8 +394,8 @@ function Field({ label, children }) {
 
 const st = {
   primaryBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: 'none',
-    background: `linear-gradient(135deg,${ORANGE},#ea580c)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
-    boxShadow: '0 4px 14px rgba(249,115,22,0.3)' },
+    background: `linear-gradient(135deg,${ORANGE},#b9381f)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
+    boxShadow: '0 4px 14px rgba(207, 63, 38,0.3)' },
   ghostBtn: { padding: '10px 18px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
   errorBar: { display: 'flex', alignItems: 'center', gap: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c',
     padding: '10px 14px', borderRadius: 10, fontSize: 13, marginBottom: 14, fontWeight: 500 },
@@ -419,7 +416,7 @@ const st = {
   input: { border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 14, outline: 'none', color: '#1e293b', background: '#fff', width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
   woList: { display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6, maxHeight: 160, overflowY: 'auto', border: '1px solid #eef2f7', borderRadius: 10, padding: 6 },
   woItem: { textAlign: 'left', border: 'none', background: '#f8fafc', borderRadius: 8, padding: '8px 10px', cursor: 'pointer', fontSize: 13 },
-  selectedWO: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, fontWeight: 600, color: NAVY },
+  selectedWO: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fef4f1', border: '1px solid #fac8bf', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, fontWeight: 600, color: NAVY },
   linkBtn: { background: 'none', border: 'none', color: ORANGE, cursor: 'pointer', fontSize: 12.5, fontWeight: 700 },
   totalPreview: { background: '#f8fafc', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, color: '#475569' },
   footer: { display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #f1f5f9' },

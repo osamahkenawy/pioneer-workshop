@@ -43,7 +43,7 @@ import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
 import { canDo } from '../lib/permissions';
 import { hasModule, isTechnician } from '../lib/modules';
-import { JOB_TYPES, jobTypeLabel } from '../lib/intakeOptions';
+import { useJobTypes } from '../lib/intakeOptions';
 import { SERVICE_JOBS, isListedJob } from '../lib/serviceJobs';
 
 // The server's limits (routes/technical-inspections.js).
@@ -53,9 +53,9 @@ const LBL = { display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b',
 const INPUT = { width: '100%', padding: '8px 10px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 13, background: '#fff', boxSizing: 'border-box', fontFamily: 'inherit' };
 const CARD = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, marginBottom: 16 };
 const BTN = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: '1px solid transparent' };
-const H2 = { margin: 0, fontSize: 15, fontWeight: 800, color: '#1e3a6b' };
+const H2 = { margin: 0, fontSize: 15, fontWeight: 800, color: '#244066' };
 const ICON_BTN = { ...BTN, padding: '7px 9px', background: '#fff', color: '#dc2626', borderColor: '#fecaca' };
-const ADD_BTN = { ...BTN, padding: '7px 12px', background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe', marginTop: 8 };
+const ADD_BTN = { ...BTN, padding: '7px 12px', background: '#fff', color: '#244066', borderColor: '#c7d2fe', marginTop: 8 };
 const BAD = { borderColor: '#dc2626', boxShadow: '0 0 0 3px rgba(220,38,38,.12)' };
 // The job select's "Other — type it" entry (a job not on lib/serviceJobs.js).
 const OTHER = '__other';
@@ -72,7 +72,7 @@ const PAGE_CSS = `
   .ti-line-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding-inline-end: 46px; }
   .ti-line-del { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
   .ti-line-no { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; inline-size: 26px; block-size: 26px; border-radius: 50%;
-    background: #1e3a6b; color: #fff; font-size: 12.5px; font-weight: 800; margin-block-end: 6px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    background: #244066; color: #fff; font-size: 12.5px; font-weight: 800; margin-block-end: 6px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ti-f-job { flex: 3 1 240px; min-width: 0; }
   .ti-f-type { flex: 1 1 150px; min-width: 130px; }
   .ti-f-hours { flex: 0 1 100px; min-width: 80px; }
@@ -81,7 +81,7 @@ const PAGE_CSS = `
   .ti-part-row { margin-block-end: 6px; }
   .ti-line-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .ti-line-title .ti-line-no { margin: 0; }
-  .ti-type { padding: 2px 9px; border-radius: 999px; background: #fff7ed; color: #c2410c; font-size: 11.5px; font-weight: 700; }
+  .ti-type { padding: 2px 9px; border-radius: 999px; background: #fef4f1; color: #a3311b; font-size: 11.5px; font-weight: 700; }
   .ti-hours { font-size: 12.5px; font-weight: 700; color: #475569; }
   .ti-kv { margin: 8px 0 0; font-size: 13.5px; color: #0f172a; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ti-kv b { display: inline-block; min-inline-size: 64px; color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: .3px; }
@@ -157,18 +157,23 @@ const lineOf = l => ({
 /** The saved report as a form (one empty line to start with). */
 function formOf(row) {
   const lines = (row?.service_lines || []).map(lineOf);
-  return { lines: lines.length ? lines : [blankLine()] };
+  // How the vehicle was inspected (client feedback, 27 Nov 2026, point 7).
+  return { lines: lines.length ? lines : [blankLine()], method: row?.inspection_method || '' };
 }
 /** The form as the PUT body. Empty lines and part rows are dropped by the server. */
 const bodyOf = form => ({
+  inspection_method: form.method || null,
   service_lines: form.lines.map(l => ({
     job: l.job, service_type: l.service_type || null, labour: l.labour, hours: l.hours === '' ? null : l.hours, notes: l.notes,
     parts: l.parts.map(p => ({ description: p.description, part_number: p.part_number, quantity: p.quantity === '' ? null : p.quantity })),
   })),
 });
 const lineHasContent = l => [l.job, l.service_type, l.labour, l.notes, String(l.hours)].some(v => String(v || '').trim()) || l.parts.some(p => p.description.trim() || p.part_number.trim());
-/** A line the estimate can be raised from: the job, and its labour or parts (the server's rule). */
-const usableLine = l => !!l.job.trim() && (!!l.labour.trim() || l.parts.some(p => p.description.trim()));
+/** A line the estimate can be raised from: the job (client feedback, 27 Nov 2026, point 9 —
+ *  the report is the jobs selected; labour and parts are priced on the estimate). */
+const usableLine = l => !!l.job.trim();
+/** Point 7: the inspection methods. */
+const METHODS = [['test_drive', 'Test drive'], ['on_jack', 'On the jack'], ['both', 'Both']];
 /** What the lines still lack before they can be saved (the server's rules: every line
  *  with anything in it has its job and its service type): { [line key]: { job, type } }, and the first gap. */
 function gapsOf(lines) {
@@ -299,10 +304,14 @@ export default function TechnicalInspection() {
   const complete = async () => {
     if (!checkLines()) return;
     if (!form.lines.some(usableLine)) {
-      setError(t('techinsp.err_incomplete', 'Add at least one service line with the job and its labour or parts before completing the report.'));
+      setError(t('techinsp.err_incomplete_jobs', 'Select at least one job before storing the report.'));
       return;
     }
-    if (!window.confirm(t('techinsp.confirm_complete', 'Complete the technical report? The Service Advisor is told to raise the estimate from it. It can still be edited until the estimate is raised.'))) return;
+    if (!form.method) {
+      setError(t('techinsp.err_method', 'Choose how the vehicle was inspected: a test drive, on the jack, or both.'));
+      return;
+    }
+    if (!window.confirm(t('techinsp.confirm_store', 'Store the technical report? The Service Advisor converts the Inspection job card to the Main job card and raises the estimate — or stops the job here. It can still be edited until the estimate is raised.'))) return;
     if (!(await save())) return;
     const r = await run('complete', () => api.patch(`/technical-inspections/${inspection.id}/complete`), t('techinsp.err_complete', 'Could not complete the technical report.'));
     if (!r?.success) return;
@@ -421,7 +430,7 @@ export default function TechnicalInspection() {
         )}
         {editable && (
           <>
-            <button disabled={!!busy} style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe' }} onClick={save}>
+            <button disabled={!!busy} style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe' }} onClick={save}>
               <Check width={14} height={14} /> {busy === 'save' ? t('techinsp.saving', 'Saving…') : t('techinsp.save_draft', 'Save draft')}
             </button>
             <button disabled={!!busy} style={{ ...BTN, background: '#16a34a', color: '#fff' }} onClick={complete}>
@@ -430,17 +439,17 @@ export default function TechnicalInspection() {
           </>
         )}
         {completed && canInspect && !estimate && !woClosed && (
-          <button disabled={!!busy} style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe' }} onClick={reopen}>
+          <button disabled={!!busy} style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe' }} onClick={reopen}>
             <EditPencil width={14} height={14} /> {busy === 'reopen' ? t('techinsp.reopening', 'Reopening…') : t('techinsp.edit_again', 'Edit again')}
           </button>
         )}
         {completed && mayRaise && (
-          <button style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
+          <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
             {t('techinsp.raise_estimate', 'Raise the estimate from this report')} <NavArrowRight width={14} height={14} />
           </button>
         )}
         {estimate && hasModule(user, 'estimates') && (
-          <button style={{ ...BTN, background: '#fff', color: '#c2410c', borderColor: '#fed7aa' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
+          <button style={{ ...BTN, background: '#fff', color: '#a3311b', borderColor: '#fac8bf' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
             <Page width={14} height={14} /> {t('techinsp.open_estimate', 'Open estimate {{n}}', { n: estimate.estimate_number })}
           </button>
         )}
@@ -459,7 +468,7 @@ export default function TechnicalInspection() {
 
       {/* ── Title block ── */}
       <div style={{ ...CARD, textAlign: 'center', paddingBottom: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: '#1e3a6b' }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: '#244066' }}>
           {wo.workshop_name || workshop?.name || t('techinsp.workshop', 'Workshop')} <span style={{ color: '#0e7490' }}>— {t('techinsp.title', 'Technical inspection report')}</span>
         </h1>
         <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
@@ -479,9 +488,9 @@ export default function TechnicalInspection() {
         <div className="ti-no-print" style={{ ...CARD, padding: '14px 16px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
             <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: '#1e3a6b' }}>{t('techinsp.share_title', 'Send to the customer')}</div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: '#244066' }}>{t('techinsp.share_title', 'Send to the customer')}</div>
               <div style={{ fontSize: 12.5, marginTop: 3, color: '#475569' }}>
-                {t('techinsp.share_what', 'Their copy shows the jobs, service types, labour and the parts’ names — no hours, quantities or prices.')}
+                {t('techinsp.share_what_jobs', 'Their copy shows the jobs and their service types — nothing else.')}
               </div>
               <div style={{ fontSize: 12, color: share.shared_at ? '#15803d' : '#b45309', fontWeight: 600, marginTop: 2 }}>
                 {share.shared_at
@@ -500,7 +509,7 @@ export default function TechnicalInspection() {
                 </button>
                 <button type="button" disabled={!!sharing || !share.can_email}
                   title={!share.can_email ? t('techinsp.no_email', 'No e-mail on file for this customer') : undefined}
-                  style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe', opacity: share.can_email ? 1 : 0.5 }}
+                  style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe', opacity: share.can_email ? 1 : 0.5 }}
                   onClick={() => shareVia('email')}>
                   <SendMail width={14} height={14} /> {sharing === 'email' ? t('techinsp.sending', 'Sending…') : t('techinsp.email', 'E-mail')}
                 </button>
@@ -520,7 +529,7 @@ export default function TechnicalInspection() {
               <input readOnly aria-label={t('techinsp.customer_link', 'Customer link')} value={share.url} dir="ltr" onFocus={e => e.target.select()}
                 style={{ ...INPUT, flex: '1 1 240px', minWidth: 0, fontSize: 12, color: '#475569', background: '#f8fafc' }} />
               <a href={share.url} target="_blank" rel="noopener noreferrer" title={t('techinsp.open_link_title', "What the customer sees")}
-                style={{ ...BTN, padding: '7px 10px', background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe', textDecoration: 'none', flexShrink: 0 }}>
+                style={{ ...BTN, padding: '7px 10px', background: '#fff', color: '#244066', borderColor: '#c7d2fe', textDecoration: 'none', flexShrink: 0 }}>
                 <OpenNewWindow width={14} height={14} /> {t('techinsp.open_link', 'Open')}
               </a>
               <button type="button" disabled={!!sharing} title={t('techinsp.new_link_title', 'The current link stops working; the next send makes a new one')}
@@ -546,16 +555,16 @@ export default function TechnicalInspection() {
       {!inspection ? (
         /* ── Not started ── */
         <div style={CARD}>
-          <p style={{ margin: 0, fontWeight: 700, color: '#1e3a6b' }}>{t('techinsp.not_started', 'The technical inspection has not started yet.')}</p>
+          <p style={{ margin: 0, fontWeight: 700, color: '#244066' }}>{t('techinsp.not_started', 'The technical inspection has not started yet.')}</p>
           <p style={{ margin: '6px 0 0', fontSize: 13, color: '#64748b' }}>
             {woClosed ? t('techinsp.wo_closed', 'This work order is closed.')
-              : !wo.ready ? t('techinsp.wait_job_card', 'It starts once the job card is open — when the customer has acknowledged the physical inspection.')
+              : !wo.ready ? t('techinsp.wait_job_card2', 'It starts once the Inspection job card is open — when the vehicle is received (internal customers) or the customer has acknowledged the physical inspection.')
               : estimate ? t('techinsp.estimate_without', 'Estimate {{n}} was raised without a technical report.', { n: estimate.estimate_number })
-              : canInspect ? t('techinsp.start_hint_lines', 'Inspect the car, then write the report: a service line for each job, with its service type, labour and parts.')
+              : canInspect ? t('techinsp.start_hint_jobs', 'Inspect the car — by test drive, on the jack, or both — then select the jobs it needs.')
               : t('techinsp.waiting', "Waiting for the Supervisor / Foreman's technical inspection.")}
           </p>
           {canInspect && wo.ready && !woClosed && !estimate && (
-            <button className="ti-no-print" disabled={!!busy} style={{ ...BTN, background: '#ea580c', color: '#fff', marginTop: 12 }} onClick={start}>
+            <button className="ti-no-print" disabled={!!busy} style={{ ...BTN, background: '#b9381f', color: '#fff', marginTop: 12 }} onClick={start}>
               <Plus width={14} height={14} /> {busy === 'start' ? t('techinsp.starting', 'Starting…') : t('techinsp.start', 'Start the technical inspection')}
             </button>
           )}
@@ -579,11 +588,32 @@ export default function TechnicalInspection() {
             </div>
           )}
 
-          {/* ── Service lines ── */}
+          {/* ── How the vehicle was inspected (client feedback, 27 Nov 2026, point 7) ── */}
+          <div style={CARD}>
+            <h2 style={{ ...H2, marginBottom: 10 }}>{t('techinsp.method', 'Inspection method')}</h2>
+            {editable ? (
+              <div role="radiogroup" aria-label={t('techinsp.method', 'Inspection method')} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {METHODS.map(([value, label]) => {
+                  const on = form.method === value;
+                  return (
+                    <label key={value} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, cursor: 'pointer', fontSize: 14, fontWeight: 600,
+                      border: `1px solid ${on ? '#cf3f26' : '#cbd5e1'}`, background: on ? '#fef4f1' : '#fff', color: on ? '#a3311b' : '#334155' }}>
+                      <input type="radio" name="ti-method" value={value} checked={on} onChange={() => edit(f => ({ ...f, method: value }))} style={{ accentColor: '#cf3f26' }} />
+                      {t(`techinsp.method_${value}`, label)}
+                    </label>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="ti-val" style={{ margin: 0 }}>{form.method ? t(`techinsp.method_${form.method}`, METHODS.find(m => m[0] === form.method)?.[1]) : '—'}</p>
+            )}
+          </div>
+
+          {/* ── The jobs selected (point 9: nothing else on the report) ── */}
           <div style={CARD}>
             <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 10px', marginBottom: 12 }}>
-              <h2 style={H2}>{t('techinsp.lines', 'Service lines')}</h2>
-              <span style={{ fontSize: 12, color: '#64748b' }}>{t('techinsp.lines_hint_type', 'One line per job: its service type, the labour and the parts it needs. The estimate is raised from these.')}</span>
+              <h2 style={H2}>{t('techinsp.jobs', 'Jobs')}</h2>
+              <span style={{ fontSize: 12, color: '#64748b' }}>{t('techinsp.jobs_hint', 'The jobs the vehicle needs, each with its service type. The labour and parts are priced on the estimate.')}</span>
             </div>
             {editable
               ? form.lines.map((l, i) => (
@@ -599,7 +629,7 @@ export default function TechnicalInspection() {
                 : <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>{t('techinsp.no_lines', 'No service lines yet.')}</p>}
             {editable && (
               <button type="button" className="ti-no-print" style={ADD_BTN} disabled={form.lines.length >= MAX.lines} onClick={addLine}>
-                <Plus width={14} height={14} /> {t('techinsp.add_line', 'Add service line')}
+                <Plus width={14} height={14} /> {t('techinsp.add_job', 'Add a job')}
               </button>
             )}
           </div>
@@ -635,6 +665,8 @@ function Info({ label, value, wide = false, ltr = false }) {
 // gap: { job, type } — what a refused save found missing on this line (outlined).
 function LineEditor({ t, line, n, gap, onChange, onPart, onAddPart, onRemovePart, onRemove }) {
   const fid = k => `ti-${k}-${line.key}`;
+  // The workshop's active job types (Settings); an inactive one this line already has still shows.
+  const jobTypes = useJobTypes();
   const otherRef = useRef(null);
   const onField = (field, value) => onChange({ [field]: value });
   // The job: one of lib/serviceJobs.js, or "Other — type it" (then typed below the select).
@@ -674,81 +706,26 @@ function LineEditor({ t, line, n, gap, onChange, onPart, onAddPart, onRemovePart
           <select id={fid('type')} style={{ ...INPUT, ...(gap?.type ? BAD : null) }} aria-required="true" aria-invalid={gap?.type || undefined}
             value={line.service_type} onChange={e => onField('service_type', e.target.value)}>
             <option value="">{t('techinsp.type_choose', 'Choose…')}</option>
-            {JOB_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            {jobTypes.choices(line.service_type ? [line.service_type] : []).map(o => (
+              <option key={o.value} value={o.value}>{o.active ? o.label : `${o.label} ${t('techinsp.type_inactive', '(inactive)')}`}</option>
+            ))}
           </select>
         </div>
-        <div className="ti-f-hours">
-          <label style={LBL} htmlFor={fid('hours')}>{t('techinsp.f_hours', 'Hours')}</label>
-          <input id={fid('hours')} style={INPUT} type="number" min="0" max={MAX.hours} step="0.25" inputMode="decimal" value={line.hours}
-            onChange={e => onField('hours', e.target.value)} />
-        </div>
-      </div>
-      <div style={{ marginTop: 10 }}>
-        <label style={LBL} htmlFor={fid('labour')}>{t('techinsp.f_labour', 'Labour')}</label>
-        <textarea id={fid('labour')} rows={2} maxLength={MAX.labour} style={{ ...INPUT, resize: 'vertical' }} value={line.labour}
-          placeholder={t('techinsp.ph_labour', 'The work to do, e.g. Replace the front pads, clean and grease the calipers')} onChange={e => onField('labour', e.target.value)} />
-      </div>
-      <div style={{ marginTop: 10 }}>
-        <span style={LBL}>{t('techinsp.f_parts', 'Parts')}</span>
-        {line.parts.length > 0 && (
-          <div className="ti-part-head" aria-hidden="true">
-            <span>{t('techinsp.col_part', 'Description')}</span><span>{t('techinsp.col_part_no', 'Part no.')}</span><span>{t('techinsp.col_qty', 'Qty')}</span><span />
-          </div>
-        )}
-        {line.parts.map((p, j) => (
-          <div key={p.key} className="ti-part-row">
-            <input className="ti-part-desc" style={INPUT} maxLength={MAX.description} value={p.description}
-              aria-label={t('techinsp.part_desc_n', 'Part {{n}}: description', { n: j + 1 })} placeholder={t('techinsp.ph_part', 'Part description')}
-              onChange={e => onPart(p.key, 'description', e.target.value)} />
-            <input style={INPUT} maxLength={MAX.part_number} value={p.part_number} dir="ltr"
-              aria-label={t('techinsp.part_no_n', 'Part {{n}}: part number', { n: j + 1 })} placeholder={t('techinsp.ph_part_no', 'Part no.')}
-              onChange={e => onPart(p.key, 'part_number', e.target.value)} />
-            <input style={INPUT} type="number" min="0" max={MAX.quantity} step="any" inputMode="decimal" value={p.quantity}
-              aria-label={t('techinsp.part_qty_n', 'Part {{n}}: quantity', { n: j + 1 })} placeholder={t('techinsp.ph_qty', 'Qty')}
-              onChange={e => onPart(p.key, 'quantity', e.target.value)} />
-            <button type="button" style={ICON_BTN} onClick={() => onRemovePart(p.key)} aria-label={t('techinsp.remove_part', 'Remove part {{n}}', { n: j + 1 })}>
-              <Trash width={14} height={14} />
-            </button>
-          </div>
-        ))}
-        <button type="button" style={ADD_BTN} disabled={line.parts.length >= MAX.parts} onClick={onAddPart}>
-          <Plus width={14} height={14} /> {t('techinsp.add_part', 'Add part')}
-        </button>
-      </div>
-      <div style={{ marginTop: 10 }}>
-        <label style={LBL} htmlFor={fid('notes')}>{t('techinsp.f_notes', 'Notes')}</label>
-        <input id={fid('notes')} style={INPUT} maxLength={MAX.notes} value={line.notes}
-          placeholder={t('techinsp.ph_notes', 'Anything the estimate or the technician should know')} onChange={e => onField('notes', e.target.value)} />
       </div>
     </div>
   );
 }
 
 /* ── One service line as recorded (and printed) ──────────────────────── */
-function LineView({ t, line, n }) {
-  const parts = Array.isArray(line.parts) ? line.parts : [];
+function LineView({ line, n }) {
+  const jobTypes = useJobTypes(); // the workshop's names for the types
   return (
     <div className="ti-line">
       <div className="ti-line-title">
         <span className="ti-line-no" aria-hidden="true">{n}</span>
         <strong style={{ fontSize: 15, color: '#0f172a' }}>{line.job}</strong>
-        {line.service_type && <span className="ti-type">{jobTypeLabel(line.service_type)}</span>}
-        {line.hours != null && line.hours !== '' && <span className="ti-hours">{t('techinsp.hours_n', '{{n}} h', { n: line.hours })}</span>}
+        {line.service_type && <span className="ti-type">{jobTypes.label(line.service_type)}</span>}
       </div>
-      {line.labour && <p className="ti-kv"><b>{t('techinsp.f_labour', 'Labour')}</b> {line.labour}</p>}
-      {parts.length > 0 ? (
-        <table className="ti-parts">
-          <thead>
-            <tr><th>{t('techinsp.col_part', 'Description')}</th><th>{t('techinsp.col_part_no', 'Part no.')}</th><th className="num">{t('techinsp.col_qty', 'Qty')}</th></tr>
-          </thead>
-          <tbody>
-            {parts.map((p, j) => (
-              <tr key={j}><td>{p.description}</td><td dir="ltr">{p.part_number || '—'}</td><td className="num">{p.quantity}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <p className="ti-kv" style={{ color: '#94a3b8' }}>{t('techinsp.no_parts', 'No parts.')}</p>}
-      {line.notes && <p className="ti-kv"><b>{t('techinsp.f_notes', 'Notes')}</b> {line.notes}</p>}
     </div>
   );
 }

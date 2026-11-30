@@ -17,7 +17,7 @@
  */
 import pool, { query, execute } from './database.js';
 import { serviceStatusToken } from './tokens.js';
-import { notifyGroups, fulfilReminders } from './workflow.js';
+import { notifyGroups, fulfilReminders, assignDefaultAdvisor } from './workflow.js';
 import { openJobCardIfReady } from './physical-inspection.js';
 
 /**
@@ -282,6 +282,8 @@ export async function workOrderForEnquiry(enq, { conn = null, userId = null, cha
 export async function announceEnquiryWorkOrder({ enq, workOrderId, conflict = null, userId = null }) {
   try {
     if (conflict) await notePlateConflict({ enq, conflict, userId });
+    // The entity's Service Advisor, else the advisor converting it (27 Nov 2026, point 3).
+    await assignDefaultAdvisor({ workOrderId, workshopId: enq.workshop_id, userId });
     const { opened, jobCard } = await openJobCardIfReady({ workOrderId, workshopId: enq.workshop_id, userId });
     if (!opened) fulfilReminders({ workshopId: enq.workshop_id, workOrderId });
     const [wo] = await query(

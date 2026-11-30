@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Archive, Search, Plus, MapPin, Package, WarningTriangle, Xmark,
   ShieldCheck, ArrowRight, CheckCircle, Building,
@@ -14,8 +15,8 @@ import api from '../lib/api';
  * a form to an id that can never be selected would just be a dead end.
  */
 
-const NAVY = '#1e3a6b';
-const ORANGE = '#f97316';
+const NAVY = '#152748';
+const ORANGE = '#CF3F26';
 
 const LOCATION_TYPE_LABEL = {
   main_store: 'Main Store',
@@ -25,20 +26,31 @@ const LOCATION_TYPE_LABEL = {
 
 const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function KPICard({ icon: Icon, label, value, sub, color }) {
+/* Number card (page kit): label with a coloured dot, the number, one line under it; filters the list when clicked */
+function KPICard({ label, value, sub, color, on = false, onClick }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <div style={{ background: '#fff', borderRadius: 16, padding: '16px 18px', flex: 1, minWidth: 0,
-      boxShadow: '0 1px 4px rgba(0,0,0,0.08)', borderTop: `3px solid ${color}` }}>
-      <div style={{ width: 34, height: 34, borderRadius: 10, background: color + '18',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-        <Icon width={18} height={18} color={color} strokeWidth={1.8} />
-      </div>
-      <div style={{ fontSize: 24, fontWeight: 900, color: '#1e293b', lineHeight: 1 }}>{value}</div>
-      <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, fontWeight: 500 }}>{label}</div>
-      {sub && <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{sub}</div>}
-    </div>
+    <Tag type={onClick ? 'button' : undefined} className={`pk-num${on ? ' is-on' : ''}`} onClick={onClick} aria-pressed={onClick ? on : undefined}>
+      <span className="pk-num-label"><span className="pk-dot" style={{ background: color }} />{label}</span>
+      <span className="pk-num-value">{value}</span>
+      {sub && <span className="pk-num-sub">{sub}</span>}
+    </Tag>
   );
 }
+
+/* Stock status: status pills (never coral) */
+const stockState = (s) => {
+  const qty = parseFloat(s.quantity_on_hand) || 0;
+  const reorder = parseFloat(s.reorder_level) || 0;
+  if (qty <= 0) return 'out';
+  if (reorder > 0 && qty <= reorder) return 'low';
+  return 'ok';
+};
+const STATE_TONE = {
+  ok: { bg: 'var(--green-100)', color: 'var(--green-700)', dot: 'var(--green-600)' },
+  low: { bg: 'var(--amber-100)', color: 'var(--amber-700)', dot: 'var(--amber-600)' },
+  out: { bg: 'var(--rose-100)', color: 'var(--rose-700)', dot: 'var(--rose-600)' },
+};
 
 function Field({ label, children }) {
   return (
@@ -50,13 +62,15 @@ function Field({ label, children }) {
 }
 
 const TABS = [
-  { key: 'stock', label: 'Stock Levels', icon: Package },
-  { key: 'locations', label: 'Locations', icon: Building },
-  { key: 'warranty', label: 'Supplier Warranty Terms', icon: ShieldCheck },
+  { key: 'stock', i18n: 'ui.wh.tab_stock', label: 'Stock' },
+  { key: 'locations', i18n: 'ui.wh.tab_locations', label: 'Locations' },
+  { key: 'warranty', i18n: 'ui.wh.tab_warranty', label: 'Supplier warranty' },
 ];
 
 export default function Inventory() {
+  const { t } = useTranslation();
   const [tab, setTab] = useState('stock');
+  const [stateFilter, setStateFilter] = useState('');
   const [locations, setLocations] = useState([]);
   const [stock, setStock] = useState([]);
   const [terms, setTerms] = useState([]);
@@ -113,39 +127,52 @@ export default function Inventory() {
     const totalUnits = stock.reduce((sum, s) => sum + (parseFloat(s.quantity_on_hand) || 0), 0);
     const lowStock = stock.filter(s => parseFloat(s.reorder_level) > 0 && parseFloat(s.quantity_on_hand) <= parseFloat(s.reorder_level)).length;
     const totalValue = stock.reduce((sum, s) => sum + (parseFloat(s.quantity_on_hand) || 0) * (parseFloat(s.avg_cost) || 0), 0);
-    return { locations: locations.length, skus: skus.size, totalUnits, lowStock, totalValue };
+    const counts = { ok: 0, low: 0, out: 0 };
+    stock.forEach(r => { counts[stockState(r)] += 1; });
+    return { locations: locations.length, skus: skus.size, totalUnits, lowStock, totalValue, counts };
   }, [stock, locations]);
+  const shownStock = stateFilter ? stock.filter(r => stockState(r) === stateFilter) : stock;
+  const stateLabel = {
+    ok: t('ui.wh.in_stock', 'In stock'),
+    low: t('ui.wh.below_reorder', 'Below reorder'),
+    out: t('ui.wh.out_of_stock', 'Out of stock'),
+  };
+  const tabCount = { stock: stock.length, locations: locations.length, warranty: terms.length };
 
   return (
-    <div style={{ padding: '0 0 40px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+    <div className="pk-page">
+      <div className="pk-head">
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: NAVY, margin: 0 }}>Inventory</h1>
-          <p style={{ fontSize: 13.5, color: '#64748b', margin: '4px 0 0' }}>Multi-location stock levels and supplier warranty terms</p>
+          <h1 className="pk-title">{t('ui.wh.title', 'Warehouse')}</h1>
+          <p className="pk-sub">
+            {t('ui.wh.summary', '{{skus}} parts · {{value}} stock value · {{low}} below reorder point', {
+              skus: stats.skus.toLocaleString(), value: `AED ${fmt(stats.totalValue)}`, low: stats.counts.low + stats.counts.out,
+            })}
+          </p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div className="pk-actions">
           {tab === 'stock' && (
             <>
-              <button onClick={() => setShowTransfer(true)} style={st.ghostBtn}>
-                <ArrowRight width={16} height={16} /> Transfer Stock
+              <button className="pk-btn" onClick={() => setShowTransfer(true)}>
+                <ArrowRight width={16} height={16} /> {t('ui.wh.transfer', 'Transfer stock')}
               </button>
-              <button onClick={() => setShowReceive(true)} style={st.primaryBtn}>
-                <Plus width={16} height={16} /> Receive Stock
+              <button className="pk-btn pk-btn--primary" onClick={() => setShowReceive(true)}>
+                <Plus width={16} height={16} /> {t('ui.wh.receive', 'Receive stock')}
               </button>
             </>
           )}
           {tab === 'locations' && (
-            <button onClick={() => setShowAddLocation(true)} style={st.primaryBtn}>
-              <Plus width={16} height={16} /> Add Location
+            <button className="pk-btn pk-btn--primary" onClick={() => setShowAddLocation(true)}>
+              <Plus width={16} height={16} /> {t('ui.wh.add_location', 'Add location')}
             </button>
           )}
           {tab === 'warranty' && (
             <>
-              <button onClick={() => setShowCheckWarranty(true)} style={st.ghostBtn}>
-                <ShieldCheck width={16} height={16} /> Check Eligibility
+              <button className="pk-btn" onClick={() => setShowCheckWarranty(true)}>
+                <ShieldCheck width={16} height={16} /> {t('ui.wh.check', 'Check eligibility')}
               </button>
-              <button onClick={() => setShowAddWarranty(true)} style={st.primaryBtn}>
-                <Plus width={16} height={16} /> Add Warranty Term
+              <button className="pk-btn pk-btn--primary" onClick={() => setShowAddWarranty(true)}>
+                <Plus width={16} height={16} /> {t('ui.wh.add_term', 'Add warranty term')}
               </button>
             </>
           )}
@@ -155,156 +182,171 @@ export default function Inventory() {
       {error && (
         <div style={st.errorBar}>
           <WarningTriangle width={16} height={16} /> {error}
-          <button onClick={() => setError('')} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>
+          <button onClick={() => setError('')} style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ad-danger-fg)' }}
+            aria-label={t('common.close', 'Close')}>
             <Xmark width={14} height={14} />
           </button>
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 14, marginBottom: 20, flexWrap: 'wrap' }}>
-        <KPICard icon={Building} label="Locations" value={stats.locations} color={NAVY} />
-        <KPICard icon={Archive} label="Distinct Parts (SKUs)" value={stats.skus} color="#3b82f6" />
-        <KPICard icon={Package} label="Units On Hand" value={stats.totalUnits.toLocaleString()} color="#16a34a" />
-        <KPICard icon={WarningTriangle} label="Low Stock" value={stats.lowStock} color={stats.lowStock > 0 ? '#dc2626' : '#94a3b8'} />
-        <KPICard icon={ShieldCheck} label="Stock Value" value={fmt(stats.totalValue)} color="#f59e0b" sub="at average cost" />
-      </div>
-
-      <div style={{ display: 'flex', gap: 8, marginBottom: 18, borderBottom: '1px solid #e2e8f0' }}>
-        {TABS.map(tb => {
-          const Icon = tb.icon;
-          const activeStyle = tab === tb.key
-            ? { color: ORANGE, borderBottom: `2.5px solid ${ORANGE}` }
-            : { color: '#64748b', borderBottom: '2.5px solid transparent' };
-          return (
-            <button key={tb.key} onClick={() => setTab(tb.key)} style={{
-              display: 'flex', alignItems: 'center', gap: 6, padding: '10px 4px', marginBottom: -1,
-              background: 'none', border: 'none', cursor: 'pointer', fontSize: 13.5, fontWeight: 700, ...activeStyle,
-            }}>
-              <Icon width={16} height={16} /> {tb.label}
+      <div className="pk-scope">
+        <div className="pk-scope-tabs" role="tablist">
+          {TABS.map(tb => (
+            <button key={tb.key} type="button" role="tab" aria-selected={tab === tb.key}
+              className={`pk-scope-tab${tab === tb.key ? ' is-on' : ''}`} onClick={() => setTab(tb.key)}>
+              {t(tb.i18n, tb.label)} <span className="pk-count">{tabCount[tb.key]}</span>
             </button>
-          );
-        })}
+          ))}
+        </div>
       </div>
 
       {tab === 'stock' && (
         <>
-          <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={st.searchWrap}>
-              <Search width={16} height={16} style={{ color: '#94a3b8' }} />
-              <input style={st.searchInput} placeholder="Search part number or description…" value={search} onChange={e => setSearch(e.target.value)} />
+          <div className="pk-numbers">
+            <KPICard label={stateLabel.ok} value={stats.counts.ok} color={STATE_TONE.ok.dot}
+              sub={t('ui.wh.units', '{{count}} units on hand', { count: stats.totalUnits.toLocaleString() })}
+              on={stateFilter === 'ok'} onClick={() => setStateFilter(f => (f === 'ok' ? '' : 'ok'))} />
+            <KPICard label={stateLabel.low} value={stats.counts.low} color={STATE_TONE.low.dot}
+              sub={t('ui.wh.low_sub', 'at or under the reorder level')}
+              on={stateFilter === 'low'} onClick={() => setStateFilter(f => (f === 'low' ? '' : 'low'))} />
+            <KPICard label={stateLabel.out} value={stats.counts.out} color={STATE_TONE.out.dot}
+              sub={t('ui.wh.out_sub', 'nothing left to issue')}
+              on={stateFilter === 'out'} onClick={() => setStateFilter(f => (f === 'out' ? '' : 'out'))} />
+            <KPICard label={t('ui.wh.value', 'Stock value')} value={`AED ${fmt(stats.totalValue)}`} color="var(--neutral-900)"
+              sub={t('ui.wh.value_sub', 'at average cost · {{count}} locations', { count: stats.locations })} />
+          </div>
+
+          <div className="pk-filters">
+            <div className="pk-search">
+              <Search width={16} height={16} />
+              <input className="pk-input" placeholder={t('ui.wh.search', 'Search part number or description…')} value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-            <select value={locationFilter} onChange={e => setLocationFilter(e.target.value)} style={st.filterSelect}>
-              <option value="">All locations</option>
+            <select className="pk-input pk-input--auto" value={locationFilter} onChange={e => setLocationFilter(e.target.value)} style={{ minWidth: 180 }}>
+              <option value="">{t('ui.wh.all_locations', 'All locations')}</option>
               {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           </div>
 
-          <div style={{ background: '#fff', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #eef2f7' }}>
-                  {['Part', 'Location', 'On Hand', 'Reserved', 'Avg Cost', 'Reorder Level', ''].map(h => (
-                    <th key={h} style={st.th}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {loading && (<tr><td colSpan={7} style={st.emptyCell}>Loading stock…</td></tr>)}
-                {!loading && stock.length === 0 && (
-                  <tr><td colSpan={7} style={st.emptyCell}>
-                    <Archive width={32} height={32} style={{ color: '#cbd5e1', marginBottom: 8 }} />
-                    <div>No stock on hand yet. Receive stock to get started.</div>
-                  </td></tr>
-                )}
-                {!loading && stock.map(s => {
-                  const low = parseFloat(s.reorder_level) > 0 && parseFloat(s.quantity_on_hand) <= parseFloat(s.reorder_level);
-                  return (
-                    <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={st.td}>
-                        <div style={{ fontWeight: 700, color: '#1e293b' }}>{s.part_number}</div>
-                        {s.description && <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{s.description}</div>}
-                      </td>
-                      <td style={st.td}>
-                        <span style={{ fontSize: 13, color: NAVY, fontWeight: 600 }}>{s.location_name}</span>
-                        <div style={{ fontSize: 11, color: '#94a3b8' }}>{LOCATION_TYPE_LABEL[s.location_type] || s.location_type}</div>
-                      </td>
-                      <td style={{ ...st.td, fontWeight: 700, color: low ? '#dc2626' : '#1e293b' }}>
-                        {fmt(s.quantity_on_hand)} {low && <WarningTriangle width={13} height={13} style={{ marginLeft: 4, verticalAlign: 'middle' }} />}
-                      </td>
-                      <td style={st.td}>{fmt(s.quantity_reserved)}</td>
-                      <td style={st.td}>{fmt(s.avg_cost)}</td>
-                      <td style={st.td}>{fmt(s.reorder_level)}</td>
-                      <td style={st.td} />
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="pk-card">
+            <div style={{ overflowX: 'auto' }}>
+              <table className="pk-table">
+                <thead>
+                  <tr>
+                    <th>{t('ui.wh.col_part', 'Part')}</th>
+                    <th>{t('ui.wh.col_location', 'Location')}</th>
+                    <th style={{ textAlign: 'end' }}>{t('ui.wh.col_on_hand', 'On hand')}</th>
+                    <th style={{ textAlign: 'end' }}>{t('ui.wh.col_reserved', 'Reserved')}</th>
+                    <th style={{ textAlign: 'end' }}>{t('ui.wh.col_reorder', 'Reorder at')}</th>
+                    <th style={{ textAlign: 'end' }}>{t('ui.wh.col_cost', 'Avg cost')}</th>
+                    <th>{t('ui.wh.col_status', 'Status')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!loading && shownStock.map(s => {
+                    const state = stockState(s);
+                    const tone = STATE_TONE[state];
+                    return (
+                      <tr key={s.id} style={{ cursor: 'default' }}>
+                        <td>
+                          <div className="pk-cell-main" style={{ fontWeight: 600 }}>{s.description || s.part_number}</div>
+                          <div className="pk-cell-sub">{s.part_number}</div>
+                        </td>
+                        <td>
+                          <div className="pk-cell-main">{s.location_name}</div>
+                          <div className="pk-cell-sub">{LOCATION_TYPE_LABEL[s.location_type] || s.location_type}</div>
+                        </td>
+                        <td style={{ textAlign: 'end' }}><span className="pk-cell-main" style={{ fontWeight: 600, color: state === 'ok' ? undefined : tone.color }}>{fmt(s.quantity_on_hand)}</span></td>
+                        <td style={{ textAlign: 'end' }}><span className="pk-cell-main">{fmt(s.quantity_reserved)}</span></td>
+                        <td style={{ textAlign: 'end' }}><span className="pk-cell-main">{fmt(s.reorder_level)}</span></td>
+                        <td style={{ textAlign: 'end' }}><span className="pk-cell-main">{fmt(s.avg_cost)}</span></td>
+                        <td><span className="pk-chip" style={{ background: tone.bg, color: tone.color }}>{stateLabel[state]}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {loading && <div className="pk-empty"><p>{t('ui.wh.loading', 'Loading stock…')}</p></div>}
+            {!loading && shownStock.length === 0 && (
+              <div className="pk-empty">
+                <span className="pk-empty-icon"><Archive width={24} height={24} /></span>
+                <h3>{stock.length ? t('ui.wh.none_match', 'No parts match') : t('ui.wh.none', 'No stock yet')}</h3>
+                <p>{stock.length ? t('ui.wh.none_match_sub', 'Try another filter or search.') : t('ui.wh.none_sub', 'Receive stock into a location to get started.')}</p>
+              </div>
+            )}
+            {!loading && shownStock.length > 0 && (
+              <div className="pk-foot"><span>{t('ui.wh.total', 'Total: {{count}} lines', { count: shownStock.length })}</span></div>
+            )}
           </div>
         </>
       )}
 
       {tab === 'locations' && (
-        <div style={{ background: '#fff', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div className="pk-card">
+          <table className="pk-table">
             <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #eef2f7' }}>
-                {['Name', 'Type', 'Status'].map(h => <th key={h} style={st.th}>{h}</th>)}
+              <tr>
+                <th>{t('ui.wh.col_name', 'Name')}</th>
+                <th>{t('ui.wh.col_type', 'Type')}</th>
+                <th>{t('ui.wh.col_status', 'Status')}</th>
               </tr>
             </thead>
             <tbody>
-              {loading && (<tr><td colSpan={3} style={st.emptyCell}>Loading locations…</td></tr>)}
-              {!loading && locations.length === 0 && (
-                <tr><td colSpan={3} style={st.emptyCell}>
-                  <Building width={32} height={32} style={{ color: '#cbd5e1', marginBottom: 8 }} />
-                  <div>No storage locations yet. Add one to start receiving stock.</div>
-                </td></tr>
-              )}
               {!loading && locations.map(l => (
-                <tr key={l.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ ...st.td, fontWeight: 700, color: '#1e293b' }}><MapPin width={14} height={14} style={{ marginRight: 6, verticalAlign: 'middle', color: '#94a3b8' }} />{l.name}</td>
-                  <td style={st.td}>{LOCATION_TYPE_LABEL[l.location_type] || l.location_type}</td>
-                  <td style={st.td}>
-                    <span style={{ ...st.pill, background: l.is_active ? '#f0fdf4' : '#fef2f2', color: l.is_active ? '#16a34a' : '#dc2626' }}>
-                      {l.is_active ? 'Active' : 'Inactive'}
+                <tr key={l.id} style={{ cursor: 'default' }}>
+                  <td><span className="pk-cell-main" style={{ fontWeight: 600 }}><MapPin width={14} height={14} style={{ marginInlineEnd: 6, verticalAlign: 'middle', color: 'var(--ad-icon-secondary)' }} />{l.name}</span></td>
+                  <td><span className="pk-cell-main">{LOCATION_TYPE_LABEL[l.location_type] || l.location_type}</span></td>
+                  <td>
+                    <span className="pk-chip" style={l.is_active ? { background: 'var(--green-100)', color: 'var(--green-700)' } : { background: 'var(--slate-100)', color: 'var(--slate-600)' }}>
+                      {l.is_active ? t('ui.wh.active', 'Active') : t('ui.wh.inactive', 'Inactive')}
                     </span>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {!loading && locations.length === 0 && (
+            <div className="pk-empty">
+              <span className="pk-empty-icon"><Building width={24} height={24} /></span>
+              <h3>{t('ui.wh.no_locations', 'No storage locations yet')}</h3>
+              <p>{t('ui.wh.no_locations_sub', 'Add one to start receiving stock.')}</p>
+            </div>
+          )}
         </div>
       )}
 
       {tab === 'warranty' && (
-        <div style={{ background: '#fff', borderRadius: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div className="pk-card">
+          <table className="pk-table">
             <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #eef2f7' }}>
-                {['Part', 'Supplier', 'Warranty (months)', 'Warranty (km)'].map(h => <th key={h} style={st.th}>{h}</th>)}
+              <tr>
+                <th>{t('ui.wh.col_part', 'Part')}</th>
+                <th>{t('ui.wh.col_supplier', 'Supplier')}</th>
+                <th style={{ textAlign: 'end' }}>{t('ui.wh.col_months', 'Months')}</th>
+                <th style={{ textAlign: 'end' }}>{t('ui.wh.col_km', 'Kilometres')}</th>
               </tr>
             </thead>
             <tbody>
-              {loading && (<tr><td colSpan={4} style={st.emptyCell}>Loading warranty terms…</td></tr>)}
-              {!loading && terms.length === 0 && (
-                <tr><td colSpan={4} style={st.emptyCell}>
-                  <ShieldCheck width={32} height={32} style={{ color: '#cbd5e1', marginBottom: 8 }} />
-                  <div>No supplier warranty terms on file yet.</div>
-                </td></tr>
-              )}
-              {!loading && terms.map(t => (
-                <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={st.td}>
-                    <div style={{ fontWeight: 700, color: '#1e293b' }}>{t.part_name || t.part_number}</div>
-                    <div style={{ fontSize: 11.5, color: '#94a3b8' }}>#{t.part_number}</div>
+              {!loading && terms.map(term => (
+                <tr key={term.id} style={{ cursor: 'default' }}>
+                  <td>
+                    <div className="pk-cell-main" style={{ fontWeight: 600 }}>{term.part_name || term.part_number}</div>
+                    <div className="pk-cell-sub">#{term.part_number}</div>
                   </td>
-                  <td style={st.td}>{t.supplier_name || '—'}</td>
-                  <td style={st.td}>{t.warranty_months || '—'}</td>
-                  <td style={st.td}>{t.warranty_km ? Number(t.warranty_km).toLocaleString() : '—'}</td>
+                  <td><span className="pk-cell-main">{term.supplier_name || '—'}</span></td>
+                  <td style={{ textAlign: 'end' }}><span className="pk-cell-main">{term.warranty_months || '—'}</span></td>
+                  <td style={{ textAlign: 'end' }}><span className="pk-cell-main">{term.warranty_km ? Number(term.warranty_km).toLocaleString() : '—'}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {!loading && terms.length === 0 && (
+            <div className="pk-empty">
+              <span className="pk-empty-icon"><ShieldCheck width={24} height={24} /></span>
+              <h3>{t('ui.wh.no_terms', 'No supplier warranty terms yet')}</h3>
+              <p>{t('ui.wh.no_terms_sub', 'Add the months or kilometres each supplier covers.')}</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -619,24 +661,24 @@ function CheckWarrantyModal({ onClose }) {
 
 const st = {
   primaryBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: 'none',
-    background: `linear-gradient(135deg,${ORANGE},#ea580c)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
-    boxShadow: '0 4px 14px rgba(249,115,22,0.3)' },
-  ghostBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
+    background: `linear-gradient(135deg,${ORANGE},#B9381F)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700,
+    boxShadow: '0 4px 14px rgba(207, 63, 38,0.3)' },
+  ghostBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: '1.5px solid #E2E8F0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
   errorBar: { display: 'flex', alignItems: 'center', gap: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c',
     padding: '10px 14px', borderRadius: 10, fontSize: 13, marginBottom: 14, fontWeight: 500 },
-  searchWrap: { display: 'flex', alignItems: 'center', gap: 8, border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '0 12px', background: '#fff', flex: 1, minWidth: 260 },
+  searchWrap: { display: 'flex', alignItems: 'center', gap: 8, border: '1.5px solid #E2E8F0', borderRadius: 10, padding: '0 12px', background: '#fff', flex: 1, minWidth: 260 },
   searchInput: { border: 'none', outline: 'none', padding: '10px 0', fontSize: 14, width: '100%', background: 'transparent' },
-  filterSelect: { border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, background: '#fff', color: '#334155', cursor: 'pointer' },
-  th: { textAlign: 'left', padding: '12px 16px', fontSize: 11, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em' },
+  filterSelect: { border: '1.5px solid #E2E8F0', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, background: '#fff', color: '#334155', cursor: 'pointer' },
+  th: { textAlign: 'left', padding: '12px 16px', fontSize: 11, fontWeight: 800, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.04em' },
   td: { padding: '12px 16px', fontSize: 13.5, color: '#334155', verticalAlign: 'middle' },
-  emptyCell: { textAlign: 'center', padding: '48px 16px', color: '#94a3b8', fontSize: 13.5 },
+  emptyCell: { textAlign: 'center', padding: '48px 16px', color: '#94A3B8', fontSize: 13.5 },
   pill: { display: 'inline-flex', alignItems: 'center', padding: '4px 12px', borderRadius: 20, fontSize: 12, fontWeight: 700 },
   // z-index must clear the sidebar (1065) and topbar (1060) in Layout.css.
-  overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16 },
+  overlay: { position: 'fixed', inset: 0, background: 'rgba(21, 39, 72,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16 },
   modal: { background: '#fff', borderRadius: 20, width: '100%', maxWidth: 560, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 24px 70px rgba(0,0,0,0.28)' },
   modalHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 24px 14px' },
-  closeBtn: { background: '#f1f5f9', border: 'none', borderRadius: 10, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#475569' },
-  input: { border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 14, outline: 'none', color: '#1e293b', background: '#fff', width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
-  totalPreview: { background: '#f8fafc', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, color: '#475569' },
-  footer: { display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #f1f5f9' },
+  closeBtn: { background: '#F1F5F9', border: 'none', borderRadius: 10, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#475569' },
+  input: { border: '1.5px solid #E2E8F0', borderRadius: 10, padding: '10px 12px', fontSize: 14, outline: 'none', color: '#1E293B', background: '#fff', width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
+  totalPreview: { background: '#F7F9FC', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, color: '#475569' },
+  footer: { display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #F1F5F9' },
 };

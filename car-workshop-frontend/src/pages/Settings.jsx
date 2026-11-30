@@ -17,6 +17,7 @@ import { COUNTRY_REGIONS, COUNTRY_REGION_LABEL, getRegions, getRegionLabel, getC
 import Toast, { useToast } from '../components/Toast';
 import usePlanUsage, { invalidatePlanCache } from '../hooks/usePlanUsage';
 import UpgradeModal from '../components/dashboard/UpgradeModal';
+import { setJobTypes } from '../lib/intakeOptions';
 import './Settings.css';
 
 /* Fix leaflet marker icon paths (Vite) */
@@ -139,16 +140,16 @@ const COUNTRIES = [
   { name: 'Hong Kong', code: 'HK', currency: 'HKD' },
   { name: 'Taiwan', code: 'TW', currency: 'TWD' },
 ].sort((a, b) => a.name.localeCompare(b.name));
-const CATEGORY_COLORS  = ['#f97316','#3b82f6','#8b5cf6','#16a34a','#3bb4e8','#ef4444','#0d9488','#64748b','#f59e0b','#06b6d4','#84cc16','#a855f7'];
+const CATEGORY_COLORS  = ['#cf3f26','#3b82f6','#8b5cf6','#16a34a','#3bb4e8','#ef4444','#0d9488','#64748b','#f59e0b','#06b6d4','#84cc16','#a855f7'];
 
 /* ── Toggle switch ────────────────────────────────────────── */
-function Toggle({ on, onChange }) {
+function Toggle({ on, onChange, label, disabled = false }) {
   const { i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
   return (
-    <button type="button" onClick={() => onChange(!on)} style={{
+    <button type="button" onClick={() => onChange(!on)} aria-pressed={!!on} aria-label={label} disabled={disabled} style={{
       width:44, height:24, borderRadius:12, border:'none', cursor:'pointer',
-      background: on ? '#f97316' : '#e2e8f0', position:'relative', transition:'background .2s', flexShrink:0,
+      background: on ? '#cf3f26' : '#e2e8f0', position:'relative', transition:'background .2s', flexShrink:0,
     }}>
       <span style={{
         position:'absolute', top:3, [isRTL?'right':'left']: on ? 22 : 2,
@@ -611,7 +612,7 @@ function DeliveryTab({ data, setData, onSave, saving }) {
       {/* ── Mechanic Earnings Configuration ── */}
       <div className="stg-section">
         <div className="stg-section-head">
-          <div className="stg-section-icon" style={{background:'#FFF7ED'}}><StatsUpSquare width={18} height={18} style={{color:'#EA580C'}}/></div>
+          <div className="stg-section-icon" style={{background:'#fef4f1'}}><StatsUpSquare width={18} height={18} style={{color:'#b9381f'}}/></div>
           <div>
             <div className="stg-section-title">{t('settings.mechanicEarnings.title', 'Mechanic Earnings')}</div>
             <div className="stg-section-sub">{t('settings.mechanicEarnings.subtitle', 'Configure how much mechanics earn per delivery')}</div>
@@ -629,8 +630,8 @@ function DeliveryTab({ data, setData, onSave, saving }) {
               onClick={()=>set('mechanic_earning_type',opt.value)}
               style={{
                 flex:1, padding:'16px 18px', borderRadius:14, cursor:'pointer', transition:'all 0.2s',
-                border: (s.mechanic_earning_type||'fixed') === opt.value ? '2px solid #EA580C' : '2px solid #E2E8F0',
-                background: (s.mechanic_earning_type||'fixed') === opt.value ? '#FFF7ED' : '#FFF',
+                border: (s.mechanic_earning_type||'fixed') === opt.value ? '2px solid #b9381f' : '2px solid #E2E8F0',
+                background: (s.mechanic_earning_type||'fixed') === opt.value ? '#fef4f1' : '#FFF',
               }}
             >
               <div style={{fontSize:22,marginBottom:6}}>{opt.icon}</div>
@@ -1036,10 +1037,10 @@ function ShippingLabelsTab({ data, setData, onSave, saving }) {
           <div className="stg-field">
             <label>{t('settings.labels.accent_color', 'Accent Color')}</label>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input type="color" value={lt.accent_color || '#f97316'} onChange={e => setLT('accent_color', e.target.value)}
+              <input type="color" value={lt.accent_color || '#cf3f26'} onChange={e => setLT('accent_color', e.target.value)}
                 style={{ width: 40, height: 32, border: '1px solid #e2e8f0', borderRadius: 6, padding: 2, cursor: 'pointer' }} />
-              <input type="text" value={lt.accent_color || '#f97316'} onChange={e => setLT('accent_color', e.target.value)}
-                style={{ width: 90, fontFamily: 'monospace', fontSize: 13 }} placeholder="#f97316" />
+              <input type="text" value={lt.accent_color || '#cf3f26'} onChange={e => setLT('accent_color', e.target.value)}
+                style={{ width: 90, fontFamily: 'monospace', fontSize: 13 }} placeholder="#cf3f26" />
             </div>
           </div>
           <div className="stg-field">
@@ -1089,7 +1090,7 @@ function ShippingLabelsTab({ data, setData, onSave, saving }) {
       {/* ── Preview ── */}
       <div className="stg-section" style={{ textAlign: 'center', padding: '20px 0' }}>
         <button type="button" className="module-btn module-btn-outline" onClick={previewLabel}
-          style={{ color: '#f97316', borderColor: '#fed7aa', gap: 6 }}>
+          style={{ color: '#cf3f26', borderColor: '#fac8bf', gap: 6 }}>
           <Eye width={16} height={16} /> {t('settings.labels.preview', 'Preview Label')}
         </button>
       </div>
@@ -1101,6 +1102,147 @@ function ShippingLabelsTab({ data, setData, onSave, saving }) {
 /* ═══════════════════════════════════════════════════════════
    CATEGORIES TAB
 ═══════════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   JOB TYPES — the options of "job type" on the work order (Step 4), the
+   technical report's service type, the jobs and the technicians' skills
+   (client feedback: "add it from Settings"). GET / PUT /api/settings/job-types.
+   A type in use, or a standard one, is made inactive rather than deleted.
+═══════════════════════════════════════════════════════════════ */
+function JobTypesSection({ toast }) {
+  const { t } = useTranslation();
+  const [rows, setRows]         = useState(null);   // [{ uid, key, label, active, builtin, used }]
+  const [savedAs, setSavedAs]   = useState('');     // the last saved list, to tell a change
+  const [newLabel, setNewLabel] = useState('');
+  const [saving, setSaving]     = useState(false);
+  const [error, setError]       = useState(null);   // { text, uid? }
+
+  const toRows = list => (list || []).map(r => ({ uid: r.key, key: r.key, label: r.label, active: r.active !== false, builtin: !!r.builtin, used: r.used ?? null }));
+  const snap = list => JSON.stringify(list.map(r => [r.key, r.label.replace(/\s+/g, ' ').trim(), !!r.active]));
+  const failed = t('settings.jobTypes.load_failed', 'Could not load the job types.');
+
+  useEffect(() => {
+    let live = true;
+    api.get('/settings/job-types?usage=1')
+      .then(res => {
+        if (!live) return;
+        if (res.success) { const r = toRows(res.data); setRows(r); setSavedAs(snap(r)); }
+        else setError({ text: res.message || failed });
+      })
+      .catch(() => live && setError({ text: failed }));
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const change = (uid, patch) => { setRows(rs => rs.map(r => (r.uid === uid ? { ...r, ...patch } : r))); setError(null); };
+  const remove = uid => { setRows(rs => rs.filter(r => r.uid !== uid)); setError(null); };
+  const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
+  const add = () => {
+    const label = clean(newLabel);
+    if (!label) return;
+    if (rows.some(r => clean(r.label).toLowerCase() === label.toLowerCase())) {
+      setError({ text: t('settings.jobTypes.duplicate', '"{{label}}" is already on the list.', { label }) });
+      return;
+    }
+    setRows(rs => [...rs, { uid: `new-${Date.now()}`, key: '', label, active: true, builtin: false, used: 0 }]);
+    setNewLabel(''); setError(null);
+  };
+
+  const save = async () => {
+    const blank = rows.find(r => !clean(r.label));
+    if (blank) { setError({ text: t('settings.jobTypes.name_required', 'Every job type needs a name.'), uid: blank.uid }); return; }
+    const seen = new Set();
+    const dup = rows.find(r => { const k = clean(r.label).toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; });
+    if (dup) { setError({ text: t('settings.jobTypes.duplicate', '"{{label}}" is already on the list.', { label: clean(dup.label) }), uid: dup.uid }); return; }
+    if (!rows.some(r => r.active)) { setError({ text: t('settings.jobTypes.none_active', 'At least one job type must stay active.') }); return; }
+    setSaving(true); setError(null);
+    const res = await api.put('/settings/job-types', { job_types: rows.map(r => ({ ...(r.key ? { key: r.key } : {}), label: clean(r.label), active: r.active })) }).catch(() => null);
+    setSaving(false);
+    if (res?.success) {
+      const r = toRows(res.data);
+      setRows(r); setSavedAs(snap(r));
+      setJobTypes(res.data); // every screen open now offers the new list
+      toast('success', t('settings.jobTypes.saved', 'Job types saved'));
+    } else {
+      const bad = res?.key ? rows.find(r => r.key === res.key) : Number.isInteger(res?.line) ? rows[res.line] : null;
+      setError({ text: res?.message || t('settings.jobTypes.save_failed', 'Could not save the job types.'), uid: bad?.uid });
+    }
+  };
+
+  const dirty = !!rows && snap(rows) !== savedAs;
+  const tag = (text, color, bg) => (
+    <span style={{ fontSize: 11, fontWeight: 600, color, background: bg, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' }}>{text}</span>
+  );
+
+  return (
+    <div className="stg-section">
+      <div className="stg-section-head">
+        <div className="stg-section-icon teal"><Wrench width={18} height={18}/></div>
+        <div>
+          <div className="stg-section-title">{t('settings.jobTypes.title', 'Job types')}</div>
+          <div className="stg-section-sub">{t('settings.jobTypes.sub', 'The options of "job type" on work orders, technical reports, jobs and technicians\' skills. A type in use cannot be deleted: make it inactive — it stays where it is used and is no longer offered.')}</div>
+        </div>
+      </div>
+
+      {!rows ? (
+        <div className="stg-loader" style={{ padding: 20 }}>{error ? error.text : t('settings.jobTypes.loading', 'Loading job types…')}</div>
+      ) : (
+        <div>
+          {rows.map((r, i) => {
+            const bad = error?.uid === r.uid;
+            const deletable = !r.builtin && !r.used;
+            return (
+              <div key={r.uid} className="stg-toggle-row" style={{ flexWrap: 'wrap', padding: '10px 20px', opacity: r.active ? 1 : 0.75 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 240px', minWidth: 0 }}>
+                  <div className="stg-field" style={{ flex: 1, minWidth: 0 }}>
+                    <input value={r.label} maxLength={60} aria-invalid={bad || undefined}
+                      aria-label={t('settings.jobTypes.name_aria', 'Job type {{n}}: name', { n: i + 1 })}
+                      style={{ padding: '7px 11px', ...(bad ? { borderColor: '#dc2626' } : null) }}
+                      onChange={e => change(r.uid, { label: e.target.value })} />
+                  </div>
+                  {r.builtin ? tag(t('settings.jobTypes.standard', 'Standard'), '#475569', '#f1f5f9')
+                    : !r.key ? tag(t('settings.jobTypes.new', 'New'), '#0d9488', '#f0fdfa')
+                      : r.used ? tag(t('settings.jobTypes.in_use', 'In use'), '#b45309', '#fffbeb') : null}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 12, color: r.active ? '#16a34a' : '#94a3b8', minWidth: 52, textAlign: 'end' }}>
+                    {r.active ? t('settings.jobTypes.active', 'Active') : t('settings.jobTypes.inactive', 'Inactive')}
+                  </span>
+                  <Toggle on={r.active} onChange={v => change(r.uid, { active: v })}
+                    label={t('settings.jobTypes.active_aria', '{{name}}: offered for new work', { name: clean(r.label) || i + 1 })} />
+                  {deletable ? (
+                    <button type="button" className="stg-icon-btn red" onClick={() => remove(r.uid)}
+                      title={t('settings.jobTypes.delete', 'Delete')} aria-label={t('settings.jobTypes.delete_aria', 'Delete {{name}}', { name: clean(r.label) || i + 1 })}>
+                      <Trash width={14} height={14}/>
+                    </button>
+                  ) : <span style={{ width: 30 }} aria-hidden="true" />}
+                </div>
+              </div>
+            );
+          })}
+
+          <div className="stg-toggle-row" style={{ flexWrap: 'wrap', padding: '10px 20px' }}>
+            <div className="stg-field" style={{ flex: '1 1 240px', minWidth: 0 }}>
+              <input value={newLabel} maxLength={60} placeholder={t('settings.jobTypes.add_ph', 'New job type, e.g. Brakes & ABS')}
+                aria-label={t('settings.jobTypes.add_aria', 'New job type name')} style={{ padding: '7px 11px' }}
+                onChange={e => setNewLabel(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+            </div>
+            <button type="button" className="stg-btn-ghost" onClick={add} disabled={!clean(newLabel)} style={{ padding: '8px 14px' }}>
+              <Plus width={15} height={15}/> {t('settings.jobTypes.add', 'Add job type')}
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap', padding: '12px 20px', background: 'var(--bg-card, #fff)', borderTop: '1px solid var(--border, #e2e8f0)' }}>
+            {error && <span role="alert" style={{ fontSize: 12.5, color: '#dc2626', flex: '1 1 240px' }}>{error.text}</span>}
+            <button type="button" className="stg-btn-primary" onClick={save} disabled={saving || !dirty}>
+              {saving ? <><span className="stg-spin"/>{t('settings.saving')}</> : <><CheckCircle width={16} height={16}/>{t('settings.jobTypes.save', 'Save job types')}</>}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CategoriesTab({ toast }) {
   const { t } = useTranslation();
   const [categories, setCategories] = useState([]);
@@ -1108,7 +1250,7 @@ function CategoriesTab({ toast }) {
   const [showModal, setShowModal]   = useState(false);
   const [editing, setEditing]       = useState(null);
   const [saving, setSaving]         = useState(false);
-  const emptyForm = { name:'', name_ar:'', color:'#f97316', icon:'package', description:'' };
+  const emptyForm = { name:'', name_ar:'', color:'#cf3f26', icon:'package', description:'' };
   const [form, setForm]             = useState(emptyForm);
 
   const load = useCallback(async () => {
@@ -1121,7 +1263,7 @@ function CategoriesTab({ toast }) {
   useEffect(() => { load(); }, [load]);
 
   const openAdd  = () => { setEditing(null); setForm(emptyForm); setShowModal(true); };
-  const openEdit = c  => { setEditing(c); setForm({ name:c.name, name_ar:c.name_ar||'', color:c.color||'#f97316', icon:c.icon||'package', description:c.description||'' }); setShowModal(true); };
+  const openEdit = c  => { setEditing(c); setForm({ name:c.name, name_ar:c.name_ar||'', color:c.color||'#cf3f26', icon:c.icon||'package', description:c.description||'' }); setShowModal(true); };
 
   const handleSave = async e => {
     e.preventDefault(); setSaving(true);
@@ -1153,6 +1295,7 @@ function CategoriesTab({ toast }) {
 
   return (
     <div className="stg-content">
+      <JobTypesSection toast={toast} />
       <div className="stg-section">
         <div className="stg-section-head" style={{justifyContent:'space-between'}}>
           <div style={{display:'flex',alignItems:'center',gap:12}}>
@@ -1265,9 +1408,9 @@ const MODULE_SECTIONS = {
 /* Workflow responsibilities (backend lib/roles.js CAPABILITIES), Steps 1–7. */
 function CapabilityChips({ role, caps, t }) {
   if (role.capabilities_all) return <span className="stg-cap-chip all">{t('settings.roles_tab.caps_all', 'All workflow steps (manager)')}</span>;
-  const list = (role.capabilities || []).map(k => caps.find(c => c.key === k)).filter(Boolean).sort((a, b) => a.step - b.step);
+  const list = (role.capabilities || []).map(k => caps.find(c => c.key === k)).filter(Boolean).sort((a, b) => (a.step ?? 99) - (b.step ?? 99));
   if (!list.length) return <span className="stg-cap-chip none">{t('settings.roles_tab.caps_none', 'No workflow steps')}</span>;
-  return list.map(c => <span key={c.key} className="stg-cap-chip" title={t(`settings.caps.${c.key.replace('.', '_')}`, c.label)}>{t('settings.roles_tab.step_n', 'Step {{n}}', { n: c.step })} · {t(`settings.caps_short.${c.key.replace('.', '_')}`, c.label)}</span>);
+  return list.map(c => <span key={c.key} className="stg-cap-chip" title={t(`settings.caps.${c.key.replace('.', '_')}`, c.label)}>{c.step ? t('settings.roles_tab.step_n', 'Step {{n}}', { n: c.step }) : t('settings.roles_tab.hr_area', 'HR')} · {t(`settings.caps_short.${c.key.replace('.', '_')}`, c.label)}</span>);
 }
 
 function RolesTab({ toast }) {
@@ -1462,11 +1605,11 @@ function RolesTab({ toast }) {
                 <div className="stg-cap-chip all">{t('settings.roles_tab.caps_all', 'All workflow steps (manager)')}</div>
               ) : (
                 <div className="stg-caps-grid">
-                  {[...caps].sort((a, b) => a.step - b.step).map(c => (
+                  {[...caps].sort((a, b) => (a.step ?? 99) - (b.step ?? 99)).map(c => (
                     <label key={c.key} className={`stg-cap ${form.capabilities.includes(c.key) ? 'on' : ''}`}>
                       <input type="checkbox" checked={form.capabilities.includes(c.key)}
                         onChange={() => setForm(f => ({ ...f, capsDefault: false, capabilities: f.capabilities.includes(c.key) ? f.capabilities.filter(k => k !== c.key) : [...f.capabilities, c.key] }))} />
-                      <span className="stg-cap-step">{t('settings.roles_tab.step_n', 'Step {{n}}', { n: c.step })}</span>
+                      <span className="stg-cap-step">{c.step ? t('settings.roles_tab.step_n', 'Step {{n}}', { n: c.step }) : t('settings.roles_tab.hr_area', 'HR')}</span>
                       <span>{t(`settings.caps.${c.key.replace('.', '_')}`, c.label)}</span>
                     </label>
                   ))}
@@ -1587,9 +1730,9 @@ function RolesTab({ toast }) {
                 <div style={{
                   width: 42, height: 42, borderRadius: 10,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  background: role.is_system ? 'linear-gradient(135deg, #7c3aed33, #7c3aed66)' : 'linear-gradient(135deg, #f9731633, #f9731666)',
+                  background: role.is_system ? 'linear-gradient(135deg, #7c3aed33, #7c3aed66)' : 'linear-gradient(135deg, #cf3f2633, #cf3f2666)',
                   fontSize: 18, fontWeight: 800,
-                  color: role.is_system ? '#7c3aed' : '#f97316',
+                  color: role.is_system ? '#7c3aed' : '#cf3f26',
                 }}>
                   {(role.name || '?')[0].toUpperCase()}
                 </div>
@@ -2150,6 +2293,24 @@ function EstimatesTab({ data, setData, onSave, saving }) {
           </div>
         </div>
       </div>
+
+      {/* Client feedback (27 Nov 2026), point 15: the terms the customer accepts with their decision. */}
+      <div className="stg-section">
+        <div className="stg-section-head">
+          <div className="stg-section-icon purple"><Page width={18} height={18}/></div>
+          <div>
+            <div className="stg-section-title">{t('settings.estimates.terms_title', 'Terms and conditions on the estimate')}</div>
+            <div className="stg-section-sub">{t('settings.estimates.terms_sub', 'The customer accepts these when they approve or reject the jobs. One point per line. Left empty, the standard wording is used.')}</div>
+          </div>
+        </div>
+        <div className="stg-field">
+          <label htmlFor="stg-estimate-terms">{t('settings.estimates.terms_label', 'Terms and conditions')}</label>
+          <textarea id="stg-estimate-terms" rows={7} maxLength={4000} value={s.estimate_terms ?? ''}
+            onChange={e => set('estimate_terms', e.target.value)}
+            placeholder={t('settings.estimates.terms_ph', 'Only the jobs you approve are carried out, at the prices shown (VAT included).')}
+            style={{ width: '100%', resize: 'vertical' }} />
+        </div>
+      </div>
     </form>
   );
 }
@@ -2241,12 +2402,12 @@ function SurveysTab({ data, setData, onSave, saving }) {
 }
 
 const TABS = [
-  { id:'general',       icon: Building,      color:'#f97316' },
+  { id:'general',       icon: Building,      color:'#cf3f26' },
   { id:'delivery',      icon: DeliveryTruck, color:'#3b82f6' },
-  { id:'labels',        icon: Printer,       color:'#ea580c' },
+  { id:'labels',        icon: Printer,       color:'#b9381f' },
   { id:'notifications', icon: Bell,          color:'#8b5cf6' },
   { id:'surveys',       icon: EmojiSatisfied, color:'#0ea5e9' },
-  { id:'estimates',     icon: Page,          color:'#ea580c' },
+  { id:'estimates',     icon: Page,          color:'#b9381f' },
   { id:'categories',    icon: Tag,           color:'#0d9488' },
   { id:'roles',         icon: ShieldCheck,   color:'#7c3aed' },
   { id:'users',         icon: User,          color:'#f43f5e' },

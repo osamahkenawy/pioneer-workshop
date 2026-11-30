@@ -21,6 +21,8 @@ import PlateNumber from '../components/PlateNumber';
 import { fmtCurrency } from '../utils/currency';
 import { woLabel, woTone } from '../lib/statusLabels';
 import { VEHICLE_TYPES, vehicleTypeLabel } from '../lib/intakeOptions';
+// Integrations hub: TAMM registration / ownership check (Sandbox in the demo).
+import TammVerify from '../components/integrations/TammVerify';
 import './CRMPages.css';
 
 const EMPTY_FORM = {
@@ -72,7 +74,7 @@ const fmtDate = (d) => {
 /* Map a free-text color name to a renderable CSS color for the swatch dot */
 const COLOR_MAP = {
   white: '#f8fafc', black: '#1e293b', silver: '#cbd5e1', grey: '#94a3b8', gray: '#94a3b8',
-  red: '#ef4444', blue: '#3b82f6', green: '#22c55e', yellow: '#eab308', orange: '#f97316',
+  red: '#ef4444', blue: '#3b82f6', green: '#22c55e', yellow: '#eab308', orange: '#cf3f26',
   brown: '#92400e', gold: '#d4af37', beige: '#e7d3b3', purple: '#a855f7', maroon: '#7f1d1d',
 };
 const colorToCss = (c) => {
@@ -328,7 +330,7 @@ export default function Vehicles() {
         <VehKPI icon={Car}    color="#159fd9" label={t('vehicles.kpi.total', 'Total Vehicles')}
           value={summary?.total_vehicles ?? total}
           sub={t('vehicles.kpi.avg_mileage', '{{km}} km avg', { km: (summary?.avg_mileage || 0).toLocaleString() })} />
-        <VehKPI icon={Wrench} color="#1e3a6b" label={t('vehicles.kpi.services', 'Service Records')}
+        <VehKPI icon={Wrench} color="#244066" label={t('vehicles.kpi.services', 'Service Records')}
           value={summary?.total_services ?? 0}
           sub={t('vehicles.kpi.all_time', 'all-time work orders')} />
         <VehKPI icon={Group}  color="#8b5cf6" label={t('vehicles.kpi.owners', 'Vehicle Owners')}
@@ -611,6 +613,8 @@ export default function Vehicles() {
                       <NavArrowRight width={16} height={16} className="veh-owner-arrow" />
                     </Link>
                   )}
+
+                  <TammVerify vehicleId={detail.id} />
 
                   {detail.notes && <p className="veh-notes">{detail.notes}</p>}
 

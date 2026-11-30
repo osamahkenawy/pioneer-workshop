@@ -91,8 +91,8 @@ const STEPS = [
   { n: 5, title: 'Review & open',  process: 'Process steps 1–2 · Work order',       icon: PageSearch },
 ];
 
-const ORANGE = '#f97316';
-const NAVY = '#1e3a6b';
+const ORANGE = '#cf3f26';
+const NAVY = '#244066';
 
 const EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 
@@ -411,6 +411,12 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
 
   // ── Page 3: what is wrong with it ──
   const [intakeChannel, setIntakeChannel] = useState('advisor');
+  // Client feedback (27 Nov 2026), points 3–4: the Service Advisor in charge
+  // (empty: the entity's advisor, else whoever opens it), and for an internal
+  // customer whether the vehicle is at the workshop now.
+  const [advisorId, setAdvisorId] = useState('');
+  const [vehicleHere, setVehicleHere] = useState(false);
+  const [advisors, setAdvisors] = useState([]);
   const [workOrderType, setWorkOrderType] = useState('standard');
   const [serviceCategory, setServiceCategory] = useState('general_maintenance');
   const [description, setDescription] = useState('');
@@ -457,6 +463,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
     setOdometerIn(''); setOpenJobs([]); plateConfirmedRef.current = false;
     parkedRef.current = {};
     setIntakeChannel('advisor'); setWorkOrderType('standard'); setServiceCategory('general_maintenance');
+    setAdvisorId(''); setVehicleHere(false);
     setDescription(''); setSpecialInstructions(''); setScheduledAt('');
     setItems([newItem()]); setServiceFee(''); setDiscount(''); setPaymentMethod('cash');
     // The approval choice used to survive between job cards: the next
@@ -616,6 +623,12 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
   // Back to "loading" whenever the wizard closes, so the next open does not
   // take its unsaved-changes baseline from the previous job card's values.
   useEffect(() => { if (!open) setLoading(true); }, [open]);
+  useEffect(() => {
+    if (!open || editMode) return undefined;
+    let live = true;
+    api.get('/workflow/service-advisors').then(r => { if (live && r?.success) setAdvisors(r.data || []); }).catch(() => {});
+    return () => { live = false; };
+  }, [open, editMode]);
 
   // ── Dialog behaviour: page behind locked, focus in and kept in, Escape ──
   const requestCloseRef = useRef(() => {});
@@ -1368,6 +1381,8 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
         parts_preference: partsPref,
         intake_channel: intakeChannel,
         payment_method: paymentMethod,
+        ...(advisorId ? { service_advisor_id: Number(advisorId) } : {}),
+        ...(jobClass === 'internal' ? { vehicle_received: vehicleHere } : {}),
         ...(approvalOffered && approvalChannel ? { customer_approval_channel: approvalChannel } : {}),
         ...counterPayload,
       };
@@ -2131,7 +2146,26 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                     </select>
                   )}
                 </Field>
+                {!editMode && (
+                  <Field label="Service Advisor" hint={jobClass === 'internal' ? "Left empty: the entity's Service Advisor, else you." : 'Left empty: you, if you are a Service Advisor.'}>
+                    <select style={st.input} value={advisorId} onChange={e => setAdvisorId(e.target.value)}>
+                      <option value="">{jobClass === 'internal' ? "The entity's Service Advisor" : 'Me'}</option>
+                      {advisors.map(a => <option key={a.id} value={a.id}>{a.full_name}</option>)}
+                    </select>
+                  </Field>
+                )}
               </div>
+              {!editMode && jobClass === 'internal' && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: 10, cursor: 'pointer', fontSize: 13 }}>
+                  <input type="checkbox" checked={vehicleHere} onChange={e => setVehicleHere(e.target.checked)} style={{ marginTop: 2 }} />
+                  <span>
+                    <b>The vehicle is at the workshop now</b>
+                    <span style={{ display: 'block', color: '#64748b', fontSize: 12 }}>
+                      Internal customer: no physical inspection. The Inspection job card opens once the vehicle is received — tick this if it is here, or confirm it later on the job.
+                    </span>
+                  </span>
+                </label>
+              )}
               {/* Job type and service category left this form (client review,
                   2 Nov 2026): the job types are ticked at Step 4, once the car
                   has been inspected. */}
@@ -2149,8 +2183,8 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                     const on = partsPref.includes(c.value);
                     return (
                       <label key={c.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderRadius: 10, cursor: 'pointer',
-                        border: `1.5px solid ${on ? '#ea580c' : bad('partsPref') ? '#ef4444' : '#e2e8f0'}`, background: on ? '#fff7ed' : '#fff',
-                        fontWeight: 600, fontSize: 13.5, color: on ? '#c2410c' : '#334155' }}>
+                        border: `1.5px solid ${on ? '#b9381f' : bad('partsPref') ? '#ef4444' : '#e2e8f0'}`, background: on ? '#fef4f1' : '#fff',
+                        fontWeight: 600, fontSize: 13.5, color: on ? '#a3311b' : '#334155' }}>
                         <input type="checkbox" checked={on}
                           onChange={e => setPartsPref(prev => prefList(e.target.checked ? [...prev, c.value] : prev.filter(x => x !== c.value)))} />
                         {c.label}
@@ -2306,6 +2340,10 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                 <ReviewRow icon={Car} label="Vehicle" value={reviewVehicle ? <VehicleLine v={reviewVehicle} /> : '—'} />
                 <ReviewRow icon={DashboardSpeed} label="Odometer" value={/^\d+$/.test(odoNorm) ? <bdi dir="ltr">{fmtKm(odoNorm)}</bdi> : '—'} />
                 <ReviewRow icon={Antenna} label="Received via" value={CHANNEL_LABELS[intakeChannel] || intakeChannel} />
+                {!editMode && <ReviewRow icon={User} label="Service Advisor"
+                  value={advisors.find(a => String(a.id) === String(advisorId))?.full_name || (jobClass === 'internal' ? "The entity's Service Advisor" : 'Me')} />}
+                {!editMode && jobClass === 'internal' && <ReviewRow icon={Car} label="Vehicle received"
+                  value={vehicleHere ? 'Yes — the Inspection job card opens now' : 'Not yet — confirm it on the job when the vehicle arrives'} />}
                 <ReviewRow icon={Notes} label="Customer complaint" value={description.trim() || '—'} pre />
                 <ReviewRow icon={Wrench} label="Parts accepted"
                   value={partsPref.length ? PART_CATEGORIES.filter(c => partsPref.includes(c.value)).map(c => c.label).join(' · ') : '—'} />
@@ -2686,7 +2724,7 @@ const st = {
     borderStyle: 'solid', borderWidth: 1.5, borderColor: '#e2e8f0',
     background: '#fff', cursor: 'pointer', minWidth: 0, color: 'inherit', fontFamily: 'inherit',
   },
-  vehicleCardOn: { borderColor: ORANGE, background: '#fff7ed', borderWidth: 2, padding: '11px 13px' },
+  vehicleCardOn: { borderColor: ORANGE, background: '#fef4f1', borderWidth: 2, padding: '11px 13px' },
   vehCardTop: { display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6, minWidth: 0 },
   vehPlate: {
     fontSize: 15, fontWeight: 800, color: NAVY, letterSpacing: '-.01em',
@@ -2722,12 +2760,12 @@ const st = {
     borderStyle: 'solid', borderWidth: 1.5, borderColor: '#e2e8f0',
     background: '#fff', cursor: 'pointer', width: '100%', minWidth: 0, fontFamily: 'inherit',
   },
-  choiceCardOn: { borderColor: ORANGE, background: '#fff7ed', borderWidth: 2, padding: '13px 14px' },
+  choiceCardOn: { borderColor: ORANGE, background: '#fef4f1', borderWidth: 2, padding: '13px 14px' },
   choiceIcon: {
     width: 38, height: 38, borderRadius: 10, background: '#f1f5f9', color: '#64748b',
     display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   },
-  choiceIconOn: { background: '#ffedd5', color: ORANGE },
+  choiceIconOn: { background: '#fde6e0', color: ORANGE },
   choiceTitle: { fontSize: 14.5, fontWeight: 700, marginBottom: 3 },
   choiceDesc: { fontSize: 12, color: '#64748b', lineHeight: 1.4 },
   radio: {
@@ -2744,7 +2782,7 @@ const st = {
     background: '#fff', color: NAVY, cursor: 'pointer', fontSize: 13.5, fontWeight: 600,
     flex: '1 1 0', minWidth: 104, justifyContent: 'center', fontFamily: 'inherit',
   },
-  pillOn: { borderColor: ORANGE, background: '#fff7ed', color: ORANGE, borderWidth: 2, padding: '10px 15px' },
+  pillOn: { borderColor: ORANGE, background: '#fef4f1', color: ORANGE, borderWidth: 2, padding: '10px 15px' },
 
   classifyBox: { marginTop: 16, padding: '12px 14px 2px', borderRadius: 12, background: '#fffbeb', border: '1.5px solid #fde68a' },
   inlineForm: { marginTop: 12, padding: '12px 14px 14px', borderRadius: 12, background: '#f8fafc', border: '1.5px solid #e2e8f0' },
@@ -2796,16 +2834,16 @@ const st = {
   searchWrap: { display: 'flex', alignItems: 'center', gap: 8, border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '0 12px', marginBottom: 10, background: '#fff' },
   searchInput: { border: 'none', padding: '10px 0', fontSize: 14, width: '100%', background: 'transparent', minWidth: 0, fontFamily: 'inherit', color: '#1e293b' },
   custItem: { textAlign: 'start', borderStyle: 'solid', borderWidth: 1.5, borderColor: '#e2e8f0', borderRadius: 10, padding: '9px 12px', background: '#fff', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit' },
-  custItemOn: { borderColor: ORANGE, background: '#fff7ed' },
+  custItemOn: { borderColor: ORANGE, background: '#fef4f1' },
   custName: { fontSize: 14, fontWeight: 700, color: '#1e293b' },
   custMeta: { fontSize: 12, color: '#64748b', marginTop: 2 },
   emptyHint: { fontSize: 13, color: '#94a3b8', padding: '12px 0', lineHeight: 1.5 },
   moreHint: { fontSize: 12, color: '#64748b', padding: '6px 2px', lineHeight: 1.45 },
   moreRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 8 },
-  pickedHidden: { marginTop: 8, fontSize: 12.5, color: '#9a3412', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '7px 10px' },
-  dupWarning: { background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 },
+  pickedHidden: { marginTop: 8, fontSize: 12.5, color: '#9a3412', background: '#fef4f1', border: '1px solid #fac8bf', borderRadius: 8, padding: '7px 10px' },
+  dupWarning: { background: '#fef4f1', border: '1.5px solid #fac8bf', borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 },
   dupWarningTitle: { fontSize: 12.5, fontWeight: 700, color: '#9a3412' },
-  dupMatchBtn: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', textAlign: 'start', border: '1px solid #fed7aa', borderRadius: 8, padding: '7px 10px', background: '#fff', cursor: 'pointer', fontSize: 12.5, color: '#1e293b', fontFamily: 'inherit' },
+  dupMatchBtn: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', textAlign: 'start', border: '1px solid #fac8bf', borderRadius: 8, padding: '7px 10px', background: '#fff', cursor: 'pointer', fontSize: 12.5, color: '#1e293b', fontFamily: 'inherit' },
   dupMatchUse: { color: ORANGE, fontWeight: 700, fontSize: 11.5, whiteSpace: 'nowrap' },
   addVehicleBtn: { marginTop: 10, display: 'flex', alignItems: 'center', gap: 6, border: '1.5px dashed #cbd5e1', background: '#f8fafc', color: NAVY, borderRadius: 10, padding: '9px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 600, width: '100%', justifyContent: 'center' },
   field: { display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0 },
@@ -2822,6 +2860,6 @@ const st = {
   reviewLine: { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13.5, padding: '2px 0' },
   ghostBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 14, fontWeight: 600 },
   ghostBtnSm: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 9, border: '1.5px solid #e2e8f0', background: '#fff', color: '#475569', cursor: 'pointer', fontSize: 13, fontWeight: 600 },
-  primaryBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 22px', borderRadius: 10, border: 'none', background: `linear-gradient(135deg,${ORANGE},#ea580c)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700, boxShadow: '0 4px 14px rgba(249,115,22,0.3)' },
+  primaryBtn: { display: 'flex', alignItems: 'center', gap: 6, padding: '10px 22px', borderRadius: 10, border: 'none', background: `linear-gradient(135deg,${ORANGE},#b9381f)`, color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 700, boxShadow: '0 4px 14px rgba(207, 63, 38,0.3)' },
   primaryBtnSm: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 9, border: 'none', background: ORANGE, color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 700 },
 };

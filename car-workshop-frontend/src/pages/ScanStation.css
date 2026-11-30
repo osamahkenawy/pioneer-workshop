@@ -1,7 +1,7 @@
 /* Scan station — a kiosk screen read from a few metres away: big type,
    one input, a coloured answer. Full screen fills the monitor with it. */
 .ss {
-  --ss-navy: #1e3a6b; --ss-ink: #0f172a; --ss-muted: #64748b; --ss-line: #e2e8f0;
+  --ss-navy: #244066; --ss-ink: #0f172a; --ss-muted: #64748b; --ss-line: #e2e8f0;
   --ss-go: #15803d; --ss-go-soft: #dcfce7; --ss-end: #1d4ed8; --ss-end-soft: #dbeafe;
   --ss-bad: #b91c1c; --ss-bad-soft: #fee2e2; --ss-warn: #b45309; --ss-warn-soft: #fef3c7;
   box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; min-height: calc(100vh - 120px);

@@ -9,7 +9,7 @@ import {
 import { AuthContext } from '../context/AuthContext';
 import api from '../lib/api';
 import { canDo } from '../lib/permissions';
-import { JOB_TYPES, jobTypeLabel } from '../lib/intakeOptions';
+import { JOB_TYPES, jobTypeLabel, useJobTypes } from '../lib/intakeOptions';
 import usePlanUsage from '../hooks/usePlanUsage';
 import { dispatchPlanUpdate } from '../hooks/usePlanUsage';
 import UpgradeModal from '../components/dashboard/UpgradeModal';
@@ -96,7 +96,7 @@ const StarRating = ({ value }) => {
   );
 };
 
-const MetricCard = ({ icon: Icon, value, label, accent = '#1e3a6b' }) => (
+const MetricCard = ({ icon: Icon, value, label, accent = '#244066' }) => (
   <div className="drv-metric">
     <div className="drv-metric-val" style={{ color: accent }}>{value}</div>
     <div className="drv-metric-lbl">{label}</div>
@@ -167,8 +167,12 @@ function SkillsAndBadge({ mechanic, canEdit, onSaved }) {
   const [skills, setSkills] = useState(stored);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState(null);
+  // The workshop's job types (Settings → Categories, 30 Nov 2026): the active
+  // ones, plus any inactive one this technician still has.
+  const jobTypes = useJobTypes();
+  const offered = jobTypes.choices(stored);
   useEffect(() => { setSkills(JSON.parse(storedKey)); setMsg(null); }, [mechanic.id, storedKey]);
-  const dirty = JSON.stringify(JOB_TYPES.map(o => o.value).filter(k => skills.includes(k))) !== storedKey || mechanic.skills === null;
+  const dirty = JSON.stringify(offered.map(o => o.value).filter(k => skills.includes(k))) !== storedKey || mechanic.skills === null;
   const toggle = k => setSkills(s => (s.includes(k) ? s.filter(x => x !== k) : [...s, k]));
 
   const save = async () => {
@@ -207,10 +211,11 @@ function SkillsAndBadge({ mechanic, canEdit, onSaved }) {
       <div className="ord-view-card">
         {canEdit ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', padding: '4px 0' }}>
-            {JOB_TYPES.map(o => (
-              <label key={o.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+            {offered.map(o => (
+              <label key={o.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer', opacity: o.active ? 1 : 0.6 }}>
                 <input type="checkbox" checked={skills.includes(o.value)} onChange={() => toggle(o.value)} />
-                {t(`jobTasks.type.${o.value}`, o.label)}
+                {/* A standard type keeps its translation unless the workshop renamed it */}
+                {o.builtin && o.label === JOB_TYPES.find(x => x.value === o.value)?.label ? t(`jobTasks.type.${o.value}`, o.label) : o.label}
               </label>
             ))}
           </div>
@@ -564,7 +569,7 @@ export default function Mechanics() {
       {/* ── Stat Cards ── */}
       <div className="ord-stats-row">
         <div className="ord-stat-card">
-          <div className="ord-stat-icon" style={{ background: '#1e3a6b' + '18', color: '#1e3a6b' }}>
+          <div className="ord-stat-icon" style={{ background: '#244066' + '18', color: '#244066' }}>
             <User width={18} height={18} />
           </div>
           <div className="ord-stat-info">
@@ -854,7 +859,7 @@ export default function Mechanics() {
                   {/* Performance metrics */}
                   <div className="ord-view-section">
                     <div className="drv-perf-row">
-                      <div className="drv-perf-card" style={{ '--accent': '#1e3a6b' }}>
+                      <div className="drv-perf-card" style={{ '--accent': '#244066' }}>
                         <div className="drv-perf-val">{jobsDone(viewDetail)}</div>
                         <div className="drv-perf-lbl">{t('mechanics.jobs_completed', 'Jobs completed')}</div>
                       </div>
@@ -1253,10 +1258,10 @@ export default function Mechanics() {
                 <div style={{
                   position:'absolute', bottom:-2, right:-4,
                   width:24, height:24, borderRadius:'50%',
-                  background:'#f97316',
+                  background:'#cf3f26',
                   display:'flex', alignItems:'center', justifyContent:'center',
                   border:'2px solid #fff',
-                  boxShadow:'0 2px 8px rgba(249,115,22,0.5)',
+                  boxShadow:'0 2px 8px rgba(207, 63, 38,0.5)',
                   zIndex:2,
                 }}>
                   <Wrench width={12} height={12} color="#fff" />
@@ -1313,13 +1318,13 @@ export default function Mechanics() {
                 style={{
                   display:'flex', alignItems:'center', justifyContent:'space-between',
                   padding:'13px 14px', borderRadius:14, marginBottom:16,
-                  background: 'linear-gradient(135deg, #fff7ed, #fff)',
-                  border:'1.5px solid #fed7aa',
+                  background: 'linear-gradient(135deg, #fef4f1, #fff)',
+                  border:'1.5px solid #fac8bf',
                   cursor:'pointer', transition:'background 0.15s',
                 }}
               >
                 <div>
-                  <div style={{ fontSize:10, fontWeight:700, color:'#f97316', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:3 }}>
+                  <div style={{ fontSize:10, fontWeight:700, color:'#cf3f26', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:3 }}>
                     {t('mechanics.credentials.password')}
                   </div>
                   <div style={{ fontSize:'1rem', fontWeight:700, fontFamily:'monospace', color:'#0f172a', letterSpacing:'0.05em' }}>
@@ -1328,17 +1333,17 @@ export default function Mechanics() {
                 </div>
                 <div style={{
                   width:30, height:30, borderRadius:8,
-                  background:'#fed7aa', display:'flex', alignItems:'center', justifyContent:'center',
+                  background:'#fac8bf', display:'flex', alignItems:'center', justifyContent:'center',
                   flexShrink:0,
                 }}>
-                  <Copy width={14} height={14} color="#f97316" />
+                  <Copy width={14} height={14} color="#cf3f26" />
                 </div>
               </div>
 
               {/* Warning strip */}
               {credentialsModal.isDefault && (
                 <div style={{
-                  background:'linear-gradient(135deg, #fff7ed, #fef3c7)',
+                  background:'linear-gradient(135deg, #fef4f1, #fef3c7)',
                   border:'1px solid #fde68a', borderRadius:12,
                   padding:'10px 14px', display:'flex', gap:10, alignItems:'flex-start',
                   marginBottom:18,
@@ -1360,7 +1365,7 @@ export default function Mechanics() {
                 }}
                 style={{
                   width:'100%', padding:'13px',
-                  background:'linear-gradient(135deg, #1e3a6b, #1a3d5c)',
+                  background:'linear-gradient(135deg, #244066, #1a3d5c)',
                   color:'#fff', border:'none', borderRadius:14,
                   fontSize:'0.9rem', fontWeight:700, cursor:'pointer',
                   display:'flex', alignItems:'center', justifyContent:'center', gap:8,

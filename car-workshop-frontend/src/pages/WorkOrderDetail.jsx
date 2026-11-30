@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, User, Phone, Clock, Check, Refresh, EditPencil, Hashtag,
   DollarCircle, Calendar, CreditCard, Box3dPoint, ArrowRight, Copy,
@@ -10,12 +10,14 @@ import { AuthContext } from '../context/AuthContext';
 import api from '../lib/api';
 import { canDo } from '../lib/permissions';
 import { shareViaWhatsApp, buildStatusMessage } from '../lib/whatsapp';
-import { woLabel, woTone } from '../lib/statusLabels';
+import { woLabel, woTone, jcLabel, jcTone } from '../lib/statusLabels';
 import { customerStatusUrl } from '../lib/customerLink';
 import { isTechnician, hasModule } from '../lib/modules';
 import './CRMPages.css';
 import './WorkOrderDetail.css';
 import JobCardWorkflow from '../components/workflow/JobCardWorkflow';
+import WorkOrderJobCards from '../components/workflow/WorkOrderJobCards';
+import { JobTabs, EstimatesPanel, TechnicalPanel, WarrantyPanel, FleetIntakePanel } from '../components/workflow/JobTabs';
 import { jobTypeLabel, PART_CATEGORIES, prefList } from '../lib/intakeOptions';
 import { useTranslation } from 'react-i18next';
 import { fmtCurrency } from '../utils/currency';
@@ -120,9 +122,25 @@ function parseSrcNotes(raw) {
 
 /* ── StatusBadge ────────────────────────────────────────────── */
 /* The work order's status in the workshop's words (lib/statusLabels.js). */
+/* The work order's own part (Steps 1–3) is done once its job card opens. It
+   read "Completed", which looked like the whole job was finished while the
+   work went on (owner, 30 Nov 2026): it reads "Intake done" now, and
+   "Stopped at inspection" when the job ended there. */
+const INTAKE_BADGES = {
+  wo_intake_done: { key: 'orderDetail.intake_done', text: 'Intake done', bg: '#e0f2fe', color: '#0369a1' },
+  wo_stopped: { key: 'orderDetail.stopped_at_inspection', text: 'Stopped at inspection', bg: '#fee2e2', color: '#b91c1c' },
+};
 const StatusBadge = ({ wo, size = 'md' }) => {
   const { t } = useTranslation();
-  // On the Work Orders side a job whose job card is open reads "Completed".
+  const intake = typeof wo === 'string' ? INTAKE_BADGES[wo] : null;
+  if (intake) {
+    return (
+      <span className={`ord-status-badge ${size === 'lg' ? 'lg' : ''}`} style={{ background: intake.bg, color: intake.color }}
+        title={wo === 'wo_intake_done' ? t('orderDetail.intake_done_hint', 'Steps 1 to 3 are done. The work carries on on the job cards below.') : undefined}>
+        {wo === 'wo_stopped' ? <WarningTriangle width={size === 'lg' ? 14 : 12} height={size === 'lg' ? 14 : 12} /> : <Check width={size === 'lg' ? 14 : 12} height={size === 'lg' ? 14 : 12} />} {t(intake.key, intake.text)}
+      </span>
+    );
+  }
   const tone = woTone(wo === 'wo_completed' ? 'completed' : wo);
   const Icon = tone.icon;
   if (wo === 'wo_completed') {
@@ -200,6 +218,25 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
   const [assignError, setAssignError] = useState('');
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  // What the workflow section loaded (job cards, estimate, who is next):
+  // the Work Order page lists the job cards and the estimate from it.
+  const [wf, setWf] = useState(null);
+  // The job's own tabs (owner, 30 Nov 2026), in the address (?tab=) so Back and
+  // a shared link keep them: Work order · Job cards · Estimates · Technical
+  // report · Warranty claims (· Fleet intake). The first two are the two
+  // pages of the job; the others show this job's records on either page.
+  const [params, setParams] = useSearchParams();
+  const mainTab = jobCardMode ? 'job-cards' : 'work-order';
+  const asked = params.get('tab');
+  const jobTab = ['work-order', 'job-cards', 'estimates', 'technical', 'warranty', 'fleet'].includes(asked) ? asked : mainTab;
+  const selectJobTab = (key) => {
+    if (key === 'work-order' && jobCardMode) { navigate(`/work-orders/${id}`); return; }
+    const next = new URLSearchParams(params);
+    if (key === mainTab) next.delete('tab'); else next.set('tab', key);
+    setParams(next);
+  };
+  const [claims, setClaims] = useState(null);
+  const [claimsError, setClaimsError] = useState('');
 
   /* ── Customer journey + follow-up call state ── */
   const [followUp, setFollowUp] = useState(null);
@@ -208,8 +245,19 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
   // are gone: those endpoints were removed with the delivery product.
   useEffect(() => {
     if (technician) { navigate(`/mechanic?wo=${encodeURIComponent(id)}`, { replace: true }); return; }
-    fetchOrder(); fetchMechanics(); fetchFollowUp();
+    setWf(null); fetchOrder(); fetchMechanics(); fetchFollowUp(); fetchClaims();
   }, [id, technician]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The job's warranty claims (the Warranty claims tab), for those who may see them.
+  const fetchClaims = async () => {
+    setClaims(null); setClaimsError('');
+    if (!hasModule(user, 'warranty-claims')) { setClaims([]); return; }
+    try {
+      const r = await api.get(`/warranty-claims?work_order_id=${id}`);
+      if (r.success) setClaims(r.warrantyClaims || []);
+      else { setClaims([]); setClaimsError(r.message || ''); }
+    } catch { setClaims([]); setClaimsError(t('jobTabs.claims_failed', 'Could not load the warranty claims.')); }
+  };
 
   // A network error used to leave the skeleton up forever (setLoading(false)
   // never ran), and any failure other than 404 showed "not found".
@@ -337,443 +385,307 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
   );
 
   const jcNumber = order.main_job_card_number || null;
-  const woCompleted = !jobCardMode && !!jcNumber && order.status !== 'cancelled';
+  // The work order's part is done once the job card is open; the job itself
+  // is still open until it is closed or cancelled.
+  const intakeDone = !jobCardMode && !!jcNumber && !['cancelled', 'completed'].includes(order.status);
+  const heroBadge = intakeDone ? (wf?.main_job_card?.stopped_at ? 'wo_stopped' : 'wo_intake_done') : order;
   const range = jobCardMode ? [4, 7] : jcNumber ? [1, 3] : [1, 7];
+  // The Work Order page with a job card: the summary reads the estimate and
+  // the job cards, not the work order's own total (AED 0.00 until invoiced).
+  const woSummary = !!jcNumber;
+  const est = wf?.estimate || null;
+  const EST_WORDS = {
+    draft: t('progress.est_draft', 'Being priced'), sent_to_customer: t('progress.est_sent', 'With customer'),
+    partially_approved: t('progress.est_partial', 'Partly approved'), approved: t('progress.est_approved', 'Approved'),
+    converted: t('progress.est_approved', 'Approved'), rejected: t('progress.est_rejected', 'Rejected'), expired: t('progress.est_expired', 'Expired'),
+  };
+  const cards = wf?.job_cards || [];
+  // The job card page's badge is the job card's own status (it read the work
+  // order's "Checked in" while the job waited on the customer).
+  const mainCardRow = cards.find(c => !c.parent_job_card_id) || null;
+  const jcBadge = jobCardMode && mainCardRow && !['completed', 'cancelled'].includes(order.status)
+    ? (mainCardRow.stopped_at_inspection_at ? 'wo_stopped' : mainCardRow.status) : null;
+  const cardsOpen = cards.filter(c => !['qc_passed', 'ready_for_billing', 'billed', 'cancelled'].includes(c.status) && !c.stopped_at_inspection_at).length;
+  const amountShown = parseFloat(order.total_amount) > 0 ? order.total_amount : est ? est.total_amount : null;
+  const customerLine = [order.entity_name, order.customer_name || order.customer_name_ref || order.company_name].filter(Boolean)
+    .filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+  const vehicleLine = [order.vehicle_make, order.vehicle_model].filter(Boolean).join(' ');
+
+  // The job card page: the Team Leader assigns the technicians right here
+  // (owner, 30 Nov 2026: "can we have job assignment inside the job card?")
+  // — the assignment panel is in Step 6 of the workflow below.
+  const canAssignHere = jobCardMode && canDo(user, 'job.assign') && wf?.current_step === 6 && !closed;
+  const goAssign = () => {
+    const el = document.querySelector('.od-compact .wf-assign') || document.querySelector('.od-compact .jt') || document.querySelector('.od-compact .wf-panel');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const notesParsed = parseSrcNotes(order.notes);
+  const approvedVia = { estimate: t('orderDetail.via_link', 'through the estimate link'), in_person: t('orderDetail.via_person', 'in person'),
+    phone: t('orderDetail.via_phone', 'by phone'), written: t('orderDetail.via_written', 'in writing') }[order.customer_approval_channel] || order.customer_approval_channel;
+  const Fact = ({ label, children }) => (children === null || children === undefined || children === '' ? null : (
+    <div className="odc-row"><span className="odc-k">{label}</span><span className="odc-v">{children}</span></div>
+  ));
 
   return (
-    <div className="page-container od-modern">
+    <div className="page-container od-modern od-compact">
 
-      {/* ════════════════ HERO HEADER ════════════════ */}
-      <div className="od-hero">
-        <div className="od-hero-top">
-          <button className="od-back-btn" onClick={() => navigate(jobCardMode ? '/job-cards' : '/work-orders')}><ArrowLeft width={16} height={16} /> {jobCardMode ? t('jobCards.back', 'Job cards') : t('orderDetail.orders_back')}</button>
-          <div className="od-hero-actions">
-            <button className="od-icon-action" onClick={fetchOrder} title={t('orderDetail.refresh')} aria-label={t('orderDetail.refresh')}><Refresh width={16} height={16} /></button>
-            {/* No token (e.g. older imported jobs): no customer link. */}
+      <JobTabs label={t('jobTabs.label', { n: order.work_order_number, defaultValue: 'Job {{n}}' })} active={jobTab} onSelect={selectJobTab}
+        tabs={[
+          { key: 'work-order', label: t('jobTabs.work_order', 'Work order') },
+          { key: 'job-cards', label: t('jobTabs.job_cards', 'Job cards'), n: cards.length },
+          { key: 'estimates', label: t('jobTabs.estimates', 'Estimates'), n: (wf?.estimates || []).length },
+          { key: 'technical', label: t('jobTabs.technical', 'Technical report'), n: wf?.technical_inspection ? 1 : 0 },
+          ...(hasModule(user, 'warranty-claims') ? [{ key: 'warranty', label: t('jobTabs.warranty', 'Warranty claims'), n: (claims || []).length }] : []),
+          ...(wf?.work_order?.fleet_intake_id ? [{ key: 'fleet', label: t('jobTabs.fleet', 'Fleet intake'), n: 1 }] : []),
+          { key: 'timeline', label: t('orderDetail.tab_timeline', 'Timeline'), n: order.status_logs?.length || 0 },
+          { key: 'items', label: t('orderDetail.tab_items', 'Items'), n: order.items?.length || 0 },
+        ]} />
+
+      {/* ═══ One compact header: who, which car, where the job stands, the actions (owner, 30 Nov 2026: "everything in one screen") ═══ */}
+      <header className="odc-head">
+        <div className="odc-top">
+          <button className="odc-back" onClick={() => navigate(jobCardMode ? '/job-cards' : '/work-orders')}
+            aria-label={jobCardMode ? t('jobCards.back', 'Job cards') : t('orderDetail.orders_back')} title={jobCardMode ? t('jobCards.back', 'Job cards') : t('orderDetail.orders_back')}>
+            <ArrowLeft width={17} height={17} />
+          </button>
+          <div className="odc-id">
+            <div className="odc-title">
+              <h1>{jobCardMode && jcNumber ? jcNumber : order.work_order_number}</h1>
+              {jcBadge && jcBadge !== 'wo_stopped' ? (() => {
+                const tone = jcTone(jcBadge); const Icon = tone.icon;
+                return <span className="ord-status-badge" style={{ background: tone.bg, color: tone.color }}><Icon width={12} height={12} /> {jcLabel(t, jcBadge)}</span>;
+              })() : <StatusBadge wo={jcBadge || heroBadge} />}
+            </div>
+            <div className="odc-sub">
+              {jobCardMode ? (
+                <>
+                  {jcNumber && <strong>{order.main_job_card_converted_at ? t('workflow.main_card', 'Main job card') : t('workflow.inspection_card', 'Inspection job card')}</strong>}
+                  {jcNumber && ' · '}
+                  {t('jobCards.of_work_order', 'Work order')}{' '}
+                  {hasModule(user, 'work-orders')
+                    ? <button type="button" className="od-link-btn" onClick={() => navigate(`/work-orders/${id}`)}>{order.work_order_number}</button>
+                    : <strong>{order.work_order_number}</strong>}
+                  {(customerLine || order.vehicle_plate_number) && ' · '}
+                </>
+              ) : null}
+              {customerLine}
+              {(order.vehicle_plate_number || vehicleLine) && <>{customerLine ? ' · ' : ''}{order.vehicle_plate_number && <strong>{order.vehicle_plate_number}</strong>}{vehicleLine ? ` ${vehicleLine}` : ''}</>}
+            </div>
+          </div>
+          <div className="odc-actions">
+            {canAssignHere && (
+              <button className="odc-primary" onClick={goAssign}><Group width={15} height={15} /> {t('orderDetail.assign_here', 'Assign technicians')}</button>
+            )}
+            <button className="od-icon-action" onClick={fetchOrder} title={t('orderDetail.refresh')} aria-label={t('orderDetail.refresh')}><Refresh width={15} height={15} /></button>
             {statusLink && <>
               <button className="od-icon-action" onClick={copyLink} title={t('orders.copy_customer_link', 'Copy customer link')} aria-label={t('orders.copy_customer_link', 'Copy customer link')}>
-                <Copy width={16} height={16} />
+                <Copy width={15} height={15} />
                 {copied && <span className="od-copied-toast">{t('orderDetail.copied')}</span>}
               </button>
-              <a href={statusLink} target="_blank" rel="noreferrer" className="od-icon-action" title={t('orders.open_customer_page', 'Open the customer\'s status page')} aria-label={t('orders.open_customer_page', 'Open the customer\'s status page')}><OpenNewWindow width={16} height={16} /></a>
+              <a href={statusLink} target="_blank" rel="noreferrer" className="od-icon-action" title={t('orders.open_customer_page', 'Open the customer\'s status page')} aria-label={t('orders.open_customer_page', 'Open the customer\'s status page')}><OpenNewWindow width={15} height={15} /></a>
             </>}
-            <button className="od-icon-action" onClick={printJobSheet} title={t('orders.print_job_sheet', 'Print job sheet')} aria-label={t('orders.print_job_sheet', 'Print job sheet')}><Printer width={16} height={16} /></button>
+            <button className="od-icon-action" onClick={printJobSheet} title={t('orders.print_job_sheet', 'Print job sheet')} aria-label={t('orders.print_job_sheet', 'Print job sheet')}><Printer width={15} height={15} /></button>
             {customerPhone && (
               <button className="od-icon-action wa" onClick={sendWhatsApp} title={t('orders.actions.share_whatsapp', 'Share via WhatsApp')} aria-label={t('orders.actions.share_whatsapp', 'Share via WhatsApp')}>
-                <WhatsAppIcon width={16} height={16} color="#fff" />
+                <WhatsAppIcon width={15} height={15} color="#fff" />
               </button>
             )}
           </div>
         </div>
-        <div className="od-hero-identity">
-          <div className="od-hero-left">
-            <div className="od-hero-number-row">
-              <h1 className="od-hero-number">{jobCardMode && jcNumber ? jcNumber : order.work_order_number}</h1>
-              <StatusBadge wo={woCompleted ? 'wo_completed' : order} size="lg" />
-            </div>
-            {/* The other half of the same job. */}
-            {jobCardMode ? (
-              <div className="od-hero-sub">
-                {/* The main job card opens at the physical inspection (client feedback, 16 Nov 2026). */}
-                {jcNumber && <><strong>{t('workflow.inspection_card', 'Inspection job card')}</strong>{' · '}</>}
-                {t('jobCards.of_work_order', 'Work order')}{' '}
-                {hasModule(user, 'work-orders')
-                  ? <button type="button" className="od-link-btn" onClick={() => navigate(`/work-orders/${id}`)}>{order.work_order_number}</button>
-                  : <strong>{order.work_order_number}</strong>}
-              </div>
-            ) : jcNumber && (
-              <div className="od-hero-sub">
-                {t('workflow.inspection_card', 'Inspection job card')}{' '}
-                {hasModule(user, 'job-cards')
-                  ? <button type="button" className="od-link-btn" onClick={() => navigate(`/job-cards/${id}`)}>{jcNumber}</button>
-                  : <strong>{jcNumber}</strong>}
-              </div>
-            )}
-            <div className="od-hero-meta">
-              {/* The job types the advisor ticked at Step 4 (the single "Job type" left the form, 2 Nov 2026). */}
-              {jobTypesOf(order).map(jt => <span key={jt} className="od-meta-chip type">{jobTypeLabel(jt)}</span>)}
-              {order.service_bay_name && <span className="od-meta-chip bay">{order.service_bay_name}</span>}
-              {statusLink && <button type="button" className="od-meta-chip token" onClick={copyLink} title={t('orderDetail.copy_link_hint', 'Copy the link the customer uses to follow this job')}><Copy width={11} height={11} /> {copied ? t('orderDetail.link_copied', 'Link copied') : t('orderDetail.copy_customer_link', 'Customer link')}</button>}
-            </div>
-          </div>
-          <div className="od-hero-right">
-            {canDo(user, 'job.assign') && <button className="od-hero-btn job-assignment" onClick={() => navigate('/job-assignment')}><Group width={15} height={15} /> {t('orderDetail.job-assignment')}</button>}
-          </div>
-        </div>
-
-        {/* When it happened. The 8-dot courier bar (Pending … Accepted …
-            Ready for Pickup) that sat here is gone: the Steps 1–7 workflow
-            right below says where the job stands. */}
-        <div className="od-timestamps">
-          <span><Clock width={13} height={13} /> {t('orderDetail.created')} {fmtDatetime(order.created_at)}</span>
-          {order.scheduled_at && <span><Calendar width={13} height={13} /> {t('orderDetail.scheduled')} {fmtDatetime(order.scheduled_at)}</span>}
-          {order.started_at && <span><Wrench width={13} height={13} /> {t('orders.drawer.work_started', 'Work started:')} {fmtDatetime(order.started_at)}</span>}
-          {order.completed_at && <span><Check width={13} height={13} /> {t('orders.drawer.closed', 'Closed:')} {fmtDatetime(order.completed_at)}</span>}
-        </div>
-
-        <div className="od-quick-stats">
-          <QuickStat icon={DollarCircle} label={t('orderDetail.service_fee')} value={fmtAED(order.billing_basis === 'itemised' ? order.total_amount : order.service_fee)} color="#15803d" bg="#dcfce7" />
-          <QuickStat icon={Box3dPoint} label={t('orderDetail.tab_items', 'Items')} value={order.items?.length || 0} color="#6d28d9" bg="#ede9fe" />
-          <QuickStat icon={CreditCard} label={t('orderDetail.payment')} value={paymentLabel(t, order.payment_method)} color="#4338ca" bg="#eef2ff" />
-        </div>
-      </div>
-
-      {/* ════════════════ WORKSHOP WORKFLOW, STEPS 1–7 ════════════════ */}
-      {/* Replaces the six "Customer Journey" timestamp chips (an earlier
-          12-step draft of the process) with the client's Steps 1–7. */}
-      <JobCardWorkflow workOrderId={id} user={user} currency={cur} mechanics={mechanics} workshopName={workshop?.name} onChanged={() => fetchOrder(true)}
-        version={`${order.status}|${order.mechanic_id}|${order.updated_at}|${order.customer_approved_at}`} range={range} />
-
-      <div className="od-progress-card od-extras">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a6b' }}>{t('orderDetail.inspections', 'Vehicle inspections')}</span>
-          {[['intake', 'intake_inspection_at', t('orderDetail.physical_inspection', 'Physical inspection')], ['joint', 'joint_inspection_at', t('orderDetail.joint_inspection', 'Joint inspection at handover')]].map(([type, col, label]) => (
-            <button key={type} className="od-insp-btn" onClick={() => navigate(`/work-orders/${id}/inspection?type=${type}`)}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 20, fontSize: 12, fontWeight: 600, border: '1px solid',
-                cursor: 'pointer', background: order[col] ? '#dcfce7' : '#eff6ff', color: order[col] ? '#16a34a' : '#1d4ed8', borderColor: order[col] ? '#bbf7d0' : '#bfdbfe' }}>
-              {order[col] ? <Check width={13} height={13} /> : <Eye width={13} height={13} />} {label}{order[col] ? ` · ${fmtDatetime(order[col])}` : ''}
-            </button>
-          ))}
-        </div>
-        {followUp && (
-          <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a6b' }}>Follow-up call</span>
-            <span style={{ fontSize: 12, color: '#64748b' }}>
-              {followUp.status === 'scheduled' && `Scheduled for ${fmtDatetime(followUp.scheduled_at)}`}
-              {followUp.status === 'attempted' && 'Attempted, no answer yet'}
-              {followUp.status === 'completed' && `Done ${fmtDatetime(followUp.completed_at)}`}
-              {followUp.status === 'skipped' && 'Skipped'}
+        <div className="odc-facts">
+          {woSummary ? <>
+            <span className="odc-fact is-money">
+              <b>{amountShown != null ? fmtAED(amountShown) : '·'}</b>
+              {parseFloat(order.total_amount) > 0 ? t('orderDetail.total_short', 'total')
+                : est ? (EST_WORDS[est.status] || est.status) : t('orderDetail.estimate_none', 'No estimate yet')}
             </span>
-            {['scheduled', 'attempted'].includes(followUp.status) && (
-              <>
-                <button onClick={() => updateFollowUp('attempted')} style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 14, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer' }}>Mark Attempted</button>
-                <button onClick={() => updateFollowUp('completed')} style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 14, border: '1px solid #bbf7d0', background: '#dcfce7', color: '#16a34a', cursor: 'pointer' }}>Mark Done</button>
-                <button onClick={() => updateFollowUp('skipped')} style={{ fontSize: 11, fontWeight: 600, padding: '4px 10px', borderRadius: 14, border: '1px solid #e2e8f0', background: '#fff', color: '#94a3b8', cursor: 'pointer' }}>Skip</button>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+            <span className="odc-fact"><b>{t('orderDetail.cards_n', { count: cards.length, defaultValue: cards.length === 1 ? '{{count}} job card' : '{{count}} job cards' })}</b>
+              {cards.length ? (cardsOpen ? t('orderDetail.cards_open', { n: cardsOpen, defaultValue: '{{n}} still open' }) : t('orderDetail.cards_done', 'All done')) : null}</span>
+          </> : (
+            <span className="odc-fact is-money"><b>{fmtAED(order.billing_basis === 'itemised' ? order.total_amount : order.service_fee)}</b>{t('orderDetail.total_short', 'total')}</span>
+          )}
+          <span className="odc-fact"><CreditCard width={13} height={13} /> {paymentLabel(t, order.payment_method)}</span>
+          <span className="odc-fact is-muted"><Clock width={13} height={13} /> {fmtDatetime(order.created_at)}</span>
+          {order.completed_at && <span className="odc-fact is-muted"><Check width={13} height={13} /> {t('orders.drawer.closed', 'Closed:')} {fmtDatetime(order.completed_at)}</span>}
+          {jobTypesOf(order).map(jt => <span key={jt} className="od-meta-chip type">{jobTypeLabel(jt)}</span>)}
+          {order.service_bay_name && <span className="od-meta-chip bay">{order.service_bay_name}</span>}
+        </div>
+      </header>
 
-      {/* ════════════════ TABS ════════════════ */}
-      <div className="od-tabs">
-        {[
-          { key:'overview', label:t('orderDetail.tab_details'), icon:Eye },
-          { key:'timeline', label:t('orderDetail.tab_timeline'), icon:Clock, badge:order.status_logs?.length||null },
-          { key:'items', label:t('orderDetail.tab_items'), icon:Box3dPoint, badge:order.items?.length||null },
-        ].map(tab => (
-          <button key={tab.key} className={`od-tab ${activeTab===tab.key?'active':''}`} onClick={() => setActiveTab(tab.key)}>
-            <tab.icon width={14} height={14} />
-            {tab.label}
-            {tab.badge && <span className="od-tab-badge">{tab.badge}</span>}
-          </button>
-        ))}
-      </div>
-
-      <div className="od-body">
-
-        {/* ════════════════ OVERVIEW ════════════════ */}
-        {activeTab === 'overview' && (
-          <>
-            {/* Customer + Vehicle */}
-            <div className="od-overview-grid">
-              <div className="od-card od-card-sender">
-                <div className="od-card-header"><div className="od-card-icon sender"><User width={16} height={16} /></div><h4>{t('orderDetail.section.customer', 'Customer')}</h4></div>
-                <div className="od-card-body">
-                  <InfoRow icon={User} label={t('orderDetail.name')} value={order.customer_name || order.customer_name_ref || order.company_name} />
-                  <InfoRow icon={Phone} label={t('orderDetail.phone')} value={customerPhone ? <span className="od-phone-row"><a className="mono" href={`tel:${customerPhone}`}>{customerPhone}</a><button className="wa-share-inline sm" onClick={sendWhatsApp} aria-label={t('orders.actions.share_whatsapp', 'Share via WhatsApp')}><WhatsAppIcon width={14} height={14} color="#fff" /></button></span> : null} />
-                  {order.customer_email && <InfoRow icon={User} label={t('orderDetail.email', 'Email')} value={order.customer_email} />}
-                </div>
-              </div>
-              <div className="od-card od-card-vehicle">
-                <div className="od-card-header"><div className="od-card-icon vehicle"><Wrench width={16} height={16} /></div><h4>{t('orderDetail.section.vehicle', 'Vehicle')}</h4></div>
-                <div className="od-card-body">
-                  {(order.vehicle_make || order.vehicle_model) ? (
-                    <>
-                      <InfoRow icon={Wrench} label={t('orderDetail.vehicle_make_model', 'Make / Model')} value={[order.vehicle_make, order.vehicle_model, order.vehicle_year].filter(Boolean).join(' ')} />
-                      {order.vehicle_plate_number && <InfoRow icon={Hashtag} label={t('orderDetail.plate', 'Plate')} value={order.vehicle_plate_number} mono />}
-                      {order.vehicle_color && <InfoRow icon={Box3dPoint} label={t('orderDetail.color', 'Color')} value={order.vehicle_color} />}
-                      {order.vehicle_vin && <InfoRow icon={Hashtag} label="VIN" value={order.vehicle_vin} mono />}
-                    </>
-                  ) : (
-                    <div style={{ fontSize: 13, color: '#94a3b8', padding: '8px 0' }}>{t('orderDetail.no_vehicle', 'No vehicle on this work order yet — add it in Step 2.')}</div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* WorkOrder Info + Financial + Technician */}
-            <div className="od-overview-grid three-col">
-              <div className="od-card">
-                <div className="od-card-header"><div className="od-card-icon info"><Page width={16} height={16} /></div><h4>{t('orderDetail.section.order_info')}</h4></div>
-                <div className="od-card-body">
-                  <InfoRow icon={Hashtag} label={t('orderDetail.order_num')} value={order.work_order_number} mono />
-                  <InfoRow icon={Box3dPoint} label={t('orderDetail.job_types', 'Job type')} value={jobTypesOf(order).map(jobTypeLabel).join(' · ') || '—'} />
-                  <InfoRow icon={Box3dPoint} label={t('orderDetail.parts_accepted', 'Parts accepted')}
-                    value={PART_CATEGORIES.filter(c => prefList(order.parts_preference).includes(c.value)).map(c => c.label).join(' · ') || '—'} />
-                  <InfoRow icon={CreditCard} label={t('orderDetail.payment')} value={paymentLabel(t, order.payment_method)} />
-                  {order.customer_name && <InfoRow icon={User} label={t('orderDetail.customer')} value={order.customer_name} />}
-                </div>
-              </div>
-
-              <div className="od-card od-card-financial">
-                <div className="od-card-header"><div className="od-card-icon financial"><DollarCircle width={16} height={16} /></div><h4>{t('orderDetail.section.financial')}</h4></div>
-                <div className="od-card-body">
-                  <div className="od-fin-rows">
-                    {/* Itemised job cards bill every line on the Items tab plus the
-                        service fee (cash_amount is kept equal to the items total);
-                        legacy ones bill service_fee alone. The platform commission,
-                        platform fee and "net payable to merchant" rows of the courier
-                        product are not shown: a workshop bills its own customer. */}
-                    {order.billing_basis === 'itemised' ? (
-                      <>
-                        <div className="od-fin-row"><span>{t('orderDetail.fin.items_total', { defaultValue: 'Parts & services' })}</span><span className="od-fin-amount">{fmtAED(order.cash_amount)}</span></div>
-                        {parseFloat(order.service_fee) > 0 && <div className="od-fin-row"><span>{t('orderDetail.fin.labour_fee', { defaultValue: 'Labour / service fee' })}</span><span className="od-fin-amount">{fmtAED(order.service_fee)}</span></div>}
-                      </>
-                    ) : (
-                      <div className="od-fin-row"><span>{t('orderDetail.fin.subtotal')}</span><span className="od-fin-amount">{fmtAED(order.service_fee)}</span></div>
-                    )}
-                    {parseFloat(order.discount) > 0 && <div className="od-fin-row discount"><span>{t('orderDetail.fin.discount')}</span><span>- {fmtAED(order.discount)}</span></div>}
-                    {parseFloat(order.vat_amount) > 0 && <div className="od-fin-row vat"><span>{t('orderDetail.fin.vat')} ({order.vat_rate}%)</span><span>{fmtAED(order.vat_amount)}</span></div>}
-                    <div className="od-fin-divider" />
-                    <div className="od-fin-row total"><span>{t('orderDetail.fin.total')}</span><span>{fmtAED(order.total_amount)}</span></div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="od-card">
-                <div className="od-card-header">
-                  <div className="od-card-icon mechanic"><Wrench width={16} height={16} /></div>
-                  <h4>{t('orderDetail.technician', 'Technician')}</h4>
-                  {canDo(user, 'job.assign') && ['pending','confirmed','assigned'].includes(order.status) && (
-                    <button className="od-card-action" onClick={() => { setAssignError(''); setShowReassign(v => !v); }}><EditPencil width={12} height={12} /> {order.mechanic_id ? t('orderDetail.reassign') : t('orderDetail.assign_mechanic')}</button>
-                  )}
-                </div>
-                <div className="od-card-body">
-                  {order.mechanic_name ? (
-                    <>
-                      <div className="od-mechanic-hero">
-                        <div className="od-mechanic-avatar">{order.mechanic_name.charAt(0).toUpperCase()}</div>
-                        <div>
-                          <div className="od-mechanic-name">{order.mechanic_name}</div>
-                          <div className="od-mechanic-vehicle">
-                            {order.mechanic_specialty ? fmtType(order.mechanic_specialty) : ''}
-                            {order.service_bay_name ? ` • ${order.service_bay_name}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      {/* The technician's number, to call them. The WhatsApp button
-                          that sat here sent them the customer's status message. */}
-                      {order.mechanic_phone && <InfoRow icon={Phone} label={t('orderDetail.phone')} value={<a className="mono" href={`tel:${order.mechanic_phone}`} dir="ltr">{order.mechanic_phone}</a>} />}
-                    </>
-                  ) : (
-                    <div className="od-no-mechanic-box"><Wrench width={24} height={24} /><span>{t("orderDetail.no_mechanic")}</span></div>
-                  )}
-                  {showReassign && (
-                    <div className="od-reassign-row">
-                      <select className="od-select" value={reassignMechanic} onChange={e => setReassignMechanic(e.target.value)}>
-                        <option value="">{t('orderDetail.select_mechanic')}</option>
-                        {mechanics.map(d => <option key={d.id} value={d.id}>{d.full_name}{d.specialty ? ` (${fmtType(d.specialty)})` : ''}{d.status === 'busy' ? ` ⚠ ${t('orders.mechanic_picker.status_busy', 'Busy')}` : ''}</option>)}
-                      </select>
-                      <button className="module-btn module-btn-primary sm" onClick={handleReassign} disabled={!reassignMechanic || reassigning}>{reassigning ? t('orderDetail.assigning') : t('orderDetail.confirm')}</button>
-                      <button className="module-btn module-btn-outline sm" onClick={() => setShowReassign(false)}>{t("common.cancel")}</button>
-                    </div>
-                  )}
-                  {showReassign && assignError && <div className="od-approval-error">{assignError}</div>}
-                </div>
-              </div>
-            </div>
-
-            {/* Notes + Status Update */}
-            <div className="od-overview-grid">
-              {(order.notes || order.description || order.special_instructions) && (
-                <div className="od-card">
-                  <div className="od-card-header"><div className="od-card-icon notes"><Notes width={16} height={16} /></div><h4>{t('orderDetail.section.notes')}</h4></div>
-                  <div className="od-card-body">
-                    {(() => {
-                      const parsed = parseSrcNotes(order.notes);
-                      if (parsed.kind === 'json' && parsed.entries.length > 0) {
-                        return (
-                          <div style={{ marginBottom: (order.description || order.special_instructions) ? 10 : 0 }}>
-                            <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                              {t('orderDetail.fin.migration_source', { defaultValue: 'Migration Info' })}
-                              {parsed.source && (
-                                <span style={{ fontSize: 9, fontWeight: 800, color: '#78350f', background: '#fde68a', padding: '1px 6px', borderRadius: 4, letterSpacing: '0.04em' }}>
-                                  {parsed.source}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', rowGap: 6, columnGap: 16 }}>
-                              {parsed.entries.map(([label, value]) => (
-                                <div key={label} style={{ fontSize: 12, color: '#334155' }}>
-                                  <span style={{ fontWeight: 700, color: '#64748b', marginInlineEnd: 4 }}>{label}:</span>
-                                  <span>{value}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (parsed.kind === 'text' || parsed.kind === 'json') {
-                        return parsed.text ? <p className="od-note-text">{parsed.text}</p> : null;
-                      }
-                      return null;
-                    })()}
-                    {order.description && <p className="od-note-text">{order.description}</p>}
-                    {order.special_instructions && <div className="od-note-warn"><WarningTriangle width={14} height={14} /> {order.special_instructions}</div>}
-                  </div>
-                </div>
-              )}
-              {order.billing_basis === 'itemised' && (order.customer_approved_at || !['completed', 'cancelled'].includes(order.status)) && (() => {
-                const approved = !!order.customer_approved_at;
-                const grown = approved && parseFloat(order.total_amount) > parseFloat(order.customer_approved_total || 0) + 0.004;
-                const open = !['completed', 'cancelled'].includes(order.status);
-                const via = { estimate: 'through the estimate link', in_person: 'in person', phone: 'by phone', written: 'in writing' }[order.customer_approval_channel] || order.customer_approval_channel;
+      {/* This job's records, on their tabs */}
+      {jobTab === 'job-cards' && !jobCardMode && <WorkOrderJobCards wf={wf} user={user} />}
+      {jobTab === 'estimates' && <EstimatesPanel wf={wf} money={fmtAED} user={user} />}
+      {jobTab === 'technical' && <TechnicalPanel wf={wf} user={user} />}
+      {jobTab === 'warranty' && <WarrantyPanel claims={claims} user={user} error={claimsError} />}
+      {jobTab === 'fleet' && <FleetIntakePanel wf={wf} user={user} />}
+      {jobTab === 'timeline' && (
+        <section className="wojc">
+          {!order.status_logs?.length ? <p className="jt-empty">{t('orderDetail.no_history')}</p> : (
+            <div className="od-timeline">
+              {order.status_logs.map((log, i) => {
+                const m = woTone(log.status); const Icon = m.icon; const isLast = i === order.status_logs.length - 1;
                 return (
-                  <div className="od-card">
-                    <div className="od-card-header"><div className="od-card-icon status"><ClipboardCheck width={16} height={16} /></div><h4>{t('orderDetail.customer_approval', { defaultValue: 'Customer approval' })}</h4></div>
-                    <div className="od-card-body">
-                      {approved ? (
-                        <div className={`od-approval ${grown ? 'od-approval-warn' : 'od-approval-ok'}`}>
-                          <div><b>{grown ? 'Extra work not yet approved' : '✓ Approved by the customer'}</b></div>
-                          <div>Agreed {via}{order.customer_approved_by_name ? ` (recorded by ${order.customer_approved_by_name})` : ''} on {new Date(order.customer_approved_at).toLocaleString()} — {fmtAED(order.customer_approved_total)}.</div>
-                          {order.customer_approval_note && <div className="od-approval-note">“{order.customer_approval_note}”</div>}
-                          {grown && <div>The job card is now {fmtAED(order.total_amount)}: {fmtAED(parseFloat(order.total_amount) - parseFloat(order.customer_approved_total))} more than the customer agreed. Get their approval for the extra work.</div>}
-                        </div>
-                      ) : (
-                        <div className="od-approval od-approval-warn">
-                          <div><b>Waiting for the customer's approval</b></div>
-                          <div>Work can't start on this job card until the customer's agreement to {fmtAED(order.total_amount)} is recorded.</div>
-                        </div>
-                      )}
-                      {open && (!approved || grown) && canDo(user, 'customer.approval') && (
-                        <div className="od-approval-form">
-                          <select className="od-note-input" value={approvalChannel} onChange={e => setApprovalChannel(e.target.value)}>
-                            <option value="in_person">Approved in person</option>
-                            <option value="phone">Approved by phone</option>
-                            <option value="written">Approved in writing</option>
-                          </select>
-                          <input type="text" className="od-note-input" placeholder="Note — who agreed, reference (optional)" value={approvalNote} onChange={e => setApprovalNote(e.target.value)} maxLength={500} />
-                          <button className="module-btn module-btn-primary" onClick={handleRecordApproval} disabled={savingApproval}>{savingApproval ? t('orderDetail.saving') : 'Record approval'}</button>
-                          {approvalError && <div className="od-approval-error">{approvalError}</div>}
-                        </div>
-                      )}
+                  <div key={log.id} className={`od-tl-item ${isLast ? 'latest' : ''}`}>
+                    <div className="od-tl-dot" style={{ background: m.color }}><Icon width={11} height={11} color="#fff" /></div>
+                    {!isLast && <div className="od-tl-line" />}
+                    <div className="od-tl-content">
+                      <div className="od-tl-header"><span className="od-tl-status" style={{ color: m.color }}>{woLabel(t, log.status)}</span><span className="od-tl-time">{fmtDatetime(log.created_at)}</span></div>
+                      {log.note && <p className="od-tl-note">{log.note}</p>}
+                      {log.changed_by_name && <span className="od-tl-by">{t('orderDetail.by')} {log.changed_by_name}</span>}
                     </div>
                   </div>
                 );
-              })()}
+              })}
+            </div>
+          )}
+        </section>
+      )}
+      {jobTab === 'items' && (
+        <section className="wojc">
+          {!order.items?.length ? <p className="jt-empty">{t('orderDetail.no_items')}</p> : (
+            <table className="od-items-table">
+              <thead><tr><th>{t('orderDetail.item')}</th><th>{t('orderDetail.qty')}</th><th>{t('orderDetail.unit_price')}</th><th>{t('orderDetail.notes')}</th></tr></thead>
+              <tbody>{order.items.map(item => (<tr key={item.id}><td className="od-item-name">{item.name}</td><td>{Number(item.quantity)}</td><td>{fmtAED(item.unit_price)}</td><td className="od-item-notes">{item.notes || '·'}</td></tr>))}</tbody>
+            </table>
+          )}
+        </section>
+      )}
 
-              {(mayCancel || mayReopen || overrides.length > 0) && (
-                <div className="od-card od-card-status">
-                  <div className="od-card-header"><div className="od-card-icon status"><ArrowRight width={16} height={16} /></div><h4>{t('orderDetail.update_status')}</h4></div>
-                  <div className="od-card-body">
-                    <p className="od-status-hint">{t('orderDetail.status_hint', 'The workflow above moves the job card from step to step. Here you can cancel it, or reopen it if it was cancelled.')}</p>
-                    <div className="od-status-actions">
-                      {mayCancel && (
-                        <button className={`od-status-btn ${newStatus==='cancelled'?'selected':''}`} style={{'--s-color':'#b91c1c','--s-bg':'#fee2e2'}} onClick={() => { setStatusError(''); setNewStatus(ns => ns==='cancelled'?'':'cancelled'); }}><Prohibition width={14} height={14} /> {t('orders.actions.cancel_order')}</button>
-                      )}
-                      {mayReopen && (
-                        <button className={`od-status-btn ${newStatus==='pending'?'selected':''}`} style={{'--s-color':'#334155','--s-bg':'#f1f5f9'}} onClick={() => { setStatusError(''); setNewStatus(ns => ns==='pending'?'':'pending'); }}><Undo width={14} height={14} /> {t('orders.reopen', 'Reopen')}</button>
-                      )}
-                    </div>
-                    {overrides.length > 0 && (
-                      <>
-                        <div className="od-status-sub">{t('orders.override_status', 'Override status')}</div>
-                        <div className="od-status-actions">
-                          {overrides.map(s => { const tone = woTone(s); const Icon = tone.icon; return (
-                            <button key={s} className={`od-status-btn ${newStatus===s?'selected':''}`} style={{'--s-color':tone.color,'--s-bg':tone.bg}} onClick={() => { setStatusError(''); setNewStatus(ns => ns===s?'':s); }}><Icon width={14} height={14} /> {woLabel(t, s)}</button>
-                          ); })}
-                        </div>
-                      </>
-                    )}
-                    {newStatus && (
-                      <div className="od-status-confirm">
-                        <input type="text" className="od-note-input" placeholder={t("orderDetail.add_note")} value={statusNote} onChange={e => setStatusNote(e.target.value)} />
-                        <button className="module-btn module-btn-primary" onClick={handleStatusUpdate} disabled={savingStatus}>{savingStatus ? t('orderDetail.saving') : actionLabel(newStatus)}</button>
-                      </div>
-                    )}
-                    {statusError && <div className="od-approval-error">{statusError}</div>}
-                  </div>
+      {/* ═══ The job (left) and its facts (right). The workflow stays mounted on every tab: it feeds them. ═══ */}
+      <div className="odc-layout" style={jobTab === mainTab ? undefined : { display: 'none' }}>
+        <div className="odc-main">
+          {!jobCardMode && <WorkOrderJobCards wf={wf} user={user} />}
+          <JobCardWorkflow workOrderId={id} user={user} currency={cur} mechanics={mechanics} workshopName={workshop?.name} onChanged={() => fetchOrder(true)}
+            version={`${order.status}|${order.mechanic_id}|${order.updated_at}|${order.customer_approved_at}`} range={range}
+            onData={setWf} collapseWhenDone={!jobCardMode} />
+          {/* Notes and the status actions sit under the job: the side column stays short. */}
+          <div className="odc-pair">
+          {(order.description || order.special_instructions || notesParsed.kind !== 'empty') && (
+            <section className="odc-box">
+              <h3 className="odc-h">{t('orderDetail.section.notes', 'Notes')}</h3>
+              {order.description && <p className="odc-note">{order.description}</p>}
+              {order.special_instructions && <p className="odc-note is-warn"><WarningTriangle width={13} height={13} /> {order.special_instructions}</p>}
+              {notesParsed.kind === 'text' && notesParsed.text && <p className="odc-note">{notesParsed.text}</p>}
+              {notesParsed.kind === 'json' && notesParsed.entries.length > 0 && (
+                <details className="odc-details">
+                  <summary>{t('orderDetail.fin.migration_source', { defaultValue: 'Migration Info' })}</summary>
+                  {notesParsed.entries.map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}
+                </details>
+              )}
+            </section>
+          )}
+          {(mayCancel || mayReopen || overrides.length > 0) && (
+            <section className="odc-box">
+              <h3 className="odc-h">{t('orderDetail.update_status')}</h3>
+              <div className="odc-status">
+                {mayCancel && <button className={`odc-sbtn is-bad${newStatus === 'cancelled' ? ' is-on' : ''}`} onClick={() => { setStatusError(''); setNewStatus(ns => (ns === 'cancelled' ? '' : 'cancelled')); }}><Prohibition width={13} height={13} /> {t('orders.actions.cancel_order')}</button>}
+                {mayReopen && <button className={`odc-sbtn${newStatus === 'pending' ? ' is-on' : ''}`} onClick={() => { setStatusError(''); setNewStatus(ns => (ns === 'pending' ? '' : 'pending')); }}><Undo width={13} height={13} /> {t('orders.reopen', 'Reopen')}</button>}
+                {overrides.length > 0 && (
+                  <select className="odc-select" value={overrides.includes(newStatus) ? newStatus : ''} onChange={e => { setStatusError(''); setNewStatus(e.target.value); }}
+                    aria-label={t('orders.override_status', 'Override status')}>
+                    <option value="">{t('orders.override_status', 'Override status')}…</option>
+                    {overrides.map(s => <option key={s} value={s}>{woLabel(t, s)}</option>)}
+                  </select>
+                )}
+              </div>
+              {newStatus && (
+                <div className="odc-status-confirm">
+                  <input type="text" className="od-note-input" placeholder={t('orderDetail.add_note')} value={statusNote} onChange={e => setStatusNote(e.target.value)} />
+                  <button className="module-btn module-btn-primary" onClick={handleStatusUpdate} disabled={savingStatus}>{savingStatus ? t('orderDetail.saving') : actionLabel(newStatus)}</button>
                 </div>
               )}
+              {statusError && <div className="od-approval-error">{statusError}</div>}
+            </section>
+          )}
+          </div>
+          {((order.photos && order.photos.length > 0) || order.completion_photo_url || order.signature_url) && (
+            <section className="wojc">
+              <h3 className="odc-h">{t('orderDetail.job_photos', 'Job photos')}</h3>
+              <div className="od-photo-grid">
+                {(order.photos?.length ? order.photos : order.completion_photo_url ? [{ id: 'c', photo_url: order.completion_photo_url }] : []).map(p => (
+                  <figure key={p.id} className="od-photo">
+                    <a href={p.photo_url} target="_blank" rel="noopener noreferrer"><img src={p.photo_url} alt={p.caption || t('orderDetail.job_photo', 'Job photo')} /></a>
+                    {p.caption && <figcaption>{p.caption}</figcaption>}
+                  </figure>
+                ))}
+              </div>
+              {order.signature_url && (
+                <a href={order.signature_url} target="_blank" rel="noopener noreferrer">
+                  <img className="od-signature" src={order.signature_url} alt={t('orderDetail.handover_signature', 'Customer signature at handover')} />
+                </a>
+              )}
+            </section>
+          )}
+        </div>
+
+        <aside className="odc-side">
+          <section className="odc-box">
+            <h3 className="odc-h">{t('orderDetail.section.customer_vehicle', 'Customer & vehicle')}</h3>
+            <Fact label={t('orderDetail.name')}>{order.customer_name || order.customer_name_ref || order.company_name}</Fact>
+            {order.entity_name && <Fact label={t('orderDetail.entity', 'Entity')}>{order.entity_name}</Fact>}
+            <Fact label={t('orderDetail.phone')}>{customerPhone ? (
+              <span className="od-phone-row"><a className="mono" href={`tel:${customerPhone}`} dir="ltr">{customerPhone}</a>
+                <button className="wa-share-inline sm" onClick={sendWhatsApp} aria-label={t('orders.actions.share_whatsapp', 'Share via WhatsApp')}><WhatsAppIcon width={13} height={13} color="#fff" /></button></span>
+            ) : null}</Fact>
+            <Fact label={t('orderDetail.email', 'Email')}>{order.customer_email && <span className="odc-trunc" title={order.customer_email}>{order.customer_email}</span>}</Fact>
+            <div className="odc-sep" />
+            {(order.vehicle_make || order.vehicle_model || order.vehicle_plate_number) ? <>
+              <Fact label={t('orderDetail.plate', 'Plate')}>{order.vehicle_plate_number && <span className="mono" dir="ltr">{order.vehicle_plate_number}</span>}</Fact>
+              <Fact label={t('orderDetail.vehicle_make_model', 'Make / Model')}>{[order.vehicle_make, order.vehicle_model, order.vehicle_year].filter(Boolean).join(' ')}</Fact>
+              <Fact label="VIN">{order.vehicle_vin && <span className="mono" dir="ltr">{order.vehicle_vin}</span>}</Fact>
+            </> : <p className="odc-muted">{t('orderDetail.no_vehicle', 'No vehicle on this work order yet — add it in Step 2.')}</p>}
+            <div className="odc-links">
+              {[['intake', 'intake_inspection_at', t('orderDetail.physical_inspection', 'Physical inspection')], ['joint', 'joint_inspection_at', t('orderDetail.joint_inspection_short', 'Handover inspection')]].map(([type, col, label]) => (
+                <button key={type} className={`odc-link${order[col] ? ' is-done' : ''}`} onClick={() => navigate(`/work-orders/${id}/inspection?type=${type}`)}
+                  title={order[col] ? fmtDatetime(order[col]) : undefined}>
+                  {order[col] ? <Check width={12} height={12} /> : <Eye width={12} height={12} />} {label}
+                </button>
+              ))}
             </div>
+          </section>
 
-            {/* Job photos and the customer's signature at handover. The
-                courier pickup / proof-of-delivery blocks are gone. */}
-            {((order.photos && order.photos.length > 0) || order.completion_photo_url || order.signature_url) && (
-              <div className="od-card">
-                <div className="od-card-header"><div className="od-card-icon notes"><Eye width={16} height={16} /></div><h4>{t('orderDetail.job_photos', 'Job photos')}</h4></div>
-                <div className="od-card-body">
-                  {order.photos && order.photos.length > 0 ? (
-                    <div className="od-photo-grid" style={{ marginBottom: order.signature_url ? 16 : 0 }}>
-                      {order.photos.map((p) => (
-                        <figure key={p.id} className="od-photo">
-                          <a href={p.photo_url} target="_blank" rel="noopener noreferrer">
-                            <img src={p.photo_url} alt={p.caption || t('orderDetail.job_photo', 'Job photo')} />
-                          </a>
-                          {p.caption && <figcaption>{p.caption}</figcaption>}
-                        </figure>
-                      ))}
-                    </div>
-                  ) : order.completion_photo_url && (
-                    <div className="od-photo-grid" style={{ marginBottom: order.signature_url ? 16 : 0 }}>
-                      <figure className="od-photo">
-                        <a href={order.completion_photo_url} target="_blank" rel="noopener noreferrer">
-                          <img src={order.completion_photo_url} alt={t('orderDetail.job_photo', 'Job photo')} />
-                        </a>
-                      </figure>
-                    </div>
-                  )}
-                  {order.signature_url && (
-                    <div>
-                      <div className="od-photo-title">{t('orderDetail.handover_signature', 'Customer signature at handover')}</div>
-                      <a href={order.signature_url} target="_blank" rel="noopener noreferrer">
-                        <img className="od-signature" src={order.signature_url} alt={t('orderDetail.handover_signature', 'Customer signature at handover')} />
-                      </a>
-                    </div>
-                  )}
-                </div>
-              </div>
+          <section className="odc-box">
+            <h3 className="odc-h">{t('orderDetail.section.job', 'Job')}</h3>
+            <Fact label={t('orderDetail.advisor', 'Service Advisor')}>{order.service_advisor_name}</Fact>
+            <Fact label={t('orderDetail.technician', 'Technician')}>{order.mechanic_name || <span className="odc-muted">{t('workflow.unassigned', 'Not assigned')}</span>}</Fact>
+            <Fact label={t('orderDetail.parts_accepted', 'Parts accepted')}>{PART_CATEGORIES.filter(c => prefList(order.parts_preference).includes(c.value)).map(c => c.label).join(' · ') || null}</Fact>
+            {order.billing_basis === 'itemised' && (
+              <Fact label={t('orderDetail.customer_approval', 'Customer approval')}>
+                {order.customer_approved_at
+                  ? <span className="odc-ok" title={`${approvedVia}, ${fmtDatetime(order.customer_approved_at)}`}>✓ {new Date(order.customer_approved_at).toLocaleDateString('en-AE', { day: '2-digit', month: 'short' })}</span>
+                  : <span className="odc-warn">{t('orderDetail.approval_waiting', 'Waiting for the customer')}</span>}
+              </Fact>
             )}
-          </>
-        )}
-
-        {/* ════════════════ TIMELINE ════════════════ */}
-        {activeTab === 'timeline' && (
-          <div className="od-timeline-wrap">
-            {!order.status_logs?.length ? <p className="od-empty-tab">{t("orderDetail.no_history")}</p> : (
-              <div className="od-timeline">
-                {order.status_logs.map((log, i) => {
-                  const m = woTone(log.status); const Icon = m.icon; const isLast = i===order.status_logs.length-1;
-                  return (
-                    <div key={log.id} className={`od-tl-item ${isLast?'latest':''}`}>
-                      <div className="od-tl-dot" style={{background:m.color}}><Icon width={11} height={11} color="#fff" /></div>
-                      {!isLast && <div className="od-tl-line" />}
-                      <div className="od-tl-content">
-                        <div className="od-tl-header"><span className="od-tl-status" style={{color:m.color}}>{woLabel(t, log.status)}</span><span className="od-tl-time">{fmtDatetime(log.created_at)}</span></div>
-                        {log.note && <p className="od-tl-note">{log.note}</p>}
-                        {log.changed_by_name && <span className="od-tl-by">{t('orderDetail.by')} {log.changed_by_name}</span>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            {followUp && (
+              <Fact label={t('orderDetail.follow_up', 'Follow-up call')}>
+                {followUp.status === 'scheduled' ? fmtDatetime(followUp.scheduled_at) : followUp.status === 'completed' ? `✓ ${fmtDatetime(followUp.completed_at)}` : followUp.status}
+                {['scheduled', 'attempted'].includes(followUp.status) && (
+                  <span className="odc-mini">
+                    <button onClick={() => updateFollowUp('completed')}>{t('orderDetail.fu_done', 'Done')}</button>
+                    <button onClick={() => updateFollowUp('attempted')}>{t('orderDetail.fu_no_answer', 'No answer')}</button>
+                    <button onClick={() => updateFollowUp('skipped')}>{t('orderDetail.fu_skip', 'Skip')}</button>
+                  </span>
+                )}
+              </Fact>
             )}
-          </div>
-        )}
+          </section>
 
-        {/* ════════════════ ITEMS ════════════════ */}
-        {activeTab === 'items' && (
-          <div className="od-items-wrap">
-            {!order.items?.length ? <p className="od-empty-tab">{t('orderDetail.no_items')}</p> : (
-              <table className="od-items-table">
-                <thead><tr><th>{t('orderDetail.item')}</th><th>{t('orderDetail.qty')}</th><th>{t('orderDetail.unit_price')}</th><th>{t('orderDetail.notes')}</th></tr></thead>
-                <tbody>{order.items.map(item => (<tr key={item.id}><td className="od-item-name">{item.name}</td><td>{Number(item.quantity)}</td><td>{fmtAED(item.unit_price)}</td><td className="od-item-notes">{item.notes||'—'}</td></tr>))}</tbody>
-              </table>
+          <section className="odc-box">
+            <h3 className="odc-h">{t('orderDetail.section.financial', 'Amounts')}</h3>
+            {order.billing_basis === 'itemised' ? <>
+              <Fact label={t('orderDetail.fin.items_total', { defaultValue: 'Parts & services' })}>{fmtAED(order.cash_amount)}</Fact>
+              {parseFloat(order.service_fee) > 0 && <Fact label={t('orderDetail.fin.labour_fee', { defaultValue: 'Labour / service fee' })}>{fmtAED(order.service_fee)}</Fact>}
+            </> : <Fact label={t('orderDetail.fin.subtotal')}>{fmtAED(order.service_fee)}</Fact>}
+            {parseFloat(order.discount) > 0 && <Fact label={t('orderDetail.fin.discount')}>- {fmtAED(order.discount)}</Fact>}
+            {parseFloat(order.vat_amount) > 0 && <Fact label={`${t('orderDetail.fin.vat')} (${order.vat_rate}%)`}>{fmtAED(order.vat_amount)}</Fact>}
+            <div className="odc-row is-total"><span className="odc-k">{t('orderDetail.fin.total')}</span><span className="odc-v">{fmtAED(order.total_amount)}</span></div>
+            {est && parseFloat(order.total_amount) <= 0 && (
+              <div className="odc-row"><span className="odc-k">{t('orderDetail.estimate_label', 'Estimate')}</span><span className="odc-v">{fmtAED(est.total_amount)} · {EST_WORDS[est.status] || est.status}</span></div>
             )}
-          </div>
-        )}
+          </section>
 
+
+        </aside>
       </div>
     </div>
   );

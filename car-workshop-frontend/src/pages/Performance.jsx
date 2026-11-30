@@ -181,7 +181,7 @@ export default function Performance() {
       <div className="perf-stats-grid">
         <div className="perf-stat-card primary">
           <div className="perf-stat-card-row">
-            <div className="perf-stat-icon" style={{ background: '#fff7ed', color: '#f97316' }}>
+            <div className="perf-stat-icon" style={{ background: '#fef4f1', color: '#cf3f26' }}>
               <StatsUpSquare width={22} height={22} />
             </div>
             <div className="perf-stat-body">
@@ -262,19 +262,19 @@ export default function Performance() {
           <div className="perf-sla-grid">
             <div className="perf-sla-card">
               <SLARing percent={kpis.onTimePct || 0}
-                color={(kpis.onTimePct||0) >= 85 ? '#16a34a' : (kpis.onTimePct||0) >= 60 ? '#f97316' : '#ef4444'} />
+                color={(kpis.onTimePct||0) >= 85 ? '#16a34a' : (kpis.onTimePct||0) >= 60 ? '#cf3f26' : '#ef4444'} />
               <div className="perf-sla-label">{t("performance.on_time_delivery")}</div>
               <div className="perf-sla-sub">{t('performance.sla_target_sub', { hours: slaTarget })} — {gradeLabel(kpis.onTimePct || 0)}</div>
             </div>
             <div className="perf-sla-card">
               <SLARing percent={kpis.firstAttemptPct || 0}
-                color={(kpis.firstAttemptPct||0) >= 85 ? '#16a34a' : (kpis.firstAttemptPct||0) >= 60 ? '#f97316' : '#ef4444'} />
+                color={(kpis.firstAttemptPct||0) >= 85 ? '#16a34a' : (kpis.firstAttemptPct||0) >= 60 ? '#cf3f26' : '#ef4444'} />
               <div className="perf-sla-label">{t('performance.sla.first_attempt')}</div>
               <div className="perf-sla-sub">{t('performance.sla_of_total', { delivered: kpis.delivered || 0, total: (kpis.delivered||0) + (kpis.failed||0) })} — {gradeLabel(kpis.firstAttemptPct || 0)}</div>
             </div>
             <div className="perf-sla-card">
               <SLARing percent={kpis.deliveryRate || 0}
-                color={(kpis.deliveryRate||0) >= 85 ? '#16a34a' : (kpis.deliveryRate||0) >= 60 ? '#f97316' : '#ef4444'} />
+                color={(kpis.deliveryRate||0) >= 85 ? '#16a34a' : (kpis.deliveryRate||0) >= 60 ? '#cf3f26' : '#ef4444'} />
               <div className="perf-sla-label">{t("performance.overall_rate")}</div>
               <div className="perf-sla-sub">{t('performance.sla_of_total', { delivered: kpis.delivered || 0, total: kpis.total || 0 })} — {gradeLabel(kpis.deliveryRate || 0)}</div>
             </div>
@@ -292,7 +292,7 @@ export default function Performance() {
           <div className="perf-charts-grid">
             <div className="perf-chart-card">
               <div className="perf-chart-title">
-                <StatsUpSquare width={16} height={16} style={{ color: '#f97316' }} />
+                <StatsUpSquare width={16} height={16} style={{ color: '#cf3f26' }} />
                 {t('performance.chart.status_dist')}
               </div>
               <div className="perf-chart-sub">{t("performance.subtitle")}</div>
@@ -311,7 +311,7 @@ export default function Performance() {
             </div>
             <div className="perf-chart-card">
               <div className="perf-chart-title">
-                <Wrench width={16} height={16} style={{ color: '#f97316' }} />
+                <Wrench width={16} height={16} style={{ color: '#cf3f26' }} />
                 {t('performance.chart.top_mechanics')}
               </div>
               <div className="perf-chart-sub">{t('performance.chart.top_mechanics_sub')}</div>

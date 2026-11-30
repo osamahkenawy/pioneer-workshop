@@ -19,6 +19,7 @@ import { syncWorkOrderFromJobCards } from '../lib/workflow-sync.js';
 import { parsePauseInput, timeStateFromLogs } from '../lib/status-labels.js';
 import { extractStatusToken } from '../lib/customer-link.js';
 import { jobCardGate, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
+import { emitIntegrationEvent } from '../lib/integrations-hub.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -859,7 +860,8 @@ async function technicianMayActOn(req, jc, capability = 'time.book') {
   return !!m && Number(jc.mechanic_id) === Number(m.id);
 }
 
-const QC_ROLES = ['supervisor', 'foreman', 'team_leader'];
+// The Quality Analyst first (client feedback, 27 Nov 2026, point 20).
+const QC_ROLES = ['quality_analyst', 'supervisor', 'foreman', 'team_leader'];
 
 // POST /api/job-cards/:id/time/start  { mechanic_id?, pause_other? }  — Start, or resume after Pause.
 // One clock per technician: with time running on another job card it answers
@@ -1008,7 +1010,7 @@ router.post('/:id/done', async (req, res) => {
 router.post('/:id/qc', async (req, res) => {
   try {
     if (!can(req.user, 'qc.perform')) {
-      return res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: 'The quality check is done by the Supervisor, Foreman or Team Leader.' });
+      return res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: 'The quality check is done by the Quality Analyst, Supervisor, Foreman or Team Leader.' });
     }
     const { checklist_items, overall_result, inspector_notes } = req.body;
     if (!Array.isArray(checklist_items) || !checklist_items.length || !['passed', 'failed'].includes(overall_result)) {
@@ -1071,12 +1073,63 @@ router.post('/:id/qc', async (req, res) => {
       reason: `Quality check ${overall_result} on ${jc.job_card_number}`,
     });
     await logAudit(req.workshopId, req.user.id, 'QC', 'job_cards', jc.id, 'qc_pending', { overall_result });
-    res.json({ success: true, message: overall_result === 'passed' ? 'Quality check passed' : 'Quality check failed — sent back for rework', new_status: newStatus, work_order: sync });
+    // Client feedback (27 Nov 2026), point 20: once every job card has passed,
+    // the invoice is raised and the Service Advisor sends it to the customer
+    // for approval.
+    let invoiceNumber = null;
+    if (overall_result === 'passed') invoiceNumber = await raiseInvoiceAfterQc({ workOrderId: jc.work_order_id, workshopId: req.workshopId, userId: req.user.id });
+    res.json({ success: true, message: overall_result === 'passed'
+      ? (invoiceNumber ? `Quality check passed — invoice ${invoiceNumber} raised for the customer's approval` : 'Quality check passed')
+      : 'Quality check failed — sent back to the Team Leader to reassign', new_status: newStatus, work_order: sync, invoice_number: invoiceNumber });
   } catch (err) {
     console.error('POST /job-cards/:id/qc error:', err);
     res.status(500).json({ success: false, message: 'Failed to submit QC' });
   }
 });
+
+/**
+ * After a passed quality check: when every job card of the work order has
+ * passed, raise its invoice (if there is none) and tell the Service Advisor
+ * to send it to the customer for approval (client feedback, 27 Nov 2026,
+ * point 20). Returns the invoice number when one was raised now. Never throws.
+ */
+async function raiseInvoiceAfterQc({ workOrderId, workshopId, userId }) {
+  try {
+    const cards = await query(
+      "SELECT status, stopped_at_inspection_at FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'",
+      [workOrderId, workshopId]);
+    const worked = cards.filter(c => !c.stopped_at_inspection_at);
+    if (!worked.length || !worked.every(c => ['qc_passed', 'ready_for_billing', 'billed'].includes(c.status))) return null;
+    // The invoice may already be there (raised as the job moved to ready);
+    // either way the Service Advisor is told to send it for approval.
+    const [existing] = await query("SELECT id FROM invoices WHERE work_order_id = ? AND workshop_id = ? AND status NOT IN ('void','cancelled') LIMIT 1", [workOrderId, workshopId]);
+    if (!existing) {
+      const { createInvoiceFromWorkOrder } = await import('./invoices.js');
+      await createInvoiceFromWorkOrder(workOrderId, workshopId, userId);
+    }
+    const [inv] = await query(
+      `SELECT i.invoice_number, i.sent_for_approval_at, i.customer_approved_at, wo.work_order_number, wo.service_advisor_id, wo.customer_name
+         FROM invoices i JOIN work_orders wo ON wo.id = i.work_order_id
+        WHERE i.work_order_id = ? AND i.workshop_id = ? AND i.status NOT IN ('void','cancelled') ORDER BY i.id DESC LIMIT 1`,
+      [workOrderId, workshopId]);
+    if (!inv || inv.sent_for_approval_at || inv.customer_approved_at) return null;
+    const msg = {
+      title: `Quality check passed: ${inv.work_order_number}`,
+      body: `Invoice ${inv.invoice_number} is raised — send it to ${inv.customer_name || 'the customer'} for approval.`,
+      link: `/job-cards/${workOrderId}`, orderId: workOrderId, icon: '🧾', type: 'workflow_invoice_raised',
+    };
+    if (inv.service_advisor_id) {
+      const { createInAppNotification } = await import('../lib/notify.js');
+      await createInAppNotification({ workshopId, userId: inv.service_advisor_id, ...msg });
+    } else {
+      await notifyGroups(workshopId, ['service_advisor'], { ...msg, exceptUserId: userId });
+    }
+    return inv.invoice_number;
+  } catch (err) {
+    console.error('[JobCards] invoice after QC failed:', err.message);
+    return null;
+  }
+}
 
 // POST /api/job-cards/:id/requisitions — raise a material requisition; the Store is notified
 // Body: { items: [{ description, part_number, quantity }], notes }
@@ -1108,6 +1161,8 @@ router.post('/:id/requisitions', async (req, res) => {
       link: '/store', orderId: jc.work_order_id, icon: '📦', type: `workflow_requisition_${r.insertId}`, exceptUserId: req.user.id,
     });
     await logAudit(req.workshopId, req.user.id, 'CREATE', 'material_requisitions', r.insertId, null, { req_number: reqNumber, job_card_id: jc.id });
+    // Integrations hub: the MRN goes to the parts vendor when that connector is on (fire-and-forget).
+    emitIntegrationEvent(req.workshopId, 'requisition.raised', { requisitionId: r.insertId });
     res.status(201).json({ success: true, requisitionId: r.insertId, req_number: reqNumber });
   } catch (err) {
     console.error('POST /job-cards/:id/requisitions error:', err);

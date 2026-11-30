@@ -2,13 +2,13 @@
    JobCardWorkflow — Steps 1–7 on the job card screen
    ═══════════════════════════════════════════════════════════════ */
 .wf {
-  --wf-navy: #1e3a6b;
+  --wf-navy: #244066;
   --wf-ink: #0f172a;
   --wf-muted: #64748b;
   --wf-line: #e2e8f0;
   --wf-soft: #f8fafc;
-  --wf-accent: #ea580c;
-  --wf-accent-soft: #fff7ed;
+  --wf-accent: #b9381f;
+  --wf-accent-soft: #fef4f1;
   --wf-good: #16a34a;
   --wf-good-soft: #dcfce7;
   --wf-bad: #dc2626;
@@ -65,8 +65,8 @@
 .wf-step.is-selected .wf-step-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--wf-accent); }
 
 /* next-action banner */
-.wf-next { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(90deg, var(--wf-accent-soft), #fff); border: 1px solid #fed7aa; margin-bottom: 14px; }
-.wf-next-who { flex-shrink: 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--wf-accent); background: #fff; border: 1px solid #fed7aa; border-radius: 20px; padding: 5px 11px; }
+.wf-next { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(90deg, var(--wf-accent-soft), #fff); border: 1px solid #fac8bf; margin-bottom: 14px; }
+.wf-next-who { flex-shrink: 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--wf-accent); background: #fff; border: 1px solid #fac8bf; border-radius: 20px; padding: 5px 11px; }
 .wf-next-text { flex: 1; font-size: 13.5px; font-weight: 600; color: #7c2d12; }
 
 /* panel */
@@ -111,7 +111,7 @@
 .wf-btn.primary:hover:not(:disabled) { filter: brightness(1.12); }
 /* Go on the next-step bar points at the button that does the step. */
 .wf-btn.wf-cue { animation: wfPulse 0.9s ease-out 2; }
-@media (prefers-reduced-motion: reduce) { .wf-btn.wf-cue { animation: none; outline: 2px solid var(--wf-orange, #ea580c); outline-offset: 2px; } }
+@media (prefers-reduced-motion: reduce) { .wf-btn.wf-cue { animation: none; outline: 2px solid var(--wf-orange, #b9381f); outline-offset: 2px; } }
 .wf-btn.ghost { background: #fff; color: var(--wf-ink); border-color: var(--wf-line); }
 .wf-btn.ghost:hover:not(:disabled) { border-color: #cbd5e1; background: var(--wf-soft); }
 .wf-btn.go { background: var(--wf-good); color: #fff; }
@@ -134,7 +134,7 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
 .wf-pill.bad { background: var(--wf-bad-soft); color: #991b1b; }
 .wf-pill.warn { background: var(--wf-warn-soft); color: var(--wf-warn); }
 .wf-pill.info { background: var(--wf-info-soft); color: var(--wf-info); }
-.wf-na { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; color: #9a3412; background: #ffedd5; border-radius: 6px; padding: 2px 7px; }
+.wf-na { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; color: #9a3412; background: #fde6e0; border-radius: 6px; padding: 2px 7px; }
 
 /* step 3 */
 .wf-jc-mini { display: flex; flex-direction: column; gap: 6px; }
@@ -152,7 +152,7 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
 .wf-table tfoot td { background: var(--wf-soft); font-weight: 700; color: var(--wf-muted); border-top: 1px solid var(--wf-line); }
 
 /* step 6 */
-.wf-inline-form { border: 1px dashed #fdba74; background: var(--wf-accent-soft); border-radius: 12px; padding: 12px; }
+.wf-inline-form { border: 1px dashed #f5a393; background: var(--wf-accent-soft); border-radius: 12px; padding: 12px; }
 .wf-inline-title { font-size: 13px; font-weight: 800; color: #7c2d12; margin-bottom: 8px; }
 .wf-assign { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; background: var(--wf-soft); }
 .wf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
@@ -237,6 +237,8 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
   .wf-step-sum { display: none; }
   .wf-head { flex-direction: column; align-items: flex-start; }
   .wf-meter-bar { width: 160px; }
+  /* the Work Order page's "Show steps" sits in the meter: wrap rather than overflow */
+  .wf-meter { flex-wrap: wrap; max-width: 100%; }
 }
 @media (max-width: 600px) {
   .wf-next { flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -270,15 +272,15 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* Step 4: job types (multi-select) */
 .wf-jobtypes { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
-.wf-jobtypes-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13px; color: #1e3a6b; }
+.wf-jobtypes-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 13px; color: #244066; }
 .wf-jobtypes-head span { font-size: 12px; color: #64748b; }
 .wf-jobtypes-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wf-jt-chip { height: 32px; padding: 0 12px; border-radius: 999px; border: 1.5px solid #e2e8f0; background: #fff; color: #334155; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.wf-jt-chip.on { border-color: #ea580c; background: #fff7ed; color: #c2410c; }
+.wf-jt-chip.on { border-color: #b9381f; background: #fef4f1; color: #a3311b; }
 
 /* Step 4: the technical inspection (Supervisor / Foreman), above the job types */
 .wf-ti { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
-.wf-ti-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #1e3a6b; }
+.wf-ti-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #244066; }
 .wf-ti .wf-note { margin: 6px 0 0; }
 .wf-ti .wf-row { margin-top: 10px; }
 
@@ -289,3 +291,18 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
 .wf-veh-inline { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .wf-veh-inline > .wf-btn { align-self: flex-start; }
 .wf-veh-inline .nwo-invalid { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .12); }
+
+/* History: the vehicle's and the entity's earlier jobs (client feedback, 27 Nov 2026, point 2) */
+.wf-hist { margin-top: 14px; border: 1px solid var(--ad-border-default, #e2e8f0); border-radius: 12px; background: #fff; }
+.wf-hist-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; cursor: pointer; text-align: start; }
+.wf-hist-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-hist-caret { margin-inline-start: auto; flex-shrink: 0; transition: transform 0.15s; }
+.wf-hist-caret.is-open { transform: rotate(90deg); }
+[dir="rtl"] .wf-hist-caret:not(.is-open) { transform: rotate(180deg); }
+.wf-hist-body { display: grid; gap: 14px; padding: 0 14px 14px; }
+.wf-hist-list { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.wf-hist-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--ad-bg-sunken, #f8fafc); font-size: 13px; }
+.wf-hist-num { font-weight: 600; color: var(--ad-text-primary, #0b1533); text-decoration: none; }
+.wf-hist-num:hover { text-decoration: underline; }
+.wf-hist-plate { padding: 0 6px; border: 1px solid #d97706; border-radius: 4px; font-size: 11px; font-weight: 700; }
+.wf-hist-desc { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ad-text-secondary, #475569); }

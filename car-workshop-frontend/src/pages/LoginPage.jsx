@@ -223,7 +223,7 @@ export default function LoginPage() {
           <div className="login-header">
             <div className="logo">
               <img src={logoSrc} alt={logoAlt} />
-              <span style={{ display: 'none', fontSize: 28, fontWeight: 800, color: '#1e3a6b' }}>{logoAlt}</span>
+              <span style={{ display: 'none', fontSize: 28, fontWeight: 800, color: '#244066' }}>{logoAlt}</span>
             </div>
           </div>
 
@@ -294,7 +294,7 @@ export default function LoginPage() {
 
               <p style={{ margin: '18px 0 0', fontSize: 13.5, color: '#475569', textAlign: 'center' }}>
                 {t('session.customer_question', 'Customer?')}{' '}
-                <Link to={PORTAL.login} style={{ color: '#1e3a6b', fontWeight: 700 }}>
+                <Link to={PORTAL.login} style={{ color: '#244066', fontWeight: 700 }}>
                   {t('session.customer_portal_link', 'Sign in to your portal')}
                 </Link>
               </p>

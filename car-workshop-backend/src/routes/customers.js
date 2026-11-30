@@ -4,6 +4,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { requireManager } from '../lib/access.js';
 import { requireCapability, isManagerRole, can } from '../lib/roles.js';
 import { logAudit } from '../lib/audit.js';
+import { isServiceAdvisor } from '../lib/workflow.js';
 import { stripMarkupFields, clampTextFields, stripMarkup } from '../lib/sanitize.js';
 import { sendNotificationEmail } from '../lib/email.js';
 import {
@@ -451,9 +452,11 @@ router.get('/entities', async (req, res) => {
   try {
     const all = req.query.all === '1' || req.query.all === 'true';
     const rows = await query(
-      `SELECT e.id, e.name, e.is_active,
-              (SELECT COUNT(*) FROM customers c WHERE c.entity_id = e.id AND c.workshop_id = e.workshop_id) AS customers
+      `SELECT e.id, e.name, e.is_active, e.advisor_user_id, u.full_name AS advisor_name,
+              (SELECT COUNT(*) FROM customers c WHERE c.entity_id = e.id AND c.workshop_id = e.workshop_id) AS customers,
+              (SELECT COUNT(*) FROM customer_entity_contacts k WHERE k.entity_id = e.id AND k.is_active = 1) AS contacts
          FROM customer_entities e
+         LEFT JOIN users u ON u.id = e.advisor_user_id
         WHERE e.workshop_id = ? ${all ? '' : 'AND e.is_active = 1'}
         ORDER BY e.name`, [req.workshopId]);
     return res.json({ success: true, data: rows, can_manage: isManagerRole(req.user) });
@@ -495,15 +498,125 @@ router.patch('/entities/:id', requireManager, async (req, res) => {
       sets.push('name = ?'); vals.push(name);
     }
     if (req.body?.is_active !== undefined) { sets.push('is_active = ?'); vals.push(truthy(req.body.is_active) ? 1 : 0); }
+    // The Service Advisor who looks after this entity's fleet (client feedback, 27 Nov 2026, point 3).
+    if (req.body?.advisor_user_id !== undefined) {
+      const advisorId = req.body.advisor_user_id ? Number(req.body.advisor_user_id) : null;
+      if (advisorId && !await isServiceAdvisor(advisorId, req.workshopId)) {
+        return res.status(400).json({ success: false, code: 'NOT_AN_ADVISOR', message: 'Choose an active Service Advisor.' });
+      }
+      sets.push('advisor_user_id = ?'); vals.push(advisorId);
+    }
     if (!sets.length) return res.status(400).json({ success: false, message: 'Nothing to change' });
     await execute(`UPDATE customer_entities SET ${sets.join(', ')} WHERE id = ?`, [...vals, e.id]);
     await logAudit({ workshopId: req.workshopId, userId: req.user?.id, action: 'UPDATE', entityType: 'customer_entities', entityId: e.id,
       oldValue: { name: e.name, is_active: e.is_active }, newValue: req.body, ip: req.ip });
-    const [row] = await query('SELECT id, name, is_active FROM customer_entities WHERE id = ?', [e.id]);
+    const [row] = await query(
+      `SELECT e.id, e.name, e.is_active, e.advisor_user_id, u.full_name AS advisor_name
+         FROM customer_entities e LEFT JOIN users u ON u.id = e.advisor_user_id WHERE e.id = ?`, [e.id]);
     return res.json({ success: true, data: row });
   } catch (err) {
     console.error('[Customers] update entity error:', err.message);
     return res.status(500).json({ success: false, message: 'Failed to update the entity' });
+  }
+});
+
+
+/* ── The people at an entity (client feedback, 27 Nov 2026, point 14) ───
+ * An internal customer's estimate (and invoice) can go to several of them.
+ *   GET    /entities/:id/contacts            the entity's contacts
+ *   POST   /entities/:id/contacts            { name, job_title?, email?, phone? }
+ *   PATCH  /entities/:id/contacts/:contactId the same fields, or is_active: false
+ *   GET    /:id/recipients                   who a customer's estimate can go to */
+const cleanContact = b => ({
+  name: String(b?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150),
+  job_title: String(b?.job_title ?? '').replace(/\s+/g, ' ').trim().slice(0, 100) || null,
+  email: String(b?.email ?? '').trim().toLowerCase().slice(0, 255) || null,
+  phone: String(b?.phone ?? '').replace(/[^\d+]/g, '').slice(0, 50) || null,
+});
+const contactProblem = c => (!c.name ? "Enter the person's name."
+  : c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email) ? 'The e-mail address is not valid.'
+  : !c.email && !c.phone ? 'Give an e-mail or a phone number.' : null);
+const mayEditContacts = (req, res, next) => (isManagerRole(req.user) || can(req.user, 'estimate.raise') || can(req.user, 'job.open')) ? next()
+  : res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: "Your role can't do this." });
+
+router.get('/entities/:id/contacts', async (req, res) => {
+  try {
+    const rows = await query(
+      `SELECT k.id, k.name, k.job_title, k.email, k.phone, k.is_active FROM customer_entity_contacts k
+         JOIN customer_entities e ON e.id = k.entity_id
+        WHERE k.entity_id = ? AND e.workshop_id = ? AND k.is_active = 1 ORDER BY k.name`, [req.params.id, req.workshopId]);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error('[Customers] entity contacts error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load the contacts' });
+  }
+});
+
+router.post('/entities/:id/contacts', mayEditContacts, async (req, res) => {
+  try {
+    const [e] = await query('SELECT id FROM customer_entities WHERE id = ? AND workshop_id = ?', [req.params.id, req.workshopId]);
+    if (!e) return res.status(404).json({ success: false, message: 'Entity not found' });
+    const c = cleanContact(req.body);
+    const problem = contactProblem(c);
+    if (problem) return res.status(400).json({ success: false, code: 'CONTACT_INVALID', message: problem });
+    const r = await execute(
+      'INSERT INTO customer_entity_contacts (workshop_id, entity_id, name, job_title, email, phone, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [req.workshopId, e.id, c.name, c.job_title, c.email, c.phone, req.user?.id || null]);
+    await logAudit({ workshopId: req.workshopId, userId: req.user?.id, action: 'CREATE', entityType: 'customer_entity_contacts', entityId: r.insertId, newValue: c, ip: req.ip });
+    res.status(201).json({ success: true, data: { id: r.insertId, ...c, is_active: 1 } });
+  } catch (err) {
+    console.error('[Customers] add contact error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to add the contact' });
+  }
+});
+
+router.patch('/entities/:id/contacts/:contactId', mayEditContacts, async (req, res) => {
+  try {
+    const [k] = await query(
+      `SELECT k.* FROM customer_entity_contacts k JOIN customer_entities e ON e.id = k.entity_id
+        WHERE k.id = ? AND k.entity_id = ? AND e.workshop_id = ?`, [req.params.contactId, req.params.id, req.workshopId]);
+    if (!k) return res.status(404).json({ success: false, message: 'Contact not found' });
+    if (req.body?.is_active === false || req.body?.is_active === 0) {
+      await execute('UPDATE customer_entity_contacts SET is_active = 0 WHERE id = ?', [k.id]);
+      return res.json({ success: true, message: 'Removed' });
+    }
+    const c = cleanContact({ ...k, ...req.body });
+    const problem = contactProblem(c);
+    if (problem) return res.status(400).json({ success: false, code: 'CONTACT_INVALID', message: problem });
+    await execute('UPDATE customer_entity_contacts SET name = ?, job_title = ?, email = ?, phone = ? WHERE id = ?',
+      [c.name, c.job_title, c.email, c.phone, k.id]);
+    res.json({ success: true, data: { id: k.id, ...c, is_active: 1 } });
+  } catch (err) {
+    console.error('[Customers] update contact error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to update the contact' });
+  }
+});
+
+// GET /api/customers/:id/recipients — the customer's own e-mail and phone,
+// then the people at their entity (an internal account), for sending an
+// estimate or an invoice to several of them.
+router.get('/:id/recipients', async (req, res) => {
+  try {
+    const [c] = await query(
+      `SELECT c.id, c.full_name, c.email, c.phone, c.entity_id, e.name AS entity_name
+         FROM customers c LEFT JOIN customer_entities e ON e.id = c.entity_id
+        WHERE c.id = ? AND c.workshop_id = ?`, [req.params.id, req.workshopId]);
+    if (!c) return res.status(404).json({ success: false, message: 'Customer not found' });
+    const people = c.entity_id ? await query(
+      'SELECT id, name, job_title, email, phone FROM customer_entity_contacts WHERE entity_id = ? AND is_active = 1 ORDER BY name', [c.entity_id]) : [];
+    res.json({
+      success: true,
+      data: {
+        entity: c.entity_id ? { id: c.entity_id, name: c.entity_name } : null,
+        recipients: [
+          { key: 'customer', name: c.full_name, job_title: null, email: c.email || null, phone: c.phone || null, is_customer: true },
+          ...people.map(p => ({ key: `contact-${p.id}`, name: p.name, job_title: p.job_title, email: p.email, phone: p.phone, is_customer: false })),
+        ],
+      },
+    });
+  } catch (err) {
+    console.error('[Customers] recipients error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load the recipients' });
   }
 });
 

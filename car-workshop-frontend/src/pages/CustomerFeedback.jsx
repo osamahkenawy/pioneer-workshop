@@ -59,7 +59,7 @@ const SHOW_ALL_RESPONSES = true;    // per-response table — re-enabled: every
                                     // submission has to be visible individually,
                                     // not only inside the aggregate scores
 
-const NAVY   = '#1e3a6b';
+const NAVY   = '#244066';
 const TEAL   = '#0d6273';
 const GREEN  = '#16a34a';
 const AMBER  = '#d97706';
@@ -196,7 +196,7 @@ export default function CustomerFeedback() {
     const QR = QRCodeModule.default || QRCodeModule;
     QR.toCanvas(qrCanvasRef.current, qrModal, {
       width: 224, margin: 2,
-      color: { dark: '#1e3a6b', light: '#ffffff' },
+      color: { dark: '#244066', light: '#ffffff' },
     }).catch(console.error);
   }, [qrModal]);
 
@@ -445,7 +445,7 @@ export default function CustomerFeedback() {
       {!SHOW_FILTERS && (filters.category || filters.branch || filters.flagged) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
           margin: '0 0 14px', padding: '10px 14px', borderRadius: 9,
-          background: '#eef5ff', border: '1px solid #d6e4fb', fontSize: 13, color: '#1e3a6b' }}>
+          background: '#eef5ff', border: '1px solid #d6e4fb', fontSize: 13, color: '#244066' }}>
           <span>
             {t('customerFeedback.filtered_to')}{' '}
             <strong>
@@ -460,7 +460,7 @@ export default function CustomerFeedback() {
             onClick={() => setFilters({ from: '', to: '', branch: '', category: '', flagged: '' })}
             style={{ marginInlineStart: 'auto', border: '1px solid #c7dbf8', background: '#fff',
               borderRadius: 7, padding: '5px 11px', fontSize: 12.5, fontWeight: 600,
-              color: '#1e3a6b', cursor: 'pointer' }}>
+              color: '#244066', cursor: 'pointer' }}>
             {t('customerFeedback.show_all')}
           </button>
         </div>
@@ -891,7 +891,7 @@ export default function CustomerFeedback() {
             })}
 
             {detail.is_flagged === 1 && !detail.followed_up_at && (
-              <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 9,
+              <div style={{ background: '#fef4f1', border: '1px solid #fac8bf', borderRadius: 9,
                 padding: '11px 13px', marginTop: 6 }}>
                 <div style={{ fontSize: 12.5, color: '#9a3412', marginBottom: 9 }}>
                   {t('customerFeedback.detail_flagged')}
@@ -902,7 +902,7 @@ export default function CustomerFeedback() {
                   placeholder={t('customerFeedback.detail_outcome_placeholder')}
                   rows={3}
                   style={{ width: '100%', boxSizing: 'border-box', marginBottom: 9, padding: '9px 11px',
-                    border: '1px solid #fed7aa', borderRadius: 8, fontSize: 13, fontFamily: 'inherit',
+                    border: '1px solid #fac8bf', borderRadius: 8, fontSize: 13, fontFamily: 'inherit',
                     resize: 'vertical', background: '#fff' }}
                 />
                 <button onClick={() => markFollowedUp(detail.id, followUpNote)} style={st.primaryBtn}>

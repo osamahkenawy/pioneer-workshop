@@ -37,7 +37,7 @@
 }
 .prc-stat-blue   { background: #dbeafe; color: #2563eb; }
 .prc-stat-green  { background: #dcfce7; color: #16a34a; }
-.prc-stat-orange { background: #ffedd5; color: #ea580c; }
+.prc-stat-orange { background: #fde6e0; color: #b9381f; }
 .prc-stat-purple { background: #ede9fe; color: #7c3aed; }
 .prc-stat-emerald{ background: #d1fae5; color: #059669; }
 .prc-stat-value {
@@ -84,7 +84,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: linear-gradient(135deg, #1e3a6b 0%, #1a3050 100%);
+  background: linear-gradient(135deg, #244066 0%, #1a3050 100%);
   color: #fff;
   border: none;
   border-radius: 10px;
@@ -124,10 +124,10 @@
   transition: all .15s;
   border-radius: 8px 8px 0 0;
 }
-.prc-tab:hover { color: #1e3a6b; background: #f1f5f9; }
+.prc-tab:hover { color: #244066; background: #f1f5f9; }
 .prc-tab-active {
-  color: #1e3a6b;
-  border-bottom-color: #1e3a6b;
+  color: #244066;
+  border-bottom-color: #244066;
   background: #f0f4fa;
 }
 .prc-tab-badge {
@@ -174,7 +174,7 @@
   outline: none;
 }
 .prc-filter-item select:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   box-shadow: 0 0 0 2px rgba(36,64,102,.12);
 }
 .prc-bulk-actions {
@@ -190,7 +190,7 @@
 .prc-bulk-count {
   font-size: 0.78rem;
   font-weight: 600;
-  color: #1e3a6b;
+  color: #244066;
   padding: 4px 10px;
   background: #e0e7ff;
   border-radius: 6px;
@@ -241,7 +241,7 @@
 .prc-spinner {
   width: 18px; height: 18px;
   border: 2px solid #e2e8f0;
-  border-top-color: #1e3a6b;
+  border-top-color: #244066;
   border-radius: 50%;
   animation: prc-spin .6s linear infinite;
   display: inline-block;
@@ -298,7 +298,7 @@
 
 .prc-checkbox {
   width: 15px; height: 15px;
-  accent-color: #1e3a6b;
+  accent-color: #244066;
   cursor: pointer;
 }
 
@@ -382,7 +382,7 @@
   cursor: pointer;
   transition: all 0.15s;
 }
-.prc-act-btn:hover { background: #f0f4fa; border-color: #1e3a6b; color: #1e3a6b; }
+.prc-act-btn:hover { background: #f0f4fa; border-color: #244066; color: #244066; }
 .prc-act-btn.delete:hover { background: #fee2e2; border-color: #ef4444; color: #ef4444; }
 
 /* ── Modal ─────────────────────────────────────────────── */
@@ -470,7 +470,7 @@
 .prc-form-preview-value {
   font-size: 1.25rem;
   font-weight: 800;
-  color: #1e3a6b;
+  color: #244066;
 }
 
 /* ── Form Grid ─────────────────────────────────────────── */
@@ -513,7 +513,7 @@
 }
 .prc-form-field input:focus,
 .prc-form-field select:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   box-shadow: 0 0 0 3px rgba(36,64,102,.1);
 }
 .prc-input-error {
@@ -534,7 +534,7 @@
   align-items: center;
   gap: 8px;
 }
-.prc-form-toggle input { accent-color: #1e3a6b; }
+.prc-form-toggle input { accent-color: #244066; }
 .prc-form-toggle label {
   font-size: 0.82rem;
   font-weight: 600;
@@ -565,7 +565,7 @@
   padding: 10px 24px;
   border: none;
   border-radius: 8px;
-  background: linear-gradient(135deg, #1e3a6b 0%, #1a3050 100%);
+  background: linear-gradient(135deg, #244066 0%, #1a3050 100%);
   color: #fff;
   font-weight: 600;
   font-size: 0.82rem;
@@ -612,7 +612,7 @@
   display: flex; align-items: center; justify-content: center;
   background: #f0f4fa;
   border-radius: 9px;
-  color: #1e3a6b;
+  color: #244066;
 }
 .prc-calc-header h3 {
   margin: 0;
@@ -648,7 +648,7 @@
 }
 .prc-calc-field input:focus,
 .prc-calc-field select:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   box-shadow: 0 0 0 3px rgba(36,64,102,.1);
 }
 .prc-calc-row {
@@ -666,13 +666,13 @@
   font-weight: 600;
   color: #334155;
 }
-.prc-cod-check input { accent-color: #1e3a6b; }
+.prc-cod-check input { accent-color: #244066; }
 .prc-calc-btn {
   width: 100%;
   padding: 12px;
   border: none;
   border-radius: 10px;
-  background: linear-gradient(135deg, #1e3a6b, #1a3050);
+  background: linear-gradient(135deg, #244066, #1a3050);
   color: #fff;
   font-weight: 700;
   font-size: 0.88rem;
@@ -712,7 +712,7 @@
 .prc-calc-result-value {
   font-size: 2.2rem;
   font-weight: 900;
-  color: #1e3a6b;
+  color: #244066;
   letter-spacing: -0.02em;
 }
 .prc-calc-result-free {
@@ -769,7 +769,7 @@
   gap: 5px;
   margin-top: 10px;
   font-size: 0.72rem;
-  color: #ea580c;
+  color: #b9381f;
   font-weight: 600;
 }
 .prc-calc-placeholder {

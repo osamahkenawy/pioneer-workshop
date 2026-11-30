@@ -40,8 +40,8 @@ import { sendNotificationEmail } from '../lib/email.js';
 import { createInAppNotification } from '../lib/notify.js';
 import { estimateApprovalLimiter } from '../lib/rate-limits.js';
 import {
-  notifyGroups, onWorkApproved, summariseEstimatePricing, PART_CATEGORIES, PART_CATEGORY_LABEL, categoryColumns,
-  partsPreference, formatOfPreference, partOptions, effectivePartOption, partLineUnpriced, hasCategoryPricing, UNPRICED_PART_SQL,
+  notifyGroups, onWorkApproved, summariseEstimatePricing, PART_CATEGORIES, PART_CATEGORY_LABEL, categoryColumns, convertToMainJobCard,
+  partsPreference, linePreference, formatOfPreference, partOptions, effectivePartOption, partLineUnpriced, hasCategoryPricing, UNPRICED_PART_SQL,
 } from '../lib/workflow.js';
 import { jobCardGate, openJobCardIfReady } from '../lib/physical-inspection.js';
 import { can, requireCapability, isManagerRole } from '../lib/roles.js';
@@ -120,6 +120,16 @@ function preferenceFromBody(v) {
 }
 const PREFERENCE_REQUIRED = 'Choose the customer’s parts preference: Genuine, After-Market and/or Used (at least one).';
 
+/**
+ * The job part types sent with the lines (client feedback, 30 Nov 2026: one
+ * part type per job): the estimate's preference is then the types its jobs
+ * use. null when no line carries one (the preference is sent as before).
+ */
+function preferenceFromJobTypes(lines) {
+  const types = new Set((Array.isArray(lines) ? lines : []).map(l => l?.part_type).filter(c => PART_CATEGORIES.includes(c)));
+  return types.size ? PART_CATEGORIES.filter(c => types.has(c)) : null;
+}
+
 /** "Genuine and Used" */
 function categoryWords(pref) {
   const names = pref.map(c => PART_CATEGORY_LABEL[c]);
@@ -131,7 +141,8 @@ function categoryWords(pref) {
  * and the offered category is outside the preference. Otherwise its flags
  * are cleared (and, when the category is not asked for, its prices).
  */
-function tidyAlternative(row, pref) {
+function tidyAlternative(row, estimatePref) {
+  const pref = linePreference(row, estimatePref);
   const alt = row.alternative_option;
   if (!alt) return row;
   const anyUnavailable = pref.some(c => Number(row[categoryColumns(c).available]) === 0 && row[categoryColumns(c).available] !== null);
@@ -190,6 +201,9 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
     let unitPrice = isFixedFee ? fixedFee.amount : Number(l.unit_price) || 0;
     let pricing = emptyPricing();
     let partOption = PART_CATEGORIES.includes(l.part_option) ? l.part_option : (old?.part_option || null);
+    // The job's part type (30 Nov 2026): the Store prices that type only.
+    const partType = isFixedFee ? null : PART_CATEGORIES.includes(l.part_type) ? l.part_type : (old?.part_type || null);
+    const linePref = partType ? [partType] : pref;
     if (type === 'parts') {
       if (old) {
         for (const f of Object.keys(pricing)) pricing[f] = old[f] ?? null;
@@ -199,7 +213,7 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
       }
       if (mayPriceParts && CATEGORY_FIELDS.some(f => l[f] !== undefined)) {
         // Per category sent; a category (or a delivery date) not sent keeps its value.
-        for (const c of pref) {
+        for (const c of linePref) {
           const col = categoryColumns(c);
           if (l[col.price] === undefined && l[col.available] === undefined) continue;
           const price = numOrNull(l[col.price]);
@@ -211,8 +225,8 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
         }
         pricing.priced_by = user?.id || null; pricing.priced_at = new Date();
       }
-      tidyAlternative(pricing, pref);
-      unitPrice = countedPartPrice({ ...pricing, part_option: partOption }, pref, unitPrice);
+      tidyAlternative({ ...pricing, part_type: partType }, linePref);
+      unitPrice = countedPartPrice({ ...pricing, part_option: partOption, part_type: partType }, linePref, unitPrice);
     } else if (type === 'labour' && !mayPriceLabour && !isFixedFee) {
       // Labour is priced by the Service Advisor (Step 5).
       unitPrice = old ? (Number(old.unit_price) || 0) : 0;
@@ -226,9 +240,9 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
           aftermarket_price, aftermarket_available, aftermarket_expected_date,
           used_price, used_available, used_expected_date,
           genuine_part_number, aftermarket_part_number, used_part_number,
-          part_option, alternative_option, alternative_for, alternative_approved, priced_by, priced_at, discount_pct,
+          part_option, part_type, alternative_option, alternative_for, alternative_approved, priced_by, priced_at, discount_pct,
           payer_direction, insurance_ref, warranty_ref, urgency, customer_status, sort_order, is_fixed_fee)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [estimateId, workshopId, type, l.operation_id || null,
        isFixedFee ? fixedFee.label : l.description,
        isFixedFee ? fixedFee.label : (l.job_name ? String(l.job_name).trim().slice(0, 200) : null) || null,
@@ -238,7 +252,7 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
        pricing.aftermarket_price, pricing.aftermarket_available, pricing.aftermarket_expected_date,
        pricing.used_price, pricing.used_available, pricing.used_expected_date,
        pricing.genuine_part_number, pricing.aftermarket_part_number, pricing.used_part_number,
-       partOption, pricing.alternative_option, pricing.alternative_for, pricing.alternative_approved,
+       partOption, partType, pricing.alternative_option, pricing.alternative_for, pricing.alternative_approved,
        pricing.priced_by, pricing.priced_at,
        parseFloat(l.discount_pct || 0), l.payer_direction || 'customer',
        l.insurance_ref || null, l.warranty_ref || null,
@@ -395,6 +409,19 @@ async function raiseCheck(wo, workshopId, wanted = null) {
   if (!gate.internal && !gate.jobCardOpen) {
     return { ok: false, status: 409, code: 'PHYSICAL_INSPECTION_REQUIRED',
       message: 'Do the physical inspection with the customer first — the job card opens when they acknowledge it.' };
+  }
+  // Client feedback (27 Nov 2026): an internal job's card opens once the
+  // vehicle is received (point 4); a job stopped at the inspection has no
+  // estimate (point 5).
+  if (gate.internal && !gate.jobCardOpen) {
+    return { ok: false, status: 409, code: 'VEHICLE_NOT_RECEIVED',
+      message: 'Mark the vehicle received first — the Inspection job card opens then, and the technical inspection follows.' };
+  }
+  const [stoppedCard] = await query(
+    "SELECT job_card_number FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND parent_job_card_id IS NULL AND status <> 'cancelled' AND stopped_at_inspection_at IS NOT NULL LIMIT 1",
+    [wo.id, workshopId]);
+  if (stoppedCard) {
+    return { ok: false, status: 409, code: 'STOPPED_AT_INSPECTION', message: `This job stopped at the Inspection job card ${stoppedCard.job_card_number}.` };
   }
   // The estimate follows the completed technical inspection.
   const technical = await technicalInspectionOf(wo.id, workshopId);
@@ -1132,40 +1159,44 @@ function estimateMessage(est, lines, pref) {
   const shown = lines.filter(l => l.line_type !== 'discount');
   const pricing = summariseEstimatePricing(shown, pref);
   const categoryParts = shown.some(l => l.line_type === 'parts' && hasCategoryPricing(l));
-  const several = categoryParts && pref.length > 1;
+  // Each job with its own part type (30 Nov 2026): one price per job, the type beside it.
+  const perJob = !!pricing.per_job_type;
+  const several = categoryParts && pref.length > 1 && !perJob;
+  const typeOf = ls => ls.find(l => PART_CATEGORIES.includes(l.part_type))?.part_type || null;
   const optionText = (o, qty) => `${PART_CATEGORY_LABEL[o.option]} ${aed(o.price * qty)}${o.expected_date ? ` (expected ${shortDate(o.expected_date)})` : ''}`;
 
   const td = 'padding:6px 0;vertical-align:top;';
-  const rows = shown.map(l => {
+  // One row per job, with its total (client feedback, 27 Nov 2026, point 13:
+  // nothing else on the estimate the customer is sent — no part numbers,
+  // dates or urgency). With several part types the customer chooses on the page.
+  const byJob = new Map();
+  for (const l of shown) {
+    const k = String(l.job_name || l.description || 'Job').trim() || 'Job';
+    if (!byJob.has(k)) byJob.set(k, []);
+    byJob.get(k).push(l);
+  }
+  const jobTotal = ls => ls.reduce((sum, l) => {
     const qty = Number(l.quantity) || 1;
-    const name = `${esc(l.description)}${qty !== 1 ? ` × ${qty}` : ''}`;
-    if (l.line_type !== 'parts' || !hasCategoryPricing(l)) {
-      return `<tr><td style="${td}">${name}</td><td style="${td}text-align:right;white-space:nowrap;">${aed(l.line_total ?? qty * Number(l.unit_price || 0))}</td></tr>`;
-    }
-    const { requested, alternative } = partOptions(l, pref);
-    const notes = [];
-    if (several) notes.push(requested.map(o => (o.usable ? optionText(o, qty) : `${PART_CATEGORY_LABEL[o.option]}: not available`)).join(' · '));
-    else if (!requested[0]?.usable) notes.push(`${PART_CATEGORY_LABEL[pref[0]]}: not available`);
-    else if (requested[0].expected_date) notes.push(`Expected ${shortDate(requested[0].expected_date)}`);
-    if (alternative) notes.push(`Alternative offered — ${optionText(alternative, qty)}, needs your approval`);
-    const amount = several ? '' : requested[0]?.usable ? aed(requested[0].price * qty) : '—';
-    return `<tr><td style="${td}">${name}${notes.map(n => `<div style="font-size:12.5px;color:#64748b;">${esc(n)}</div>`).join('')}</td>` +
-      `<td style="${td}text-align:right;white-space:nowrap;">${amount}</td></tr>`;
-  }).join('');
+    if (l.line_type !== 'parts' || !hasCategoryPricing(l)) return sum + Number(l.line_total ?? qty * Number(l.unit_price || 0));
+    const first = partOptions(l, pref).requested[0];
+    return sum + (first?.usable ? first.price * qty : 0);
+  }, 0);
+  const rows = [...byJob.entries()].map(([job, ls]) =>
+    `<tr><td style="${td}">${esc(job)}${perJob && typeOf(ls) ? ` <span style="color:#64748b;">· ${PART_CATEGORY_LABEL[typeOf(ls)]} parts</span>` : ''}</td><td style="${td}text-align:right;white-space:nowrap;">${several ? '' : aed(jobTotal(ls))}</td></tr>`).join('');
   const strong = 'padding-top:10px;font-weight:700;';
   const totals = several
     ? pref.map(c => `<tr><td style="${strong}">Total with ${PART_CATEGORY_LABEL[c]} parts (incl. VAT)</td><td style="${strong}text-align:right;">${aed(pricing.totals[c] * vat)}</td></tr>`).join('')
     : `<tr><td style="${strong}">Total (incl. VAT)</td><td style="${strong}text-align:right;">${aed(est.total_amount)}</td></tr>`;
   const alts = pricing.alternatives.length;
   const notesAfter = [
-    categoryParts ? `Parts priced in ${categoryWords(pref)}${several ? ' — choose for each part on the next page' : ''}.` : null,
+    categoryParts && !perJob ? `Parts priced in ${categoryWords(pref)}${several ? ' — choose for each part on the next page' : ''}.` : null,
     alts ? `${alts} part${alts > 1 ? 's are' : ' is'} not available as you asked; an alternative is offered for your approval.` : null,
   ].filter(Boolean).map(n => `<p style="margin:12px 0 0;color:#64748b;font-size:13px;">${esc(n)}</p>`).join('');
   const html = `<table style="width:100%;margin-top:14px;border-collapse:collapse;font-size:14px;">${rows}${totals}</table>${notesAfter}`;
 
   const totalText = several
     ? `parts priced in ${categoryWords(pref)}: ${pref.map(c => `${PART_CATEGORY_LABEL[c]} ${aed(pricing.totals[c] * vat)}`).join(' / ')} incl. VAT`
-    : `${aed(est.total_amount)} incl. VAT${categoryParts ? `, ${categoryWords(pref)} parts` : ''}`;
+    : `${aed(est.total_amount)} incl. VAT${categoryParts && !perJob ? `, ${categoryWords(pref)} parts` : ''}`;
   // A supplementary estimate: extra work at a fixed cost, approved with the customer's consent.
   const text = isSupplementary(est)
     ? `Additional work${est.vehicle_plate ? ` on ${est.vehicle_plate}` : ''}: supplementary estimate ${est.estimate_number}` +
@@ -1472,7 +1503,7 @@ router.post('/', requireCapability('estimate.raise'), async (req, res) => {
     }
     // The customer's parts preference: as sent, else as they asked at the
     // enquiry / work order (client review, 2 Nov 2026), else the default.
-    let pref = preferenceFromBody(req.body.parts_preference);
+    let pref = preferenceFromJobTypes(req.body.lines) || preferenceFromBody(req.body.parts_preference);
     if (pref && !pref.length) return res.status(400).json({ success: false, code: 'PARTS_PREFERENCE_REQUIRED', message: PREFERENCE_REQUIRED });
 
     // Quote stage of the CRM cycle: an estimate raised from an enquiry.
@@ -1603,6 +1634,11 @@ router.post('/', requireCapability('estimate.raise'), async (req, res) => {
     const totals = await recalcEstimateTotals(estimateId);
     if (enquiry && !supplementary) await markEnquiryQuoted({ workshopId: req.workshopId, enquiryId: enquiry.id, amount: totals.total_amount, userId: req.user?.id });
 
+    // The estimate is raised on the Main job card: the Inspection job card is
+    // converted now if the advisor did not do it first (client feedback,
+    // 27 Nov 2026, point 5).
+    await convertToMainJobCard({ workOrderId: intakeWo.id, workshopId: req.workshopId, userId: req.user?.id || null });
+
     // Step 5: the Storekeeper prices the parts.
     const savedLines = await query('SELECT * FROM estimate_lines WHERE estimate_id = ?', [estimateId]);
     const unpriced = savedLines.filter(l => partLineUnpriced(l, pref)).length;
@@ -1643,7 +1679,7 @@ router.put('/:id', requireCapability('estimate.raise'), async (req, res) => {
     const vat_rate = parseFloat(req.body.vat_rate || est.vat_rate || 5);
     // The customer's parts preference may change with the edit; a category
     // added to it goes back to the Store.
-    const sentPref = preferenceFromBody(req.body.parts_preference);
+    const sentPref = preferenceFromJobTypes(lines) || preferenceFromBody(req.body.parts_preference);
     if (sentPref && !sentPref.length) return res.status(400).json({ success: false, code: 'PARTS_PREFERENCE_REQUIRED', message: PREFERENCE_REQUIRED });
     const oldPref = partsPreference(est);
     const pref = sentPref || oldPref;
@@ -1822,7 +1858,8 @@ router.patch('/:id/lines/:lineId/pricing', async (req, res) => {
     if (!line) return res.status(404).json({ success: false, message: 'Line not found' });
     if (line.line_type !== 'parts') return res.status(400).json({ success: false, message: 'Only parts lines are priced by the Store; labour is priced by the Service Advisor.' });
 
-    const pref = partsPreference(est);
+    // The line's job part type when it has one (30 Nov 2026), else the estimate's preference.
+    const pref = linePreference(line, partsPreference(est));
     const b = req.body || {};
     const bad = message => res.status(400).json({ success: false, message });
     const row = { ...line };
@@ -1833,6 +1870,10 @@ router.patch('/:id/lines/:lineId/pricing', async (req, res) => {
       const sent = [col.price, col.available, col.expected, col.partNumber].some(f => b[f] !== undefined);
       if (!sent) continue;
       if (!pref.includes(c)) {
+        // A job with its own part type (30 Nov 2026) is priced in that type.
+        if (PART_CATEGORIES.includes(line.part_type)) {
+          return bad(`This job's part type is ${PART_CATEGORY_LABEL[line.part_type]}: price it in ${PART_CATEGORY_LABEL[line.part_type]}, or mark it not available and offer ${PART_CATEGORY_LABEL[c]} as an alternative.`);
+        }
         return bad(`The customer did not ask for ${PART_CATEGORY_LABEL[c]} parts — offer it as an alternative when a requested type is not available.`);
       }
       if (b[col.price] !== undefined && b[col.price] !== null && b[col.price] !== '' && numOrNull(b[col.price]) == null) {
@@ -1945,11 +1986,13 @@ router.post('/:id/send', requireCapability('estimate.raise'), async (req, res) =
     // The old Format 1/2/3 (body `format`) still narrows it to Genuine and/or
     // After-Market when those were asked for; otherwise it is ignored.
     let pref = partsPreference(est);
-    const narrowed = FORMAT_PREFERENCE[req.body.format];
-    if (narrowed && narrowed.every(c => pref.includes(c))) pref = narrowed;
-
     // Step 5 order: parts priced by the Store, labour by the advisor, then send.
     const priceCheck = await query('SELECT * FROM estimate_lines WHERE estimate_id = ?', [est.id]);
+    // Jobs with their own part type (30 Nov 2026) go out as raised: the
+    // preference stays the types the jobs use, whatever format was sent.
+    const jobTyped = priceCheck.some(l => PART_CATEGORIES.includes(l.part_type));
+    const narrowed = jobTyped ? null : FORMAT_PREFERENCE[req.body.format];
+    if (narrowed && narrowed.every(c => pref.includes(c))) pref = narrowed;
     const unpricedParts = priceCheck.filter(l => partLineUnpriced(l, pref)).length;
     if (unpricedParts) {
       return res.status(409).json({ success: false, code: 'PARTS_NOT_PRICED',
@@ -1998,7 +2041,12 @@ router.post('/:id/send', requireCapability('estimate.raise'), async (req, res) =
       const [cust] = await query('SELECT email FROM customers WHERE id = ?', [est.customer_id]);
       customerEmail = cust?.email || '';
     }
-    if (channel === 'email' && !customerEmail) {
+    // Several people at the customer's entity (client feedback, 27 Nov 2026,
+    // point 14): body.emails / body.phones; else the one address above.
+    const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+    const emails = [...new Set((Array.isArray(req.body.emails) && req.body.emails.length ? req.body.emails : [customerEmail])
+      .map(e => String(e || '').trim().toLowerCase()).filter(validEmail))].slice(0, 20);
+    if (channel === 'email' && !emails.length) {
       return res.status(400).json({ success: false, message: 'No email on file for this customer — send it by WhatsApp, or pass an email.' });
     }
 
@@ -2039,20 +2087,22 @@ router.post('/:id/send', requireCapability('estimate.raise'), async (req, res) =
     const approvalUrl = estimateApprovalUrl(token);
     if (channel === 'whatsapp') {
       const [cust] = est.customer_id ? await query('SELECT phone FROM customers WHERE id = ?', [est.customer_id]) : [];
-      const phone = String(req.body.phone || cust?.phone || '').replace(/[^\d]/g, '');
-      const text = `${message.text} Please review and approve each item here: ${approvalUrl}`;
+      const phones = [...new Set((Array.isArray(req.body.phones) && req.body.phones.length ? req.body.phones : [req.body.phone || cust?.phone || ''])
+        .map(p => String(p || '').replace(/[^\d]/g, '')))].filter((p, i, a) => p || a.length === 1).slice(0, 20);
+      const text = `${message.text} Please review and approve each job here: ${approvalUrl}`;
       await logAudit({
         workshopId: req.workshopId, userId: req.user?.id, action: 'SEND', entityType: 'service_estimates',
-        entityId: req.params.id, oldValue: est.status, newValue: { channel: 'whatsapp', parts_preference: pref },
+        entityId: req.params.id, oldValue: est.status, newValue: { channel: 'whatsapp', parts_preference: pref, to: phones.length },
       });
+      const links = phones.map(p => ({ phone: p, url: `https://wa.me/${p}?text=${encodeURIComponent(text)}` }));
       return res.json({
         success: true, message: 'Ready to send on WhatsApp', approval_url: approvalUrl, format, parts_preference: pref,
-        whatsapp_url: `https://wa.me/${phone}?text=${encodeURIComponent(text)}`,
+        whatsapp_url: links[0]?.url, whatsapp_urls: links,
       });
     }
 
-    const sent = await sendNotificationEmail({
-      to: customerEmail,
+    const sendOne = to => sendNotificationEmail({
+      to,
       tenantId: req.workshopId,
       ...(isSupplementary(est) ? {
         subject: `Supplementary estimate ${est.estimate_number} — additional work, your consent needed`,
@@ -2064,12 +2114,16 @@ router.post('/:id/send', requireCapability('estimate.raise'), async (req, res) =
         subject: `Estimate ${est.estimate_number} — approval needed`,
         title: 'Your service estimate is ready',
         body: `We've prepared an estimate for ${est.vehicle_plate ? `your vehicle (${esc(est.vehicle_plate)})` : 'your vehicle'}. ` +
-          `Please review each item and approve or reject it before we begin any work.${message.html}`,
+          `Please approve or reject each job before we begin any work.${message.html}`,
       }),
       ctaText: 'Review and approve',
       ctaUrl: approvalUrl,
       expiryNote: 'This link expires in 7 days.',
-    });
+    }).catch(() => null);
+    const sentTo = [];
+    for (const to of emails) { const r = await sendOne(to); if (r?.success) sentTo.push(to); }
+    const sent = { success: sentTo.length > 0 };
+    customerEmail = sentTo.join(', ');
     // No SMTP, or the server refused it: say so. The link above stays live,
     // so the advisor can send it by WhatsApp or copy it instead.
     if (!sent?.success) {
@@ -2316,12 +2370,12 @@ publicRouter.get('/:token', estimateApprovalLimiter, async (req, res) => {
     // `options`: the requested categories and the alternative (if any).
     const pref = partsPreference(est);
     const lines = await query(
-      `SELECT id, line_type, description, job_name, part_number, quantity, unit_price,
-              discount_pct, line_total, customer_status, urgency,
+      `SELECT id, line_type, description, job_name, quantity, unit_price,
+              discount_pct, line_total, customer_status,
               genuine_price, genuine_available, genuine_expected_date,
               aftermarket_price, aftermarket_available, aftermarket_expected_date,
               used_price, used_available, used_expected_date,
-              part_option, alternative_option, alternative_for, alternative_approved
+              part_option, part_type, alternative_option, alternative_for, alternative_approved
          FROM estimate_lines WHERE estimate_id = ? ORDER BY sort_order, id`,
       [est.id]
     );
@@ -2334,6 +2388,8 @@ publicRouter.get('/:token', estimateApprovalLimiter, async (req, res) => {
       ? await query('SELECT estimate_number FROM service_estimates WHERE id = ?', [est.parent_estimate_id]) : [];
     const consents = supplementary
       ? await query('SELECT amount, consent_name, created_at FROM estimate_consents WHERE estimate_id = ? ORDER BY id', [est.id]) : [];
+    // The terms and conditions the customer accepts with their decision (point 15).
+    const terms = await estimateTerms(est.workshop_id);
 
     res.json({
       success: true,
@@ -2364,6 +2420,7 @@ publicRouter.get('/:token', estimateApprovalLimiter, async (req, res) => {
       totals_by_type: pricing.totals,
       alternatives: pricing.alternatives,
       consents: consents.map(c => ({ amount: c.amount, name: c.consent_name, at: c.created_at })),
+      terms: { text: terms, accepted_at: est.terms_accepted_at || null, accepted_name: est.terms_accepted_name || null },
     });
   } catch (err) {
     console.error('GET /public/estimates/:token error:', err);
@@ -2435,6 +2492,98 @@ publicRouter.post('/:token/decide-bulk', estimateApprovalLimiter, async (req, re
     res.status(500).json({ success: false, message: 'Failed to record the decisions' });
   }
 });
+
+/**
+ * POST /api/public/estimates/:token/submit — the customer's decision on the
+ * whole estimate (client feedback, 27 Nov 2026, point 15): every job approved
+ * or rejected as a whole, nothing left open, and the terms and conditions
+ * accepted with their name.
+ * Body: { decisions: { lineId: 'approved'|'rejected' }, part_options, name,
+ *         reason, accept_terms: true, consent (a supplementary estimate) }.
+ */
+publicRouter.post('/:token/submit', estimateApprovalLimiter, async (req, res) => {
+  try {
+    const est = await loadByToken(req.params.token, res);
+    if (!est) return;
+    const { decisions, part_options, name, reason, consent, accept_terms } = req.body || {};
+    if (accept_terms !== true) return res.status(400).json({ success: false, code: 'TERMS_REQUIRED', message: 'Please accept the terms and conditions.' });
+    const who = publicName(name);
+    if (!who || who.length < 2) return res.status(400).json({ success: false, code: 'NAME_REQUIRED', message: 'Please type your full name.' });
+    const dec = decisions && typeof decisions === 'object' && !Array.isArray(decisions) ? decisions : {};
+    const pending = await query(
+      "SELECT id, line_type, job_name, description FROM estimate_lines WHERE estimate_id = ? AND customer_status = 'pending'", [est.id]);
+    const work = pending.filter(l => l.line_type !== 'discount');
+    const jobOf = l => String(l.job_name || l.description || 'Job').trim() || 'Job';
+    const missing = [...new Set(work.filter(l => !['approved', 'rejected'].includes(dec[l.id])).map(jobOf))];
+    if (missing.length) {
+      return res.status(400).json({ success: false, code: 'DECIDE_ALL_JOBS', jobs: missing,
+        message: `Approve or reject every job before you submit — still open: ${missing.join(', ')}.` });
+    }
+    // A job is approved or rejected as a whole.
+    const byJob = new Map();
+    for (const l of work) { const k = jobOf(l); byJob.set(k, (byJob.get(k) || new Set()).add(dec[l.id])); }
+    const mixed = [...byJob.entries()].filter(([, set]) => set.size > 1).map(([k]) => k);
+    if (mixed.length) return res.status(400).json({ success: false, code: 'JOB_MIXED', message: `Approve or reject each job as a whole: ${mixed.join(', ')}.` });
+
+    const options = {};
+    if (part_options && typeof part_options === 'object' && !Array.isArray(part_options)) {
+      for (const [k, v] of Object.entries(part_options)) if (PART_CATEGORIES.includes(v)) options[Number(k)] = v;
+    }
+    const anyApproved = work.some(l => dec[l.id] === 'approved');
+    // A discount follows the decision: kept when any work is approved.
+    const discountIds = pending.filter(l => l.line_type === 'discount').map(l => l.id);
+    const approveIds = [...work.filter(l => dec[l.id] === 'approved').map(l => l.id), ...(anyApproved ? discountIds : [])];
+    const rejectIds = [...work.filter(l => dec[l.id] === 'rejected').map(l => l.id), ...(anyApproved ? [] : discountIds)];
+    const responder = { channel: 'email', name: who };
+    let result = null;
+    if (approveIds.length) {
+      result = await applyDecisions({ estimateId: est.id, workshopId: est.workshop_id, decision: 'approved', lineIds: approveIds,
+        partOptions: options, responder, consent, ip: req.ip, userAgent: req.get('user-agent') });
+      if (!result.ok) return res.status(result.status).json(publicRefusal(result));
+    }
+    if (rejectIds.length) {
+      result = await applyDecisions({ estimateId: est.id, workshopId: est.workshop_id, decision: 'rejected', lineIds: rejectIds,
+        responder, reason, ip: req.ip, userAgent: req.get('user-agent') });
+      if (!result.ok) return res.status(result.status).json(publicRefusal(result));
+    }
+    await execute('UPDATE service_estimates SET terms_accepted_at = NOW(), terms_accepted_name = ? WHERE id = ?', [who, est.id]);
+    // The customer has decided every job and accepted the terms, so the jobs
+    // they approved go ahead now — a partial approval no longer waits for
+    // the advisor to confirm it (point 15; the parts follow, point 17).
+    if (result?.estimate_status === 'partially_approved') {
+      const [fresh] = await query('SELECT * FROM service_estimates WHERE id = ?', [est.id]);
+      if (fresh && !fresh.work_order_id) {
+        const converted = await convertEstimateToWorkOrder(fresh, est.workshop_id);
+        if (converted) {
+          result = { ...result, work_order_id: converted.workOrderId, work_order_number: converted.wo_number,
+            added_to_job: converted.added_to_job, job_card_number: converted.job_card_number };
+          await notifyEstimateOutcome({
+            estimateId: est.id, workshopId: est.workshop_id, outcome: 'approved', workOrderId: converted.workOrderId, wo_number: converted.wo_number,
+            addedToJob: converted.added_to_job, jobCardNumber: converted.job_card_number,
+          });
+        }
+      }
+    }
+    res.json(result ? { ...publicDecided(result), decided: approveIds.length + rejectIds.length } : { success: true, decided: 0 });
+  } catch (err) {
+    console.error('POST /public/estimates/:token/submit error:', err);
+    res.status(500).json({ success: false, message: 'Failed to record your decision' });
+  }
+});
+
+/** The workshop's estimate terms and conditions (Settings → Estimates), else the standard wording. */
+export const DEFAULT_ESTIMATE_TERMS = [
+  'Only the jobs you approve are carried out, at the prices shown (VAT included).',
+  'Jobs you reject are not carried out. The workshop is not responsible for faults that come from work you declined.',
+  'Any further work found during the repair is only carried out after you approve it.',
+  'Replaced parts are disposed of by the workshop unless you ask for them when you approve.',
+  'The vehicle is released once the invoice is approved and settled.',
+].join('\n');
+async function estimateTerms(workshopId) {
+  const [row] = await query("SELECT `value` FROM settings WHERE workshop_id = ? AND `key` = 'estimate_terms'", [workshopId]);
+  const text = String(row?.value ?? '').trim();
+  return text || DEFAULT_ESTIMATE_TERMS;
+}
 
 /** The name a customer typed on the public page, tidied (null when blank). */
 const publicName = v => (typeof v === 'string' ? (stripMarkup(v, 200) || '').replace(/\s+/g, ' ').trim() || null : null);

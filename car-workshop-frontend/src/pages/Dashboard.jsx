@@ -1,647 +1,347 @@
-import { useState, useEffect, useContext, useCallback, useRef } from 'react';
+/*
+ * Dashboard. Layout: Figma "Traseallo Admin Dashboard — Redesign" → Dashboard ·
+ * populated (9:2): greeting and period, five number cards, the week as bars,
+ * recent work orders, and on the right the team right now and the workshop by
+ * step. Traseallo admin look (admin-tokens.css). Data: GET /stats?period=week|month|all.
+ */
+import { useState, useEffect, useContext, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import Loader, { DashboardSkeleton } from '../components/Loader';
 import {
-  Chart as ChartJS,
-  CategoryScale, LinearScale, PointElement, LineElement,
-  BarElement, ArcElement, Title, Tooltip, Legend, Filler
-} from 'chart.js';
-import { Line, Doughnut, Bar } from 'react-chartjs-2';
-import { 
-  Package, Check, WarningTriangle, DollarCircle,
-  Clock, MapPin, StatUp, StatDown, ArrowRight, Plus, Activity,
-  Timer, Refresh, Settings, Wrench, Page, ClipboardCheck, Group, Truck, User
+  Plus, ArrowRight, ClipboardCheck, Garage, Clock, CheckCircle, Group,
 } from 'iconoir-react';
 import { AuthContext } from '../context/AuthContext';
 import api from '../lib/api';
 import { fmtCurrency } from '../utils/currency';
-import './Dashboard.css';
-import './DashboardHome.css';
 import MyTasks from '../components/workflow/MyTasks';
+import { DashboardSkeleton } from '../components/Loader';
 import { canDo, hasModule } from '../lib/permissions';
-import { woDisplayKey, woLabel, WO_DISPLAY_KEYS, WO_STATUSES } from '../lib/statusLabels';
+import { woLabel, woTone, woDisplayKey } from '../lib/statusLabels';
+import './Dashboard.css';
+import './Home.css';
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement,
-  BarElement, ArcElement, Title, Tooltip, Legend, Filler);
+const REFRESH_MS = 60000;
+const PERIODS = ['week', 'month', 'all'];
 
-const AUTO_REFRESH_MS = 30000; // 30 seconds
+const num = (v) => Number(v || 0);
+const fmtInt = (v) => num(v).toLocaleString('en-AE');
 
-/* Charts use the app's typeface and the page's muted ink (DashboardHome.css). */
-const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-const INK_MUTED = '#64748b';
-const GRID = '#eef2f6';
-const TOOLTIP = { backgroundColor: '#0f172a', cornerRadius: 8, padding: 10, titleFont: { family: FONT, size: 12, weight: '600' }, bodyFont: { family: FONT, size: 12 } };
-
-/** One KPI tile: icon + label, the figure, then a line or two of context. */
-function Kpi({ icon: Icon, tone, label, value, unit, delta, children }) {
-  return (
-    <div className={`dsh-kpi tone-${tone}`}>
-      <div className="dsh-kpi-top">
-        <span className="dsh-kpi-icon" aria-hidden="true"><Icon width={16} height={16} strokeWidth={1.8} /></span>
-        <span className="dsh-kpi-label">{label}</span>
-      </div>
-      <div className="dsh-kpi-value">{value}{unit && <small>{unit}</small>}</div>
-      {delta}
-      {children && <div className="dsh-kpi-meta">{children}</div>}
-    </div>
-  );
+function greetingKey(date = new Date()) {
+  const h = date.getHours();
+  if (h < 12) return ['ui.home.morning', 'Good morning, {{name}}'];
+  if (h < 17) return ['ui.home.afternoon', 'Good afternoon, {{name}}'];
+  return ['ui.home.evening', 'Good evening, {{name}}'];
 }
 
-/* Chart colours per workshop stage (lib/statusLabels.js display keys); the
-   words come from woLabel. Brighter than the chip tones so slices read on
-   the white card. */
-const STAGE_COLORS = {
-  checked_in: '#64748b', inspected: '#0ea5e9', approved: '#6366f1', assigned: '#8b5cf6', in_work: '#3b82f6',
-  quality_check: '#a855f7', ready: '#f97316', closed: '#22c55e', cancelled: '#94a3b8',
-};
+function Delta({ value }) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
+  const v = Math.round(Number(value));
+  const cls = v > 0 ? 'up' : v < 0 ? 'down' : '';
+  return <span className={`eh-delta ${cls}`}>{v > 0 ? '+' : ''}{v}%</span>;
+}
 
-const WIDGET_DEFS = [
-  { key: 'metrics',      label: 'dashboard.widgets.metrics' },
-  { key: 'charts',       label: 'dashboard.widgets.charts' },
-  { key: 'hourly',       label: 'dashboard.widgets.hourly' },
-  { key: 'service_bays',        label: 'dashboard.widgets.service_bays' },
-  { key: 'mechanics',      label: 'dashboard.widgets.mechanics' },
-  { key: 'recent',       label: 'dashboard.widgets.recent' },
-];
-const DEFAULT_VISIBLE = () => WIDGET_DEFS.reduce((acc, w) => ({ ...acc, [w.key]: true }), {});
-const STORAGE_KEY = 'dashboard_widgets';
-const loadWidgets = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || DEFAULT_VISIBLE(); } catch { return DEFAULT_VISIBLE(); } };
+function Kpi({ to, label, Icon, value, chip, chipTone = '', foot }) {
+  const body = (
+    <>
+      <span className="eh-kpi-top">
+        <span className="eh-kpi-label">{label}</span>
+        <Icon width={18} height={18} strokeWidth={1.6} aria-hidden="true" />
+      </span>
+      <span className="eh-kpi-value">{value}</span>
+      <span className="eh-kpi-foot">
+        {chip !== undefined && chip !== null && (typeof chip === 'object' ? chip : <span className={`eh-delta ${chipTone}`}>{chip}</span>)}
+        {foot && <span>{foot}</span>}
+      </span>
+    </>
+  );
+  return to ? <Link to={to} className="eh-kpi">{body}</Link> : <div className="eh-kpi">{body}</div>;
+}
+
+/** Opened vs completed per day: completed in the brand dark, the rest light; today in orange */
+function WeekBars({ days, locale, t, granularity = 'day' }) {
+  const max = Math.max(1, ...days.map(d => num(d.orders)));
+  const step = Math.max(1, Math.ceil(max / 4));
+  const top = step * 4;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  return (
+    <>
+      <div className="eh-legend">
+        <span><i style={{ background: 'var(--ad-chart-1)' }} />{t('ui.home.completed', 'Completed')}</span>
+        <span><i style={{ background: 'var(--neutral-200)' }} />{t('ui.home.open_still', 'Opened, not completed')}</span>
+      </div>
+      <div className="eh-chart">
+        <div className="eh-yaxis" aria-hidden="true">
+          {[4, 3, 2, 1, 0].map(i => <span key={i}>{step * i}</span>)}
+        </div>
+        <div className="eh-plot">
+          <div className="eh-gridlines" aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <i key={i} />)}</div>
+          {days.map(d => {
+            const iso = String(d.date).slice(0, 10);
+            const opened = num(d.orders);
+            const done = Math.min(opened, num(d.delivered));
+            const rest = opened - done;
+            const isToday = iso === todayIso || (iso.length === 7 && todayIso.startsWith(iso));
+            const when = new Date(`${iso.length === 7 ? `${iso}-15` : iso}T12:00:00`);
+            const day = granularity === 'month' ? when.toLocaleDateString(locale, { month: 'short' })
+              : days.length > 8 ? when.toLocaleDateString(locale, { day: 'numeric' })
+              : when.toLocaleDateString(locale, { weekday: 'short' });
+            return (
+              <div key={iso} className={`eh-bar-col${isToday ? ' is-today' : ''}`}
+                aria-label={t('ui.home.bar_label', '{{day}}: {{opened}} opened, {{done}} completed', { day, opened, done })}>
+                <span className="eh-bar-tip">{opened} · {done}</span>
+                <div className="eh-bar-stack">
+                  <div className="eh-bar eh-bar--rest" style={{ height: `${(rest / top) * 100}%` }} />
+                  <div className="eh-bar eh-bar--done" style={{ height: `${(done / top) * 100}%` }} />
+                </div>
+                <span className="eh-bar-day">{isToday ? t('ui.home.today', 'Today') : day}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const [stats, setStats] = useState({});
-  const [chart, setChart] = useState([]);
-  const [topServiceBays, setTopServiceBays] = useState([]);
-  const [topMechanics, setTopMechanics] = useState([]);
-  const [recentWorkOrders, setRecentWorkOrders] = useState([]);
-  const [ordersByHour, setWorkOrdersByHour] = useState([]);
-  const [ordersByStatus, setOrdersByStatus] = useState([]);
-  /* Week vs month view. A workshop that hasn't booked anything since this
-     morning still wants to see how the period is going, so the dashboard is
-     period-based rather than day-based. Remembered per browser. */
-  const [period, setPeriod] = useState(() => {
-    try { const p = localStorage.getItem('dashboard_period'); return ['week', 'all'].includes(p) ? p : 'month'; } catch { return 'month'; }
-  });
-  const [periodRange, setPeriodRange] = useState(null);
+  const { user } = useContext(AuthContext);
+  const [period, setPeriod] = useState('week');
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [currentTime, setCurrentTime] = useState(new Date());
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
-  const [widgetVis, setWidgetVis] = useState(loadWidgets);
-  const [showWidgetPanel, setShowWidgetPanel] = useState(false);
-  const { user, workshop } = useContext(AuthContext);
-  const refreshTimer = useRef(null);
+  const locale = String(i18n.language).startsWith('ar') ? 'ar-AE' : 'en-AE';
 
-  const toggleWidget = (key) => {
-    setWidgetVis(prev => {
-      const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      return next;
-    });
-  };
-
-  const fetchStats = useCallback(async (silent = false) => {
+  const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const res = await api.get(`/stats?period=${period}`);
-      if (res.success) {
-        setStats(res.data?.kpis || {});
-        setChart(res.data?.daily_chart || []);
-        setTopServiceBays(res.data?.top_zones || []);
-        setTopMechanics(res.data?.top_mechanics || []);
-        setRecentWorkOrders(res.data?.recent_orders || []);
-        setWorkOrdersByHour(res.data?.orders_by_hour || []);
-        setOrdersByStatus(res.data?.orders_by_status || []);
-        setPeriodRange(res.data?.period || null);
-        setLastRefreshed(new Date());
-      }
-    } catch (e) {
-      console.error('Stats error:', e);
-    } finally {
-      if (!silent) {
-        setLoading(false);
-        // After loading finishes and charts render, trigger resize for Chart.js
-        setTimeout(() => window.dispatchEvent(new Event('resize')), 100);
-      }
-    }
+      if (res?.success) setData(res.data || {});
+    } catch { /* keep the last numbers */ }
+    finally { if (!silent) setLoading(false); }
   }, [period]);
 
-  const periodLabel = period === 'week'
-    ? t('dashboard.this_week', 'This Week')
-    : period === 'all' ? t('dashboard.all_time', 'All time')
-    : t('dashboard.this_month', 'This Month');
-  // "this month" / "this week" for use inside a sentence
-  const periodPhrase = period === 'week' ? t('dashboard.phrase_week', 'this week') : t('dashboard.phrase_month', 'this month');
-  // Deltas compare with the previous period up to the same day (stats.js)
-  const vsLabel = period === 'week'
-    ? t('dashboard.vs_same_point_last_week', 'vs this point last week')
-    : t('dashboard.vs_same_point_last_month', 'vs this point last month');
-
-  const changePeriod = (next) => {
-    setPeriod(next);
-    try { localStorage.setItem('dashboard_period', next); } catch { /* ignore */ }
-  };
-
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    fetchStats();
-    const clockTimer = setInterval(() => setCurrentTime(new Date()), 60000);
-    // Trigger resize so Chart.js recalculates canvas size after CSS layout settles
-    const resizeTimer = setTimeout(() => window.dispatchEvent(new Event('resize')), 150);
-    return () => { clearInterval(clockTimer); clearTimeout(resizeTimer); };
-  }, [fetchStats]);
+    const id = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [load]);
 
-  // Auto-refresh (#44)
-  useEffect(() => {
-    if (autoRefresh) {
-      refreshTimer.current = setInterval(() => fetchStats(true), AUTO_REFRESH_MS);
-    }
-    return () => { if (refreshTimer.current) clearInterval(refreshTimer.current); };
-  }, [autoRefresh, fetchStats]);
+  const k = data?.kpis || {};
+  const days = data?.daily_chart || [];
+  const granularity = data?.period?.granularity || 'day';
+  const recent = (data?.recent_orders || []).slice(0, 6);
+  const byStep = useMemo(() => {
+    const merged = new Map();
+    (data?.orders_by_status || []).forEach(r => {
+      const key = woDisplayKey(r.status);
+      if (key === 'cancelled') return;
+      merged.set(key, (merged.get(key) || 0) + num(r.count));
+    });
+    return [...merged.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count);
+  }, [data]);
+  const stepMax = Math.max(1, ...byStep.map(s => s.count));
 
-  const getGreeting = () => {
-    const h = currentTime.getHours();
-    if (h >= 5 && h < 12) return t('dashboard.good_morning');
-    if (h >= 12 && h < 17) return t('dashboard.good_afternoon');
-    if (h >= 17 && h < 21) return t('dashboard.good_evening');
-    return t('dashboard.good_night');
+  const periodWord = {
+    week: t('ui.home.this_week', 'This week'),
+    month: t('ui.home.this_month', 'This month'),
+    all: t('ui.home.all_time', 'All time'),
+  };
+  const vs = period === 'week' ? t('ui.home.vs_last_week', 'vs this point last week')
+    : period === 'month' ? t('ui.home.vs_last_month', 'vs this point last month') : '';
+
+  const name = (user?.full_name || user?.username || '').split(' ')[0];
+  const [gKey, gDef] = greetingKey();
+  const today = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+
+  const techTotal = num(k.total_mechanics);
+  const techBusy = num(k.busy_mechanics);
+  const techFree = num(k.available_mechanics);
+  const techOff = Math.max(0, techTotal - techBusy - techFree);
+  const pct = (n) => (techTotal ? `${(n / techTotal) * 100}%` : '0');
+
+  const periodOrders = period === 'all' ? k.total_orders_all_time : k.orders_period;
+  const periodDone = period === 'all' ? k.completed_orders_all_time : k.completed_period;
+  const doneRate = num(periodOrders) ? Math.round((num(periodDone) / num(periodOrders)) * 100) : 0;
+  const fmtWhen = (iso) => {
+    if (!iso) return '';
+    const d = new Date(String(iso).replace(' ', 'T'));
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
   };
 
-  const formatTime = () => currentTime.toLocaleTimeString(i18n.language === 'ar' ? 'ar-AE' : 'en-AE', { hour: '2-digit', minute: '2-digit', hour12: true });
-  const formatDate = () => currentTime.toLocaleDateString(i18n.language === 'ar' ? 'ar-AE' : 'en-AE', { weekday: 'long', month: 'long', day: 'numeric' });
-  const cur = workshop?.currency || 'AED';
-  const fmtAED = (v) => fmtCurrency(v, cur);
-  const fmtNum = (n) => Number(n || 0).toLocaleString('en-AE');
-  const fmtDay = (iso) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-AE', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-  // Recent rows span months of history: a bare time ("04:26 PM") hid that
-  // most of them are not from today.
-  const fmtWhen = (ts) => {
-    const d = new Date(ts);
-    const time = d.toLocaleTimeString('en-AE', { hour: '2-digit', minute: '2-digit', hour12: true });
-    return d.toDateString() === new Date().toDateString()
-      ? time : `${d.toLocaleDateString('en-AE', { day: 'numeric', month: 'short' })}, ${time}`;
-  };
-  const fmtMins = (m) => {
-    if (!m || m <= 0) return '—';
-    if (m < 60) return `${m}m`;
-    const h = Math.floor(m / 60);
-    const r = m % 60;
-    return r > 0 ? `${h}h ${r}m` : `${h}h`;
-  };
-
-  const DeltaBadge = ({ delta }) => {
-    // Nothing to say when there is no comparison, or when the period is empty
-    // (the header already says so — a row of red "-100%" badges adds nothing).
-    if (delta === undefined || delta === null || period === 'all' || !(stats.orders_period > 0)) return null;
-    const isUp = delta >= 0;
-    return (
-      <span className={`dsh-delta ${isUp ? 'up' : 'down'}`}>
-        <b>{isUp ? <StatUp width={12} height={12} /> : <StatDown width={12} height={12} />}{isUp ? '+' : '−'}{Math.abs(delta)}%</b>
-        <span>{vsLabel}</span>
-      </span>
-    );
-  };
-
-  const lineData = {
-    // A month's worth of points can't be labelled by weekday (they'd repeat),
-    // so switch to day-of-month once the range is longer than a week.
-    labels: chart.map(d => new Date(`${d.date}T00:00:00`).toLocaleDateString('en-AE',
-      periodRange?.granularity === 'month' ? { month: 'short', year: 'numeric' }
-        : chart.length > 7 ? { day: 'numeric', month: 'short' } : { weekday: 'short' })),
-    datasets: [
-      {
-        label: t('dashboard.chart_orders'),
-        data: chart.map(d => d.orders || 0),
-        borderColor: '#1e3a6b',
-        backgroundColor: 'rgba(30,58,107,0.07)',
-        borderWidth: 2, fill: true, tension: 0.35, cubicInterpolationMode: 'monotone',
-        pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: '#1e3a6b',
-      },
-      {
-        label: t('dashboard.chart_delivered'),
-        data: chart.map(d => d.delivered || 0),
-        borderColor: '#16a34a',
-        backgroundColor: 'rgba(22,163,74,0.05)',
-        borderWidth: 2, fill: true, tension: 0.35, cubicInterpolationMode: 'monotone',
-        pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: '#16a34a',
-        borderDash: [5, 4],
-      },
-    ]
-  };
-  const lineOptions = {
-    responsive: true, maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: { display: true, position: 'top', align: 'end', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 6, boxHeight: 6, padding: 14, color: INK_MUTED, font: { family: FONT, size: 12 } } },
-      tooltip: TOOLTIP,
-    },
-    scales: {
-      y: { beginAtZero: true, border: { display: false }, grid: { color: GRID }, ticks: { color: INK_MUTED, font: { family: FONT, size: 11 }, precision: 0, padding: 6 } },
-      x: { border: { display: false }, grid: { display: false }, ticks: { color: INK_MUTED, font: { family: FONT, size: 11 }, maxRotation: 0, autoSkipPadding: 12 } },
-    },
-  };
-
-  const stageColor = (woOrStatus) => STAGE_COLORS[woDisplayKey(woOrStatus)] || '#64748b';
-
-  /* Status breakdown — one slice per workshop stage, in Steps 1–7 order.
-     Stored statuses that read the same fold into one slice: 'accepted' (the
-     old courier step) into Technician assigned, 'estimate_approved' and
-     'auto_assign' into Approved. A slice drills through to the list filtered
-     by exactly the statuses in it. Empty stages are dropped. */
-  const statusSlices = WO_DISPLAY_KEYS
-    .map(key => {
-      const statuses = WO_STATUSES.filter(s => woDisplayKey(s) === key);
-      const count = ordersByStatus.filter(r => statuses.includes(r.status)).reduce((sum, r) => sum + Number(r.count || 0), 0);
-      return { key, statuses, count };
-    })
-    .filter(s => s.count > 0);
-  const statusTotal = statusSlices.reduce((sum, s) => sum + s.count, 0);
-
-  const statusData = {
-    labels: statusSlices.map(s => woLabel(t, s.statuses[0])),
-    datasets: [{
-      data: statusSlices.map(s => s.count),
-      backgroundColor: statusSlices.map(s => STAGE_COLORS[s.key]),
-      borderWidth: 2, borderColor: '#fff', hoverOffset: 4,
-    }]
-  };
-
-  // Carry the dashboard's period into the list, so the row count the user
-  // lands on matches the slice they clicked.
-  const goToStatus = (statuses) => {
-    const range = periodRange
-      ? `&date_from=${periodRange.start_date}&date_to=${periodRange.end_date}`
-      : '';
-    navigate(`/work-orders?status=${statuses.join(',')}${range}`);
-  };
-
-  const doughnutOptions = {
-    responsive: true, maintainAspectRatio: false, cutout: '72%',
-    // Click a slice (or its legend entry) to open the work-order list already
-    // filtered to that status.
-    onClick: (_evt, elements) => {
-      const slice = statusSlices[elements?.[0]?.index];
-      if (slice) goToStatus(slice.statuses);
-    },
-    onHover: (evt, elements) => {
-      if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
-    },
-    plugins: {
-      legend: {
-        // Under the ring on a phone, where a side legend squeezes it to nothing.
-        position: typeof window !== 'undefined' && window.innerWidth < 600 ? 'bottom' : 'right',
-        onClick: (_e, item) => {
-          const slice = statusSlices[item?.index];
-          if (slice) goToStatus(slice.statuses);
-        },
-        labels: {
-          usePointStyle: true,
-          boxWidth: 7, boxHeight: 7,
-          padding: 10,
-          color: '#334155',
-          font: { family: FONT, size: 12 },
-          // Show the count next to each status so the breakdown is readable
-          // without hovering
-          generateLabels: (chart) => {
-            const ds = chart.data.datasets[0] || { data: [], backgroundColor: [] };
-            return (chart.data.labels || []).map((label, i) => ({
-              text: `${label} — ${Number(ds.data[i]).toLocaleString('en-AE')}`,
-              fillStyle: ds.backgroundColor[i],
-              strokeStyle: ds.backgroundColor[i],
-              pointStyle: 'circle',
-              hidden: false,
-              index: i,
-            }));
-          },
-        },
-      },
-      tooltip: {
-        ...TOOLTIP,
-        callbacks: {
-          label: (ctx) => {
-            const pct = statusTotal ? Math.round((ctx.parsed / statusTotal) * 100) : 0;
-            return ` ${ctx.label}: ${Number(ctx.parsed).toLocaleString('en-AE')} (${pct}%)`;
-          },
-          footer: () => 'Click to view these work orders',
-        },
-      },
-    },
-  };
-
-  if (loading) {
-    return <DashboardSkeleton />;
-  }
-
-  const periodOptions = [
-    { k: 'week', label: t('dashboard.this_week', 'This Week') },
-    { k: 'month', label: t('dashboard.this_month', 'This Month') },
-    { k: 'all', label: t('dashboard.all_time', 'All time') },
-  ];
-  const isAll = period === 'all';
-  const cancelledVal = isAll ? (stats.cancelled_all_time || 0) : (stats.cancelled_period || 0);
-  const allTime = (txt) => !isAll && <span>{txt}</span>;
-  const quickActions = [
-    { to: '/work-orders?new=1', icon: Plus, label: t('dashboard.new_order'), tone: 'orange', cap: 'job.open' },
-    { to: '/estimates?new=1', icon: Page, label: t('dashboard.new_estimate', 'New Estimate'), tone: 'indigo', cap: 'estimate.raise' },
-    { to: '/estimates', icon: ClipboardCheck, label: t('common.estimates', 'Estimates'), tone: 'sky', mod: 'estimates' },
-    { to: '/store', icon: Page, label: t('common.store', 'Store'), tone: 'violet', mod: 'store' },
-    { to: '/job-assignment', icon: Group, label: t('dashboard.job-assignment'), tone: 'navy', mod: 'job-assignment' },
-    { to: '/team-leader', icon: Group, label: t('common.team_board', 'Team Board'), tone: 'navy', mod: 'team-leader' },
-    { to: '/fleet-intake', icon: Truck, label: t('common.fleet_intake', 'Fleet Intake'), tone: 'teal', mod: 'fleet-intake' },
-    { to: '/customers', icon: User, label: t('dashboard.customers'), tone: 'slate', mod: 'customers' },
-    { to: '/reports', icon: StatUp, label: t('dashboard.reports'), tone: 'green', mod: 'reports' },
-  ].filter(a => (!a.cap || canDo(user, a.cap)) && (!a.mod || hasModule(user, a.mod)));
-  const showLists = widgetVis.service_bays || widgetVis.mechanics || widgetVis.recent;
-  const listCols = [widgetVis.service_bays, widgetVis.mechanics, widgetVis.recent].filter(Boolean).length;
+  if (loading && !data) return <DashboardSkeleton />;
 
   return (
-    <div className="dashboard dsh">
-      {/* Page header: greeting, the period every figure below follows, live
-          refresh, widgets and the main action. */}
-      <header className="dsh-head">
-        <div className="dsh-head-text">
-          <h1>{getGreeting()}, {user?.full_name || user?.username}</h1>
-          <p>
-            <span>{formatDate()}</span>
-            {periodRange && (
-              <>
-                <span className="dsh-sep" aria-hidden="true">·</span>
-                <span>{periodLabel}: {fmtDay(periodRange.start_date)} – {fmtDay(periodRange.end_date)}</span>
-              </>
-            )}
+    <div className="eh">
+      <header className="eh-head">
+        <div>
+          <h1 className="eh-hello">{t(gKey, gDef, { name })}</h1>
+          <p className="eh-meta">
+            {today} · <b>{t('ui.home.in_workshop_n', '{{count}} in the workshop', { count: num(k.active_orders) + num(k.waiting_orders) })}</b>
+            {techTotal > 0 && <> · <b>{t('ui.home.techs_n', '{{count}} technicians', { count: techTotal })}</b></>}
           </p>
         </div>
-        <div className="dsh-head-actions">
-          <div className="dsh-seg" role="group" aria-label={t('dashboard.period', 'Period')}>
-            {periodOptions.map(opt => (
-              <button key={opt.k} type="button" className={period === opt.k ? 'on' : ''} aria-pressed={period === opt.k} onClick={() => changePeriod(opt.k)}>
-                {opt.label}
+        <div className="eh-head-actions">
+          <div className="eh-seg" role="tablist" aria-label={t('ui.home.period', 'Period')}>
+            {PERIODS.map(p => (
+              <button key={p} type="button" role="tab" aria-selected={period === p} className={period === p ? 'is-on' : ''} onClick={() => setPeriod(p)}>
+                {periodWord[p]}
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className={`dsh-live ${autoRefresh ? 'on' : ''}`}
-            onClick={() => setAutoRefresh(prev => !prev)}
-            title={`${autoRefresh ? t('dashboard.auto_refresh_on') : t('dashboard.auto_refresh_off')}${lastRefreshed ? ` · ${t('dashboard.updated')} ${lastRefreshed.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}` : ''}`}
-          >
-            <span className="dsh-live-dot" aria-hidden="true" />
-            {autoRefresh ? t('dashboard.live_label') : t('dashboard.paused_label')}
-            {lastRefreshed && <span className="dsh-live-time">{lastRefreshed.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: true })}</span>}
-          </button>
-          <div className="dsh-widgets">
-            <button type="button" className="dsh-icon-btn" onClick={() => setShowWidgetPanel(v => !v)}
-              title={t('dashboard.settings.customize_widgets')} aria-label={t('dashboard.settings.customize_widgets')} aria-expanded={showWidgetPanel}>
-              <Settings width={16} height={16} />
-            </button>
-            {showWidgetPanel && (
-              <div className="dsh-widget-panel">
-                <div className="dsh-widget-panel-head">
-                  <strong>{t('dashboard.settings.customize_widgets')}</strong>
-                  <button type="button" onClick={() => setShowWidgetPanel(false)} aria-label={t('common.close', 'Close')}>&times;</button>
-                </div>
-                {WIDGET_DEFS.map(w => (
-                  <label key={w.key} className="dsh-widget-item">
-                    <input type="checkbox" checked={!!widgetVis[w.key]} onChange={() => toggleWidget(w.key)} />
-                    <span>{t(w.label)}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
           {canDo(user, 'job.open') && (
-            <Link to="/work-orders?new=1" className="dsh-btn-primary">
-              <Plus width={16} height={16} strokeWidth={2} />
-              {t('dashboard.new_order')}
+            <Link to="/work-orders?new=1" className="pk-btn pk-btn--primary">
+              <Plus width={16} height={16} strokeWidth={2} /> {t('dashboard.new_order', 'New Work Order')}
             </Link>
           )}
         </div>
       </header>
 
-      {period !== 'all' && (stats.orders_period || 0) === 0 && (
-        <div className="dsh-hint">
-          <span>{t('dashboard.no_orders_in_period', 'No new work orders {{period}} yet.', { period: periodPhrase })}</span>
-          <button type="button" onClick={() => changePeriod('all')}>{t('dashboard.show_all_time', 'Show all time')}</button>
-        </div>
-      )}
+      <section className="eh-kpis" aria-label={t('ui.home.numbers', 'Numbers')}>
+        <Kpi to="/work-orders" Icon={ClipboardCheck}
+          label={period === 'all' ? t('ui.home.k_orders_all', 'Work orders') : t('ui.home.k_orders', 'Work orders opened')}
+          value={fmtInt(periodOrders)}
+          chip={period !== 'all' ? <Delta value={k.delta_orders_period} /> : null}
+          foot={period === 'all' ? t('ui.home.today_n', '{{count}} today', { count: num(k.orders_today) }) : vs} />
+        <Kpi to="/vehicle-board" Icon={Garage} label={t('ui.home.k_in_work', 'In the workshop')}
+          value={fmtInt(k.active_orders)} chip={t('ui.home.n_in_work', '{{count}} in work', { count: num(k.in_progress_orders) })} chipTone="info"
+          foot={t('ui.home.right_now', 'right now')} />
+        <Kpi to="/work-orders" Icon={Clock} label={t('ui.home.k_waiting', 'Waiting')}
+          value={fmtInt(k.waiting_orders)} chip={num(k.waiting_orders) > 0 ? t('ui.home.to_start', 'to start') : null} chipTone="warn"
+          foot={t('ui.home.waiting_sub', 'checked in, not started')} />
+        <Kpi to="/work-orders" Icon={CheckCircle} label={t('ui.home.k_done', 'Completed')}
+          value={fmtInt(periodDone)} chip={`${doneRate}%`} chipTone={doneRate >= 80 ? 'up' : ''}
+          foot={t('ui.home.of_opened', 'of work orders opened')} />
+        <Kpi to={hasModule(user, 'mechanics') ? '/mechanics' : undefined} Icon={Group} label={t('ui.home.k_techs', 'Technicians busy')}
+          value={techTotal ? `${techBusy}/${techTotal}` : '0'} chip={t('ui.home.n_free', '{{count}} free', { count: techFree })}
+          foot={t('ui.home.on_shift', 'on shift now')} />
+      </section>
 
-      {/* Key figures — every tile but Technicians follows the period above. */}
-      {widgetVis.metrics && (
-        <section className="dsh-kpis" aria-label={t('dashboard.widgets.metrics')}>
-          <Kpi icon={Package} tone="navy" label={t('dashboard.kpiCards.orders_period', 'Work Orders')}
-            value={fmtNum(stats.orders_period)} delta={<DeltaBadge delta={stats.delta_orders_period} />}>
-            {allTime(t('dashboard.n_all_time', '{{n}} all time', { n: fmtNum(stats.total_orders_all_time) }))}
-            <span>{t('dashboard.active_now', 'In the workshop now')}: <b>{fmtNum(stats.active_orders_all_time || stats.active_orders)}</b> · {t('dashboard.waiting', 'Waiting')}: <b>{fmtNum(stats.waiting_orders ?? stats.pending_orders)}</b></span>
-          </Kpi>
-          <Kpi icon={Check} tone="green" label={t('dashboard.kpiCards.completed_orders')}
-            value={fmtNum(stats.completed_period)} delta={<DeltaBadge delta={stats.delta_completed_period} />}>
-            {allTime(t('dashboard.n_all_time', '{{n}} all time', { n: fmtNum(stats.completed_orders_all_time) }))}
-            {stats.success_rate_period != null && <span>{t('dashboard.completion_rate', 'Completion rate')}: <b>{stats.success_rate_period}%</b></span>}
-          </Kpi>
-          <Kpi icon={Wrench} tone="blue" label={t('dashboard.kpiCards.active_mechanics')}
-            value={fmtNum(stats.available_mechanics)} unit={` / ${fmtNum(stats.total_mechanics)}`}>
-            <span>{t('dashboard.on_a_job', 'On a job')}: <b>{fmtNum(stats.busy_mechanics)}</b> · {t('dashboard.off_duty', 'Off')}: <b>{fmtNum(stats.offline_mechanics)}</b></span>
-          </Kpi>
-          <Kpi icon={Timer} tone="indigo" label={t('dashboard.kpiCards.delivery_time')} value={fmtMins(stats.avg_minutes_period)}>
-            {!stats.avg_minutes_period && <span>{t('dashboard.no_completed_in_period', 'No jobs completed {{period}}', { period: isAll ? '' : periodPhrase })}</span>}
-          </Kpi>
-          <Kpi icon={DollarCircle} tone="violet" label={t('dashboard.kpiCards.revenue', 'Revenue')}
-            value={fmtAED(stats.revenue_period)} delta={<DeltaBadge delta={stats.delta_revenue_period} />}>
-            {allTime(t('dashboard.amount_all_time', '{{amount}} all time', { amount: fmtAED(stats.revenue_all_time) }))}
-          </Kpi>
-          <Kpi icon={WarningTriangle} tone="slate" label={woLabel(t, 'cancelled')} value={fmtNum(cancelledVal)}>
-            {allTime(t('dashboard.n_all_time', '{{n}} all time', { n: fmtNum(stats.cancelled_all_time) }))}
-          </Kpi>
-        </section>
-      )}
-
-      {/* Steps 1–7: what is waiting on this person's role */}
-      <MyTasks />
-
-      {widgetVis.charts && (
-        <div className="dsh-grid dsh-grid-charts">
-          <section className="dsh-card">
-            <div className="dsh-card-head">
+      <div className="eh-grid">
+        <div className="eh-col">
+          <section className="eh-card">
+            <div className="eh-card-head">
               <div>
-                <h2>{t('dashboard.work_order_volume', 'Work Order Volume')}</h2>
-                <p>{period === 'all' ? t('dashboard.monthly_volume_trend', 'Work orders and completions per month') : t('dashboard.daily_volume_trend')}</p>
+                <h2 className="eh-card-title">{t('ui.home.chart_title', 'Work orders · {{period}}', { period: periodWord[period].toLowerCase() })}</h2>
+                <p className="eh-card-sub">{granularity === 'month' ? t('ui.home.chart_sub_month', 'Opened vs completed, by month') : t('ui.home.chart_sub_day', 'Opened vs completed, by day')}</p>
               </div>
+              {hasModule(user, 'reports') && <Link to="/reports" className="eh-link">{t('ui.home.open_report', 'Open report')} <ArrowRight width={14} height={14} /></Link>}
             </div>
-            <div className="dsh-chart">
-              {chart.some(d => d.orders > 0 || d.delivered > 0)
-                ? <Line data={lineData} options={lineOptions} />
-                : <div className="dsh-empty">
-                    <span>{t('dashboard.no_orders_in_period', 'No new work orders {{period}} yet.', { period: periodPhrase })}</span>
-                    <button type="button" onClick={() => changePeriod('all')}>{t('dashboard.show_all_time', 'Show all time')}</button>
-                  </div>}
+            <div className="eh-card-body">
+              {days.length ? <WeekBars days={days} locale={locale} t={t} granularity={granularity} /> : <div className="eh-empty">{t('ui.home.no_chart', 'No work orders in this period.')}</div>}
             </div>
           </section>
 
-          <section className="dsh-card">
-            <div className="dsh-card-head">
+          <section className="eh-card">
+            <div className="eh-card-head">
               <div>
-                <h2>{t('dashboard.order_status_breakdown')}</h2>
-                <p>{t('dashboard.click_slice_hint', 'Click a slice to view those work orders')}</p>
+                <h2 className="eh-card-title">{t('ui.home.recent', 'Recent work orders')}</h2>
+                <p className="eh-card-sub">{t('ui.home.recent_sub', 'The last {{count}} opened', { count: recent.length })}</p>
               </div>
-              {/* Total of the breakdown — not a "today" figure, so the ring and
-                  the number always agree. */}
-              <div className="dsh-card-stat">
-                <b>{fmtNum(statusTotal)}</b>
-                <span>{t('dashboard.total_work_orders', 'Total Work Orders')}</span>
+              <Link to="/work-orders" className="eh-link">{t('ui.home.view_all', 'View all')} <ArrowRight width={14} height={14} /></Link>
+            </div>
+            {recent.length ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="pk-table">
+                  <thead>
+                    <tr>
+                      <th>{t('ui.home.col_order', 'Work order')}</th>
+                      <th>{t('ui.home.col_vehicle', 'Vehicle')}</th>
+                      <th>{t('ui.home.col_tech', 'Technician')}</th>
+                      <th>{t('ui.home.col_status', 'Status')}</th>
+                      <th style={{ textAlign: 'end' }}>{t('ui.home.col_cost', 'Cost')}</th>
+                      <th style={{ textAlign: 'end' }}>{t('ui.home.col_time', 'Opened')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recent.map(o => {
+                      const tone = woTone(o);
+                      const cost = num(o.total_amount || o.service_fee);
+                      return (
+                        <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
+                          <td>
+                            <div className="pk-cell-main" style={{ fontWeight: 600 }}>{o.work_order_number}</div>
+                            <div className="pk-cell-sub">{o.customer_name || ''}</div>
+                          </td>
+                          <td>
+                            <div className="pk-cell-main">{[o.vehicle_make, o.vehicle_model].filter(Boolean).join(' ') || '—'}</div>
+                            {o.vehicle_plate_number && <div className="pk-cell-sub">{o.vehicle_plate_number}</div>}
+                          </td>
+                          <td>{o.mechanic_name ? <span className="pk-cell-main">{o.mechanic_name}</span> : <span className="pk-nil">{t('ui.home.unassigned', 'Unassigned')}</span>}</td>
+                          <td><span className="pk-chip" style={{ background: tone.bg, color: tone.color }}>{woLabel(t, o, 'short')}</span></td>
+                          <td style={{ textAlign: 'end' }}>{cost > 0 ? <span className="pk-cell-main">{fmtCurrency(cost)}</span> : <span className="pk-nil">—</span>}</td>
+                          <td style={{ textAlign: 'end' }}><span className="pk-cell-sub">{fmtWhen(o.created_at)}</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : <div className="eh-card-body"><div className="eh-empty">{t('ui.home.no_recent', 'No work orders yet.')}</div></div>}
+          </section>
+
+          <MyTasks />
+        </div>
+
+        <div className="eh-col">
+          <section className="eh-card">
+            <div className="eh-card-head">
+              <div>
+                <h2 className="eh-card-title">{t('ui.home.team_title', 'Technicians right now')}</h2>
+                <p className="eh-card-sub">{t('ui.home.techs_n', '{{count}} technicians', { count: techTotal })}</p>
+              </div>
+              {hasModule(user, 'team-leader') && <Link to="/team-leader" className="eh-link">{t('ui.home.team_board', 'Team board')} <ArrowRight width={14} height={14} /></Link>}
+            </div>
+            <div className="eh-card-body">
+              <div className="eh-stack" aria-hidden="true">
+                <i style={{ width: pct(techBusy), background: 'var(--ad-chart-2)' }} />
+                <i style={{ width: pct(techFree), background: 'var(--green-600)' }} />
+                <i style={{ width: pct(techOff), background: 'var(--neutral-300)' }} />
+              </div>
+              <div className="eh-rows">
+                {[
+                  ['busy', 'var(--ad-chart-2)', t('ui.home.busy', 'On a job'), t('ui.home.busy_sub', 'clocked on to a task'), techBusy],
+                  ['free', 'var(--green-600)', t('ui.home.free', 'Free'), t('ui.home.free_sub', 'ready for the next job'), techFree],
+                  ['off', 'var(--neutral-300)', t('ui.home.off', 'Off shift'), t('ui.home.off_sub', 'not signed in today'), techOff],
+                ].map(([key, color, label, sub, n]) => (
+                  <div key={key} className="eh-row">
+                    <span className="eh-row-dot" style={{ background: color }} />
+                    <span className="eh-row-text"><span className="eh-row-name" style={{ display: 'block' }}>{label}</span><span className="eh-row-sub">{sub}</span></span>
+                    <span className="eh-row-value">{n}</span>
+                  </div>
+                ))}
               </div>
             </div>
-            <div className="dsh-chart">
-              {statusSlices.length > 0
-                ? <Doughnut data={statusData} options={doughnutOptions} />
-                : <div className="dsh-empty"><span>{t('dashboard.no_work_orders', 'No work orders yet')}</span></div>}
+          </section>
+
+          <section className="eh-card">
+            <div className="eh-card-head">
+              <div>
+                <h2 className="eh-card-title">{t('ui.home.steps_title', 'Workshop by step')}</h2>
+                <p className="eh-card-sub">{t('ui.home.steps_sub', 'Work orders at each step')}</p>
+              </div>
+              {hasModule(user, 'service-status') && <Link to="/vehicle-board" className="eh-link">{t('ui.home.board', 'Board')} <ArrowRight width={14} height={14} /></Link>}
+            </div>
+            <div className="eh-card-body">
+              {byStep.length ? (
+                <div className="eh-rank">
+                  {byStep.slice(0, 6).map((s, i) => (
+                    <div key={s.key} className="eh-rank-item">
+                      <span className="eh-rank-n">{i + 1}</span>
+                      <span>
+                        <span className="eh-rank-name" style={{ display: 'block' }}>{woLabel(t, s.key)}</span>
+                        <span className="eh-rank-track" style={{ display: 'block' }}><i style={{ width: `${(s.count / stepMax) * 100}%` }} /></span>
+                      </span>
+                      <span className="eh-rank-value">{s.count}<small>{t('ui.home.orders_word', 'work orders')}</small></span>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="eh-empty">{t('ui.home.no_steps', 'Nothing in the workshop.')}</div>}
             </div>
           </section>
         </div>
-      )}
-
-      {/* Work orders by hour (#56) */}
-      {widgetVis.hourly && ordersByHour.some(h => h.orders > 0) && (
-        <section className="dsh-card dsh-card-wide">
-          <div className="dsh-card-head">
-            <div>
-              <h2>{t('dashboard.todays_activity')}</h2>
-              <p>{t('dashboard.order_distribution')}</p>
-            </div>
-          </div>
-          <div className="dsh-chart dsh-chart-short">
-            <Bar
-              data={{
-                labels: ordersByHour.map(h => h.label),
-                datasets: [
-                  { label: t('dashboard.chart_orders'), data: ordersByHour.map(h => h.orders), backgroundColor: '#1e3a6b', borderRadius: 3, borderSkipped: false, maxBarThickness: 14 },
-                  { label: t('dashboard.chart_delivered'), data: ordersByHour.map(h => h.delivered), backgroundColor: '#22c55e', borderRadius: 3, borderSkipped: false, maxBarThickness: 14 },
-                ],
-              }}
-              options={{
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                  legend: { position: 'top', align: 'end', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 6, boxHeight: 6, padding: 14, color: INK_MUTED, font: { family: FONT, size: 12 } } },
-                  tooltip: { ...TOOLTIP, callbacks: { title: (ctx) => `${ctx[0].label}` } },
-                },
-                scales: {
-                  x: { border: { display: false }, grid: { display: false }, ticks: { color: INK_MUTED, font: { family: FONT, size: 11 }, maxRotation: 0, autoSkipPadding: 8 } },
-                  y: { beginAtZero: true, border: { display: false }, grid: { color: GRID }, ticks: { stepSize: 1, precision: 0, color: INK_MUTED, font: { family: FONT, size: 11 } } },
-                },
-              }}
-            />
-          </div>
-        </section>
-      )}
-
-      {/* Top service bays, top technicians, recent work orders */}
-      {showLists && (
-        <div className={`dsh-grid dsh-grid-lists cols-${listCols}`}>
-          {widgetVis.service_bays && (
-            <section className="dsh-card">
-              <div className="dsh-card-head">
-                <h2><MapPin width={16} height={16} /> {t('dashboard.top_zones')}</h2>
-                {hasModule(user, 'service-bays') && <Link to="/service-bays" className="dsh-link">{t('dashboard.view_all')} <ArrowRight width={14} height={14} /></Link>}
-              </div>
-              {topServiceBays.length === 0 ? (
-                <div className="dsh-empty dsh-empty-list"><MapPin width={22} height={22} /><span>{t('dashboard.no_zone_data')}</span></div>
-              ) : (
-                <ul className="dsh-list">
-                  {topServiceBays.slice(0, 5).map((bay, i) => (
-                    <li key={i}>
-                      <span className="dsh-rank">{i + 1}</span>
-                      <div className="dsh-list-text">
-                        <strong>{bay.name}</strong>
-                        <span>{bay.bay_type ? bay.bay_type.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()) : bay.bay_number}</span>
-                      </div>
-                      <span className="dsh-pill tone-orange">{fmtNum(bay.orders_count)} {t('dashboard.orders_short', 'orders')}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-
-          {widgetVis.mechanics && (
-            <section className="dsh-card">
-              <div className="dsh-card-head">
-                <h2><Wrench width={16} height={16} /> {t('dashboard.top_mechanics')}</h2>
-                {hasModule(user, 'mechanics') && <Link to="/mechanics" className="dsh-link">{t('dashboard.view_all')} <ArrowRight width={14} height={14} /></Link>}
-              </div>
-              {topMechanics.length === 0 ? (
-                <div className="dsh-empty dsh-empty-list"><Wrench width={22} height={22} /><span>{t('dashboard.no_completed_in_period', 'No jobs completed {{period}}', { period: isAll ? '' : periodPhrase })}</span></div>
-              ) : (
-                <ul className="dsh-list">
-                  {topMechanics.slice(0, 5).map((mechanic, i) => (
-                    <li key={i}>
-                      <span className="dsh-avatar">{mechanic.full_name?.charAt(0)}</span>
-                      <div className="dsh-list-text">
-                        <strong>{mechanic.full_name}</strong>
-                        <span>{mechanic.specialty ? mechanic.specialty.replace(/_/g, ' ') : t('dashboard.technician', 'Technician')}</span>
-                      </div>
-                      <span className="dsh-pill tone-green">{mechanic.jobs_completed || 0} {t('dashboard.jobs_short', 'jobs')}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-
-          {/* Recent work orders feed (#53) */}
-          {widgetVis.recent && (
-            <section className="dsh-card">
-              <div className="dsh-card-head">
-                <h2><Package width={16} height={16} /> {t('dashboard.recent_orders')}</h2>
-                <Link to="/work-orders" className="dsh-link">{t('dashboard.view_all')} <ArrowRight width={14} height={14} /></Link>
-              </div>
-              {recentWorkOrders.length === 0 ? (
-                <div className="dsh-empty dsh-empty-list"><Package width={22} height={22} /><span>{t('dashboard.no_recent_orders')}</span></div>
-              ) : (
-                <ul className="dsh-list">
-                  {recentWorkOrders.slice(0, 5).map((order) => {
-                    const vehicleLabel = [order.vehicle_make, order.vehicle_model].filter(Boolean).join(' ');
-                    const primary = order.customer_name || t('orders.walk_in', 'Walk-in');
-                    const secondaryBits = [];
-                    if (vehicleLabel) secondaryBits.push(vehicleLabel);
-                    if (order.vehicle_plate_number) secondaryBits.push(order.vehicle_plate_number);
-                    if (!secondaryBits.length && order.mechanic_name) secondaryBits.push(order.mechanic_name);
-                    secondaryBits.push(fmtWhen(order.created_at));
-                    const color = stageColor(order);
-                    return (
-                      <li key={order.id}>
-                        <Link to={`/work-orders/${order.id}`} className="dsh-list-link">
-                          <span className="dsh-stage-dot" style={{ background: color }} aria-hidden="true" />
-                          <div className="dsh-list-text">
-                            <strong>{primary}</strong>
-                            <span>{order.work_order_number ? `${order.work_order_number} · ` : ''}{secondaryBits.join(' · ')}</span>
-                          </div>
-                          <span className="dsh-pill" style={{ background: `${color}14`, color }}>{woLabel(t, order, 'short')}</span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          )}
-        </div>
-      )}
-
-      {quickActions.length > 0 && (
-        <section className="dsh-card dsh-card-wide">
-          <div className="dsh-card-head"><h2>{t('dashboard.quick_actions')}</h2></div>
-          <div className="dsh-actions">
-            {quickActions.map(a => (
-              <Link key={a.to} to={a.to} className={`dsh-action tone-${a.tone}`}>
-                <span className="dsh-action-icon" aria-hidden="true"><a.icon width={16} height={16} strokeWidth={1.8} /></span>
-                <span>{a.label}</span>
-                <ArrowRight width={14} height={14} className="dsh-action-arrow" />
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      </div>
     </div>
   );
 }

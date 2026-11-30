@@ -333,7 +333,7 @@
   justify-content: center;
   gap: 8px;
   padding: 13px 24px;
-  background: linear-gradient(135deg, #1B3A5C, #1e3a6b);
+  background: linear-gradient(135deg, #1B3A5C, #244066);
   color: #fff;
   border: none;
   border-radius: 10px;
@@ -344,7 +344,7 @@
   margin-top: 8px;
 }
 .sp-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1e3a6b, #2d5080);
+  background: linear-gradient(135deg, #244066, #2d5080);
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(27, 58, 92, 0.25);
 }

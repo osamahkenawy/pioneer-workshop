@@ -22,12 +22,12 @@
   font-family: inherit; cursor: pointer;
 }
 .es-tab:hover { background: #f1f5f9; }
-.es-tabOn { background: #fff7ed; border-color: #f97316; color: #f97316; }
+.es-tabOn { background: #fef4f1; border-color: #cf3f26; color: #cf3f26; }
 .es-count {
   font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
   background: #e2e8f0; color: #475569;
 }
-.es-tabOn .es-count { background: #f97316; color: #fff; }
+.es-tabOn .es-count { background: #cf3f26; color: #fff; }
 /* a queue with work in it */
 .es-tabAct:not(.es-tabOn) .es-count { background: #b45309; color: #fff; }
 
@@ -49,7 +49,7 @@
   padding: 13px 16px; border: 1px solid #e2e8f0; border-radius: 11px;
   background: #fff; cursor: pointer; font-family: inherit; width: 100%;
 }
-.es-row:hover { border-color: #f97316; background: #fffbf7; }
+.es-row:hover { border-color: #cf3f26; background: #fffbf7; }
 .es-rowRef {
   font-family: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
   font-size: 11.5px; font-weight: 600; color: #64748b;
@@ -127,7 +127,7 @@
 }
 .es-banner svg { flex-shrink: 0; margin-top: 1px; }
 .es-bannerHold { background: #fdf4e5; border-color: #f3d9a8; color: #92400e; }
-.es-bannerAct  { background: #fff7ed; border-color: #fdba74; color: #9a3412; }
+.es-bannerAct  { background: #fef4f1; border-color: #f5a393; color: #9a3412; }
 .es-bannerInfo { background: #eaeefb; border-color: #c6d0ee; color: #34468c; }
 .es-bannerOk   { background: #e7f5ee; border-color: #b4e0c9; color: #16794a; }
 .es-bannerBad  { background: #fdecec; border-color: #f4c4c4; color: #b2242b; }
@@ -188,14 +188,14 @@
   border: 1.5px solid #e2e8f0; border-radius: 9px;
   font-size: 13.5px; font-family: inherit; color: #16202f; background: #fff;
 }
-.es-input:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 3px rgba(249,115,22,.12); }
+.es-input:focus { outline: none; border-color: #cf3f26; box-shadow: 0 0 0 3px rgba(207, 63, 38,.12); }
 .es-waiting { font-size: 12.5px; color: #94a3b8; }
 
 /* ── buttons ── */
 .es-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   padding: 10px 18px; border: none; border-radius: 9px;
-  background: #f97316; color: #fff; text-decoration: none; white-space: nowrap;
+  background: #cf3f26; color: #fff; text-decoration: none; white-space: nowrap;
   font-size: 13.5px; font-weight: 600; font-family: inherit; cursor: pointer;
 }
 .es-btn:hover:not(:disabled) { background: #ea6a0c; }
@@ -224,9 +224,9 @@
 .es-jobs tfoot td { font-weight: 700; color: #15294a; border-bottom: none; border-top: 1.5px solid #e2e8f0; }
 .es-jobs tfoot .es-jobsVat td { border-top: none; font-weight: 800; font-size: 13.5px; padding-top: 4px; }
 .es-jobs .es-colTot { font-weight: 700; color: #15294a; }
-.es-jobs .es-colHi { background: #fff7ed; }
-.es-jobs thead .es-colHi { color: #c2410c; border-radius: 8px 8px 0 0; }
-.es-jobs tbody tr:hover td.es-colHi { background: #ffedd5; }
+.es-jobs .es-colHi { background: #fef4f1; }
+.es-jobs thead .es-colHi { color: #a3311b; border-radius: 8px 8px 0 0; }
+.es-jobs tbody tr:hover td.es-colHi { background: #fde6e0; }
 .es-jobName { font-weight: 700; color: #16202f; margin-right: 6px; }
 .es-dash { color: #cbd5e1; }
 .es-waitTxt { font-size: 12px; font-weight: 700; color: #b45309; }
@@ -243,7 +243,7 @@
   vertical-align: 1px; cursor: help;
 }
 
-.es-fmtChip { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #fff7ed; color: #c2410c; }
+.es-fmtChip { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #fef4f1; color: #a3311b; }
 .es-woLink { font-size: 12px; font-weight: 700; color: #4257a8; text-decoration: none; }
 .es-woLink:hover { text-decoration: underline; }
 
@@ -259,8 +259,8 @@
   border: 1px solid #e2e8f0; background: #fff; white-space: nowrap;
 }
 .es-opt b { color: #334155; font-weight: 700; }
-.es-optOn { border-color: #f97316; background: #fff7ed; color: #c2410c; }
-.es-optOn b { color: #c2410c; }
+.es-optOn { border-color: #cf3f26; background: #fef4f1; color: #a3311b; }
+.es-optOn b { color: #a3311b; }
 .es-optNA { background: #f8fafc; color: #94a3b8; }
 .es-optNA b { color: #b2242b; }
 .es-linkBtn {
@@ -295,7 +295,7 @@
   padding: 4px 9px; cursor: pointer; font-family: inherit;
 }
 .es-seg button + button { border-left: 1.5px solid #e2e8f0; }
-.es-seg .es-segOn { background: #fff7ed; color: #c2410c; }
+.es-seg .es-segOn { background: #fef4f1; color: #a3311b; }
 
 .es-totNote { margin: 6px 0 0; font-size: 11.5px; color: #94a3b8; text-align: right; }
 
@@ -303,8 +303,8 @@
 
 /* parts categories (Genuine / After-Market / Used): the preference, alternatives, the Store's editor */
 .es-prefChips { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
-.es-catChip { font-size: 10.5px; font-weight: 700; padding-block: 2px; padding-inline: 8px; border-radius: 6px; background: #eef2f8; color: #1e3a6b; white-space: nowrap; }
-.es-cat-after_market { background: #fff7ed; color: #c2410c; }
+.es-catChip { font-size: 10.5px; font-weight: 700; padding-block: 2px; padding-inline: 8px; border-radius: 6px; background: #eef2f8; color: #244066; white-space: nowrap; }
+.es-cat-after_market { background: #fef4f1; color: #a3311b; }
 .es-cat-used { background: #eef7f1; color: #16794a; }
 .es-subAmt { display: block; margin-block-start: 2px; font-size: 11px; font-weight: 600; color: #64748b; white-space: nowrap; }
 .es-optWhen { font-weight: 500; color: #94a3b8; }
@@ -332,7 +332,7 @@
   font-size: 10.5px; font-weight: 700; padding-block: 2px; padding-inline: 8px; border-radius: 6px; white-space: nowrap;
 }
 .es-kindMain { background: #f1f5f9; color: #475569; }
-.es-kindSupp { background: #eef2f8; color: #1e3a6b; border: 1px solid #c9d4e8; }
+.es-kindSupp { background: #eef2f8; color: #244066; border: 1px solid #c9d4e8; }
 .es-kindTo { font-size: 11px; font-weight: 600; color: #4257a8; white-space: nowrap; }
 .es-kindCount { font-family: 'Inter', system-ui, sans-serif; font-size: 10.5px; font-weight: 600; color: #4257a8; }
 .es-mRef { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
@@ -340,15 +340,15 @@
   border: none; background: none; padding: 0; font-family: inherit; font-size: 11.5px; font-weight: 700;
   color: #4257a8; cursor: pointer; text-decoration: underline;
 }
-.es-bannerFixed { background: #eef2f8; border-color: #c9d4e8; color: #1e3a6b; }
+.es-bannerFixed { background: #eef2f8; border-color: #c9d4e8; color: #244066; }
 
 .es-consentBox {
-  margin-block-end: 14px; padding: 12px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fdba74;
+  margin-block-end: 14px; padding: 12px 14px; border-radius: 10px; background: #fef4f1; border: 1px solid #f5a393;
   display: flex; flex-direction: column; gap: 8px;
 }
 .es-consentBox .es-h3 { margin: 0; color: #9a3412; }
 .es-consentChk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; font-weight: 600; color: #7c2d12; cursor: pointer; line-height: 1.45; }
-.es-consentChk input { margin-block-start: 2px; accent-color: #f97316; flex-shrink: 0; }
+.es-consentChk input { margin-block-start: 2px; accent-color: #cf3f26; flex-shrink: 0; }
 .es-consentBox .es-input { max-inline-size: 340px; }
 .es-consentName { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #9a3412; }
 
@@ -365,7 +365,7 @@
   padding: 9px 12px; margin-block-end: 6px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff;
   font-family: inherit; cursor: pointer;
 }
-.es-suppRow:hover { border-color: #f97316; background: #fffbf7; }
+.es-suppRow:hover { border-color: #cf3f26; background: #fffbf7; }
 .es-suppNo { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; font-weight: 600; color: #15294a; }
 .es-suppAmt { margin-inline-start: auto; font-size: 13px; font-weight: 700; color: #15294a; font-variant-numeric: tabular-nums; }
 

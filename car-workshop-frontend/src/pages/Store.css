@@ -10,7 +10,7 @@
   margin: 0 0 4px; font-size: 24px; font-weight: 800; color: #15294a; letter-spacing: -.02em;
   display: flex; align-items: center; gap: 9px;
 }
-.st-title svg { color: #f97316; }
+.st-title svg { color: #cf3f26; }
 .st-sub { margin: 0; font-size: 14px; color: #64748b; }
 
 .st-note {
@@ -36,12 +36,12 @@
   font-family: inherit; cursor: pointer;
 }
 .st-tab:hover { background: #f1f5f9; }
-.st-tabOn { background: #fff7ed; border-color: #f97316; color: #f97316; }
+.st-tabOn { background: #fef4f1; border-color: #cf3f26; color: #cf3f26; }
 .st-count {
   font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
   background: #e2e8f0; color: #475569;
 }
-.st-tabOn .st-count { background: #f97316; color: #fff; }
+.st-tabOn .st-count { background: #cf3f26; color: #fff; }
 
 /* ── filter tiles ── */
 .st-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -56,7 +56,7 @@
 .st-tile-hot .st-tile-n { color: #dc2626; }
 .st-tile-check .st-tile-n { color: #0369a1; }
 .st-tile-wait .st-tile-n { color: #b45309; }
-.st-tileOn { border-color: #f97316; background: #fff7ed; }
+.st-tileOn { border-color: #cf3f26; background: #fef4f1; }
 
 .st-searchWrap {
   display: flex; align-items: center; gap: 7px; margin-bottom: 14px;
@@ -80,7 +80,7 @@
   display: inline-flex; align-items: center; gap: 3px; font-weight: 800; font-size: 15px;
   color: #15294a; text-decoration: none;
 }
-.st-wo:hover { color: #f97316; }
+.st-wo:hover { color: #cf3f26; }
 .st-plate {
   display: inline-flex; align-items: center; gap: 5px;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 12.5px; font-weight: 700;
@@ -97,7 +97,7 @@
 .st-line-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .st-line-main { min-width: 0; }
 .st-part { font-size: 14.5px; font-weight: 700; color: #1e293b; line-height: 1.4; }
-.st-qty { color: #f97316; font-weight: 800; }
+.st-qty { color: #cf3f26; font-weight: 800; }
 .st-pn {
   margin-inline-start: 8px; font-size: 11.5px; font-weight: 700; color: #475569;
   background: #eef2f8; border-radius: 5px; padding: 1px 6px; font-family: ui-monospace, monospace;
@@ -157,7 +157,7 @@
   min-height: 42px; border-radius: 9px; border: 1.5px solid #cbd5e1; padding: 0 11px;
   font-size: 15px; font-family: inherit; color: #0f172a; background: #fff; min-width: 170px; box-sizing: border-box;
 }
-.st-input:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.14); }
+.st-input:focus { outline: none; border-color: #cf3f26; box-shadow: 0 0 0 3px rgba(207, 63, 38,0.14); }
 .st-panel-hint { flex-basis: 100%; font-size: 12px; color: #92400e; order: 3; }
 .st-panel-actions { display: flex; gap: 8px; margin-inline-start: auto; flex-wrap: wrap; }
 
@@ -174,15 +174,15 @@
   display: flex; align-items: center; gap: 14px; padding: 13px 16px;
   border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; text-decoration: none; color: inherit;
 }
-.st-est:hover { border-color: #f97316; background: #fffbf7; }
+.st-est:hover { border-color: #cf3f26; background: #fffbf7; }
 .st-est-main { flex: 1; min-width: 0; }
 .st-est-no { font-weight: 800; font-size: 14.5px; color: #15294a; }
 .st-est-meta { font-size: 13px; color: #64748b; margin-top: 2px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .st-est-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 /* the customer's parts preference on an estimate to price */
 .st-est-pref { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 5px; font-size: 11.5px; color: #64748b; }
-.st-cat { font-size: 11px; font-weight: 700; padding-block: 1px; padding-inline: 7px; border-radius: 6px; background: #eef2f8; color: #1e3a6b; }
-.st-cat-after_market { background: #fff7ed; color: #c2410c; }
+.st-cat { font-size: 11px; font-weight: 700; padding-block: 1px; padding-inline: 7px; border-radius: 6px; background: #eef2f8; color: #244066; }
+.st-cat-after_market { background: #fef4f1; color: #a3311b; }
 .st-cat-used { background: #eef7f1; color: #16794a; }
 .st-est-date { font-size: 11.5px; color: #94a3b8; }
 .st-est-arrow { color: #cbd5e1; flex-shrink: 0; }

@@ -5,6 +5,8 @@
  *
  *   GET   /work-orders/:id                 where the job stands in Steps 1–7
  *   POST  /work-orders/:id/job-card        open the main job card (Step 3; a manager's override)
+ *   PATCH /work-orders/:id/service-advisor the Service Advisor in charge (27 Nov 2026)
+ *   POST  /work-orders/:id/vehicle-received the vehicle is here (internal: opens the job card)
  *   POST  /work-orders/:id/sub-job-cards   sub-job card for part of the approved work (Step 6)
  *   PATCH /job-cards/:id/technician        assign a sub-job card's technician (Step 6)
  *   GET   /store/queue                     what the Store has to act on
@@ -20,18 +22,19 @@ import { logAudit } from '../lib/audit.js';
 import {
   buildWorkflow, getMainJobCard, notifyGroups, notifyMechanic,
   paymentSettled, JC_QC_PASSED, FLOOR, genJobCardNumber, UNPRICED_PART_SQL,
+  ADVISOR_ROLE_KEYS, isServiceAdvisor, setServiceAdvisor, convertToMainJobCard,
 } from '../lib/workflow.js';
 import { syncWorkOrderFromJobCards } from '../lib/workflow-sync.js';
 import { can, requireCapability, capabilitiesOf, isManagerRole } from '../lib/roles.js';
 import { ASSIGN_WHERE, ASSIGN_SUB_WHERE, QC_WHERE, REWORK_WHERE } from '../lib/floor-queues.js';
 import { WAITING_TASK_WHERE } from '../lib/job-tasks.js';
-import { jobCardGate, openJobCardIfReady, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
+import { jobCardGate, openJobCardIfReady, PHYSICAL_INSPECTION_REQUIRED, VEHICLE_NOT_RECEIVED } from '../lib/physical-inspection.js';
 import { ESTIMATE_APPROVAL_REQUIRED } from '../lib/job-card-approval.js';
 
 const anyCapability = caps => (req, res, next) => caps.some(c => can(req.user, c)) ? next()
   : res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: "Your role can't do this." });
 import { applyStatusChange } from './work-orders.js';
-import { parseJobTypes, jobTypesOf } from '../lib/intake-rules.js';
+import { parseJobTypes, jobTypesOf, jobTypesFor } from '../lib/intake-rules.js';
 import { partsRequestMissing } from '../lib/parts-request.js';
 import { createInvoiceFromWorkOrder } from './invoices.js';
 
@@ -280,11 +283,77 @@ router.post('/work-orders/:id/job-card', requireCapability('job.open'), async (r
     }
     // The history gets "Inspection job card … opened — physical inspection skipped (…: reason)".
     const r = await openJobCardIfReady({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
-    if (!r.opened) return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED });
+    if (!r.opened) return res.status(409).json({ success: false, ...(r.reason === 'VEHICLE_NOT_RECEIVED' ? VEHICLE_NOT_RECEIVED : PHYSICAL_INSPECTION_REQUIRED) });
     res.status(201).json({ success: true, data: r.jobCard, overridden });
   } catch (err) {
     console.error('POST /workflow/work-orders/:id/job-card error:', err);
     res.status(500).json({ success: false, message: 'Failed to open the job card' });
+  }
+});
+
+/* ── Client feedback (27 Nov 2026), point 4 ──────────────────────────────
+ * An internal customer's job: Work order → Service Advisor → vehicle
+ * received → Inspection job card (lib/physical-inspection.js).
+ *
+ *   GET   /service-advisors                 who a job can be given to
+ *   PATCH /work-orders/:id/service-advisor  { user_id } — the advisor in charge (null clears)
+ *   POST  /work-orders/:id/vehicle-received the vehicle is here; an internal job's
+ *                                           Inspection job card opens */
+const mayRunDesk = anyCapability(['job.open', 'estimate.raise', 'delivery.handover']);
+
+router.get('/service-advisors', async (req, res) => {
+  try {
+    const rows = await query(
+      `SELECT u.id, u.full_name FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.workshop_id = ? AND u.is_active = 1 AND COALESCE(r.slug, u.role) IN (?)
+        ORDER BY u.full_name`, [req.workshopId, ADVISOR_ROLE_KEYS]);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error('GET /workflow/service-advisors error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the Service Advisors' });
+  }
+});
+
+router.patch('/work-orders/:id/service-advisor', mayRunDesk, async (req, res) => {
+  try {
+    const wo = await loadWorkOrder(req.params.id, req.workshopId);
+    if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
+    if (['completed', 'cancelled'].includes(wo.status)) return res.status(409).json({ success: false, message: `This job is ${wo.status}.` });
+    const advisorId = req.body?.user_id ? Number(req.body.user_id) : null;
+    if (advisorId && !await isServiceAdvisor(advisorId, req.workshopId)) {
+      return res.status(400).json({ success: false, code: 'NOT_AN_ADVISOR', message: 'Choose an active Service Advisor.' });
+    }
+    const name = await setServiceAdvisor({ workOrderId: wo.id, workshopId: req.workshopId, advisorId, byUserId: req.user.id });
+    res.json({ success: true, data: { service_advisor_id: advisorId, service_advisor_name: name } });
+  } catch (err) {
+    console.error('PATCH /workflow/work-orders/:id/service-advisor error:', err);
+    res.status(500).json({ success: false, message: 'Failed to assign the Service Advisor' });
+  }
+});
+
+router.post('/work-orders/:id/vehicle-received', mayRunDesk, async (req, res) => {
+  try {
+    const wo = await loadWorkOrder(req.params.id, req.workshopId);
+    if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
+    if (['completed', 'cancelled'].includes(wo.status)) return res.status(409).json({ success: false, message: `This job is ${wo.status}.` });
+    if (!wo.vehicle_received_at) {
+      await execute('UPDATE work_orders SET vehicle_received_at = NOW(), vehicle_received_by = ? WHERE id = ? AND vehicle_received_at IS NULL',
+        [req.user.id, wo.id]);
+      await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+        [wo.id, wo.status, req.user.id, `Vehicle received${req.body?.note ? `: ${String(req.body.note).slice(0, 200)}` : ''}`]);
+      await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'VEHICLE_RECEIVED', entityType: 'work_orders', entityId: wo.id });
+    }
+    // Whoever receives the car runs the job when nobody does yet.
+    if (!wo.service_advisor_id && await isServiceAdvisor(req.user.id, req.workshopId)) {
+      await setServiceAdvisor({ workOrderId: wo.id, workshopId: req.workshopId, advisorId: req.user.id, byUserId: req.user.id });
+    }
+    // An internal job's Inspection job card opens now; an external one's waits
+    // for the customer's acknowledgement of the physical inspection.
+    const r = await openJobCardIfReady({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
+    res.json({ success: true, data: { job_card: r.jobCard || null, job_card_opened: r.opened && r.reason === null, reason: r.reason } });
+  } catch (err) {
+    console.error('POST /workflow/work-orders/:id/vehicle-received error:', err);
+    res.status(500).json({ success: false, message: 'Failed to record the vehicle' });
   }
 });
 
@@ -296,13 +365,14 @@ router.post('/work-orders/:id/job-card', requireCapability('job.open'), async (r
  */
 router.patch('/work-orders/:id/job-types', anyCapability(['estimate.raise', 'job.open']), async (req, res) => {
   try {
-    const parsed = parseJobTypes(req.body?.job_types ?? null);
-    if (parsed.error) return res.status(400).json({ success: false, code: 'JOB_TYPES_INVALID', message: parsed.error });
     const [wo] = await query('SELECT id, status, job_types FROM work_orders WHERE id = ? AND workshop_id = ?', [req.params.id, req.workshopId]);
     if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
     if (['completed', 'cancelled'].includes(wo.status)) {
       return res.status(409).json({ success: false, code: 'JOB_CLOSED', message: `This work order is ${wo.status}.` });
     }
+    // The workshop's active job types (Settings); one the work order already has may stay though inactive.
+    const parsed = parseJobTypes(req.body?.job_types ?? null, await jobTypesFor(req.workshopId), jobTypesOf(wo));
+    if (parsed.error) return res.status(400).json({ success: false, code: 'JOB_TYPES_INVALID', message: parsed.error });
     await execute('UPDATE work_orders SET job_types = ? WHERE id = ? AND workshop_id = ?', [parsed.value ?? null, wo.id, req.workshopId]);
     await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'JOB_TYPES', entityType: 'work_orders', entityId: wo.id,
       oldValue: { job_types: jobTypesOf(wo) }, newValue: { job_types: parsed.value ? JSON.parse(parsed.value) : [] } }).catch(() => {});
@@ -482,6 +552,16 @@ router.patch('/requisition-items/:id', async (req, res) => {
       const [left] = await query(
         "SELECT COUNT(*) AS n FROM material_requisition_items WHERE requisition_id = ? AND status NOT IN ('issued','cancelled')", [item.requisition_id]);
       await execute('UPDATE material_requisitions SET status = ? WHERE id = ?', [Number(left.n) ? 'partially_issued' : 'issued', item.requisition_id]);
+      // The Team Leader follows the Store's updates (client feedback, 27 Nov 2026, point 17).
+      await notifyGroups(req.workshopId, ['team_leader'], Number(left.n) ? {
+        title: `Part issued: ${item.work_order_number}`,
+        body: `${Number(item.quantity_requested)} × ${item.description} issued on ${item.req_number} (${item.job_card_number}); ${Number(left.n)} part(s) still to come.`,
+        link: `/job-cards/${item.work_order_id}`, orderId: item.work_order_id, icon: '📦', type: `workflow_parts_issued_req_${item.requisition_id}`, exceptUserId: req.user.id,
+      } : {
+        title: `All parts issued: ${item.work_order_number}`,
+        body: `${item.req_number} (${item.job_card_number}) is complete — the job can be assigned and started.`,
+        link: `/job-cards/${item.work_order_id}`, orderId: item.work_order_id, icon: '✅', type: `workflow_parts_all_issued_${item.requisition_id}`, exceptUserId: req.user.id,
+      });
       if (item.mechanic_id) {
         await notifyMechanic(req.workshopId, item.mechanic_id, {
           title: `Parts issued: ${item.work_order_number}`, body: `${Number(item.quantity_requested)} × ${item.description} — collect from the Store.`,
@@ -548,35 +628,49 @@ router.post('/work-orders/:id/contacts', requireCapability('delivery.handover'),
   }
 });
 
-/** Why the vehicle cannot leave yet (empty when it can). */
+/**
+ * Why the vehicle cannot leave yet (empty when it can). Client feedback
+ * (27 Nov 2026): the quality check passed, the invoice approved by the
+ * customer (point 20) and paid when the customer pays at collection. A job
+ * stopped at the inspection (point 5) has no work to check or bill.
+ */
 async function gatePassBlockers(wo, workshopId) {
   const blockers = [];
-  const cards = await query("SELECT status FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'", [wo.id, workshopId]);
-  if (!cards.length || !cards.every(c => JC_QC_PASSED.includes(c.status))) blockers.push('The quality check has not passed on every job card.');
+  const cards = await query("SELECT status, stopped_at_inspection_at FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'", [wo.id, workshopId]);
+  const stopped = cards.length > 0 && cards.every(c => c.stopped_at_inspection_at);
   const [invoice] = await query(
-    "SELECT id, invoice_number, status, total_amount, amount_paid FROM invoices WHERE work_order_id = ? AND workshop_id = ? AND status NOT IN ('void','cancelled') ORDER BY id DESC LIMIT 1",
+    `SELECT id, invoice_number, status, total_amount, amount_paid, customer_approved_at FROM invoices
+      WHERE work_order_id = ? AND workshop_id = ? AND status NOT IN ('void','cancelled') ORDER BY id DESC LIMIT 1`,
     [wo.id, workshopId]);
+  if (stopped) return { blockers, invoice: invoice || null, stopped };
+  if (!cards.length || !cards.every(c => JC_QC_PASSED.includes(c.status))) blockers.push('The quality check has not passed on every job card.');
   if (!invoice) blockers.push('No invoice has been raised.');
-  else if (!paymentSettled(invoice, { customerClass: wo.customer_class, payerType: wo.payer_type })) {
-    const due = Math.max(0, (Number(invoice.total_amount) || 0) - (Number(invoice.amount_paid) || 0));
-    blockers.push(`Invoice ${invoice.invoice_number} is ${invoice.status === 'partially_paid' ? 'partly paid' : 'not paid yet'} (AED ${due.toFixed(2)} due) — take the payment first.`);
+  else {
+    if (!invoice.customer_approved_at) blockers.push(`The customer has not approved invoice ${invoice.invoice_number} yet — send it for approval, or record their approval.`);
+    if (!paymentSettled(invoice, { customerClass: wo.customer_class, payerType: wo.payer_type })) {
+      const due = Math.max(0, (Number(invoice.total_amount) || 0) - (Number(invoice.amount_paid) || 0));
+      blockers.push(`Invoice ${invoice.invoice_number} is ${invoice.status === 'partially_paid' ? 'partly paid' : 'not paid yet'} (AED ${due.toFixed(2)} due) — take the payment first.`);
+    }
   }
-  return { blockers, invoice };
+  return { blockers, invoice: invoice || null, stopped };
 }
 
-// POST /api/workflow/work-orders/:id/gate-pass — { odometer_out, notes }
+/**
+ * POST /api/workflow/work-orders/:id/gate-pass — { odometer_out, notes }.
+ * The Service Advisor issues the gate pass (status 'pending'); the Security
+ * Guards are told, and one of them releases the vehicle at the gate
+ * (POST /gate-passes/:id/release). Client feedback, 27 Nov 2026, point 20.
+ */
 router.post('/work-orders/:id/gate-pass', requireCapability('delivery.handover'), async (req, res) => {
   try {
     const wo = await loadWorkOrder(req.params.id, req.workshopId);
     if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
-    const [existing] = await query("SELECT * FROM gate_passes WHERE work_order_id = ? AND workshop_id = ? AND status = 'released' LIMIT 1", [wo.id, req.workshopId]);
-    if (existing) return res.json({ success: true, data: existing, message: 'Gate pass already issued' });
+    const [existing] = await query(
+      "SELECT * FROM gate_passes WHERE work_order_id = ? AND workshop_id = ? AND status IN ('pending','released') ORDER BY id DESC LIMIT 1",
+      [wo.id, req.workshopId]);
+    if (existing) return res.json({ success: true, data: existing, message: existing.status === 'released' ? 'The vehicle has already left' : 'The gate pass is already with Security' });
 
-    // Raise the invoice if it is missing — the gate pass checks it.
-    const [anyInvoice] = await query("SELECT id FROM invoices WHERE work_order_id = ? AND workshop_id = ? AND status NOT IN ('void','cancelled') LIMIT 1", [wo.id, req.workshopId]);
-    if (!anyInvoice) await createInvoiceFromWorkOrder(wo.id, req.workshopId, req.user.id).catch(e => console.error('[Workflow] invoice for gate pass failed:', e.message));
-
-    const { blockers, invoice } = await gatePassBlockers(wo, req.workshopId);
+    const { blockers, invoice, stopped } = await gatePassBlockers(wo, req.workshopId);
     if (blockers.length) return res.status(409).json({ success: false, code: 'GATE_PASS_BLOCKED', message: blockers.join(' '), blockers });
 
     const main = await getMainJobCard(wo.id, req.workshopId);
@@ -585,21 +679,151 @@ router.post('/work-orders/:id/gate-pass', requireCapability('delivery.handover')
     const odo = Number(req.body?.odometer_out) > 0 ? Math.round(Number(req.body.odometer_out)) : null;
     const r = await execute(
       `INSERT INTO gate_passes (workshop_id, gate_pass_number, job_card_id, work_order_id, invoice_id, customer_id, customer_name,
-                                vehicle_id, vehicle_plate, odometer_out, payment_confirmed, qc_confirmed, released_by, released_at, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, NOW(), 'released', ?)`,
-      [req.workshopId, number, main?.id || null, wo.id, invoice.id, wo.customer_id, wo.customer_name, wo.vehicle_id,
-       veh?.plate_number || null, odo, req.user.id, req.body?.notes ? String(req.body.notes).slice(0, 1000) : null]
+                                vehicle_id, vehicle_plate, odometer_out, payment_confirmed, qc_confirmed, issued_by, issued_at, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'pending', ?)`,
+      [req.workshopId, number, main?.id || null, wo.id, invoice?.id || null, wo.customer_id, wo.customer_name, wo.vehicle_id,
+       veh?.plate_number || null, odo, stopped ? 0 : 1, stopped ? 0 : 1, req.user.id, req.body?.notes ? String(req.body.notes).slice(0, 1000) : null]
     );
     await execute(
       'INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
-      [wo.id, wo.status, req.user.id, `Final gate pass ${number} issued`]
+      [wo.id, wo.status, req.user.id, `Gate pass ${number} issued — with Security at the gate`]
     );
+    await notifyGroups(req.workshopId, ['security'], {
+      title: `Gate pass ${number}${veh?.plate_number ? ` · ${veh.plate_number}` : ''}`,
+      body: `${wo.work_order_number} — ${wo.customer_name || 'customer'}. Check the gate pass and release the vehicle at the gate.`,
+      link: '/gate-passes', orderId: wo.id, icon: '🚧', type: `workflow_gate_pass_${r.insertId}`, exceptUserId: req.user.id,
+    });
     await logAudit(req.workshopId, req.user.id, 'CREATE', 'gate_passes', r.insertId, null, { gate_pass_number: number });
     const [gp] = await query('SELECT * FROM gate_passes WHERE id = ?', [r.insertId]);
-    res.status(201).json({ success: true, data: gp, message: `Gate pass ${number} issued` });
+    res.status(201).json({ success: true, data: gp, message: `Gate pass ${number} issued — Security has been told` });
   } catch (err) {
     console.error('POST /workflow/work-orders/:id/gate-pass error:', err);
     res.status(500).json({ success: false, message: 'Failed to issue the gate pass' });
+  }
+});
+
+/**
+ * GET /api/workflow/gate-passes?status=pending|released — the Security
+ * Guard's gate list: passes waiting at the gate, and today's releases.
+ */
+router.get('/gate-passes', anyCapability(['gate.release', 'delivery.handover']), async (req, res) => {
+  try {
+    const status = req.query.status === 'released' ? 'released' : 'pending';
+    const rows = await query(
+      `SELECT gp.id, gp.gate_pass_number, gp.status, gp.vehicle_plate, gp.customer_name, gp.odometer_out, gp.notes,
+              gp.issued_at, gp.released_at, gp.work_order_id, wo.work_order_number, v.make, v.model, v.color,
+              ui.full_name AS issued_by_name, ur.full_name AS released_by_name
+         FROM gate_passes gp
+         JOIN work_orders wo ON wo.id = gp.work_order_id
+         LEFT JOIN vehicles v ON v.id = gp.vehicle_id
+         LEFT JOIN users ui ON ui.id = gp.issued_by
+         LEFT JOIN users ur ON ur.id = gp.released_by
+        WHERE gp.workshop_id = ? AND gp.status = ?
+          ${status === 'released' ? 'AND gp.released_at >= CURDATE()' : ''}
+        ORDER BY ${status === 'released' ? 'gp.released_at DESC' : 'gp.issued_at'}
+        LIMIT 200`, [req.workshopId, status]);
+    const [counts] = await query(
+      `SELECT SUM(status = 'pending') AS pending, SUM(status = 'released' AND released_at >= CURDATE()) AS released_today
+         FROM gate_passes WHERE workshop_id = ?`, [req.workshopId]);
+    res.json({ success: true, data: rows, counts: { pending: Number(counts?.pending) || 0, released_today: Number(counts?.released_today) || 0 } });
+  } catch (err) {
+    console.error('GET /workflow/gate-passes error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the gate passes' });
+  }
+});
+
+/**
+ * POST /api/workflow/gate-passes/:id/release — { notes } — the Security
+ * Guard lets the vehicle out; the Service Advisor is told (point 20).
+ */
+router.post('/gate-passes/:id/release', requireCapability('gate.release'), async (req, res) => {
+  try {
+    const [gp] = await query(
+      `SELECT gp.*, wo.work_order_number, wo.status AS wo_status, wo.service_advisor_id
+         FROM gate_passes gp JOIN work_orders wo ON wo.id = gp.work_order_id
+        WHERE gp.id = ? AND gp.workshop_id = ?`, [req.params.id, req.workshopId]);
+    if (!gp) return res.status(404).json({ success: false, message: 'Gate pass not found' });
+    if (gp.status === 'released') return res.json({ success: true, message: 'Already released' });
+    if (gp.status !== 'pending') return res.status(409).json({ success: false, message: 'This gate pass is void.' });
+    const note = req.body?.notes ? String(req.body.notes).slice(0, 500) : null;
+    await execute(
+      `UPDATE gate_passes SET status = 'released', released_by = ?, released_at = NOW(),
+              notes = IF(? IS NULL, notes, CONCAT_WS(' | ', notes, ?)) WHERE id = ? AND status = 'pending'`,
+      [req.user.id, note, note ? `Gate: ${note}` : null, gp.id]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [gp.work_order_id, gp.wo_status, req.user.id, `Vehicle released at the gate (${gp.gate_pass_number})`]);
+    const msg = {
+      title: `Vehicle released: ${gp.work_order_number}${gp.vehicle_plate ? ` · ${gp.vehicle_plate}` : ''}`,
+      body: `Security released the vehicle on gate pass ${gp.gate_pass_number}. Close the job.`,
+      link: `/job-cards/${gp.work_order_id}`, orderId: gp.work_order_id, icon: '🚗', type: `workflow_gate_released_${gp.id}`,
+    };
+    if (gp.service_advisor_id) {
+      const { createInAppNotification } = await import('../lib/notify.js');
+      await createInAppNotification({ workshopId: req.workshopId, userId: gp.service_advisor_id, ...msg });
+    } else {
+      await notifyGroups(req.workshopId, ['service_advisor'], { ...msg, exceptUserId: req.user.id });
+    }
+    await logAudit(req.workshopId, req.user.id, 'RELEASE', 'gate_passes', gp.id, 'pending', { status: 'released' });
+    res.json({ success: true, message: 'Vehicle released — the Service Advisor has been told' });
+  } catch (err) {
+    console.error('POST /workflow/gate-passes/:id/release error:', err);
+    res.status(500).json({ success: false, message: 'Failed to release the vehicle' });
+  }
+});
+
+/* ── Client feedback (27 Nov 2026), point 5 ──────────────────────────────
+ *   POST /work-orders/:id/convert-main        the Inspection job card becomes the Main job card
+ *   POST /work-orders/:id/stop-at-inspection  { reason } — the job ends at the inspection */
+router.post('/work-orders/:id/convert-main', anyCapability(['estimate.raise', 'job.open']), async (req, res) => {
+  try {
+    const wo = await loadWorkOrder(req.params.id, req.workshopId);
+    if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
+    if (['completed', 'cancelled'].includes(wo.status)) return res.status(409).json({ success: false, message: `This job is ${wo.status}.` });
+    const main = await getMainJobCard(wo.id, req.workshopId);
+    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The Inspection job card is not open yet.' });
+    if (main.stopped_at_inspection_at) return res.status(409).json({ success: false, code: 'STOPPED', message: 'This job stopped at the inspection.' });
+    if (!main.converted_at) {
+      const [ti] = await query("SELECT status FROM technical_inspections WHERE work_order_id = ? AND workshop_id = ?", [wo.id, req.workshopId]);
+      if (ti?.status !== 'completed') {
+        return res.status(409).json({ success: false, code: 'TECHNICAL_INSPECTION_REQUIRED', message: 'Store the technical report first — the Main job card follows it.' });
+      }
+    }
+    const card = await convertToMainJobCard({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
+    res.json({ success: true, data: card, message: `${card?.job_card_number || 'The job card'} is now the Main job card` });
+  } catch (err) {
+    console.error('POST /workflow/work-orders/:id/convert-main error:', err);
+    res.status(500).json({ success: false, message: 'Failed to convert the job card' });
+  }
+});
+
+router.post('/work-orders/:id/stop-at-inspection', anyCapability(['estimate.raise', 'job.open']), async (req, res) => {
+  try {
+    const wo = await loadWorkOrder(req.params.id, req.workshopId);
+    if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
+    if (['completed', 'cancelled'].includes(wo.status)) return res.status(409).json({ success: false, message: `This job is ${wo.status}.` });
+    const reason = String(req.body?.reason ?? '').replace(/\s+/g, ' ').trim();
+    if (!reason) return res.status(400).json({ success: false, code: 'REASON_REQUIRED', message: 'Say why the job stops at the inspection.' });
+    const main = await getMainJobCard(wo.id, req.workshopId);
+    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The Inspection job card is not open yet.' });
+    if (main.converted_at) return res.status(409).json({ success: false, code: 'CONVERTED', message: 'The job is already on the Main job card.' });
+    const [approved] = await query(
+      "SELECT id FROM service_estimates WHERE workshop_id = ? AND (intake_work_order_id = ? OR work_order_id = ?) AND status IN ('approved','partially_approved','converted') LIMIT 1",
+      [req.workshopId, wo.id, wo.id]);
+    if (approved) return res.status(409).json({ success: false, code: 'WORK_APPROVED', message: 'The customer has approved work on this job.' });
+    await execute(
+      'UPDATE job_cards SET stopped_at_inspection_at = NOW(), stopped_at_inspection_by = ?, stopped_reason = ? WHERE id = ? AND stopped_at_inspection_at IS NULL',
+      [req.user.id, reason.slice(0, 500), main.id]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [wo.id, wo.status, req.user.id, `Stopped at the Inspection job card ${main.job_card_number}: ${reason.slice(0, 200)}`]);
+    // Open estimates on the job lapse with it.
+    await execute(
+      "UPDATE service_estimates SET status = 'expired' WHERE workshop_id = ? AND (intake_work_order_id = ? OR work_order_id = ?) AND status IN ('draft','sent_to_customer')",
+      [req.workshopId, wo.id, wo.id]);
+    await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'STOP_AT_INSPECTION', entityType: 'work_orders', entityId: wo.id, newValue: { reason: reason.slice(0, 500) } });
+    res.json({ success: true, message: 'The job stops at the inspection — issue the gate pass so the vehicle can leave.' });
+  } catch (err) {
+    console.error('POST /workflow/work-orders/:id/stop-at-inspection error:', err);
+    res.status(500).json({ success: false, message: 'Failed to stop the job' });
   }
 });
 
@@ -609,13 +833,24 @@ router.post('/work-orders/:id/close', requireCapability('delivery.handover'), as
     const wo = await loadWorkOrder(req.params.id, req.workshopId);
     if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
     if (wo.status === 'completed') return res.json({ success: true, message: 'Already closed' });
-    // Bring the status up to date first (e.g. QC passed but still 'inspection').
-    await syncWorkOrderFromJobCards({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
-    const r = await applyStatusChange({
-      workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id, status: 'completed',
-      note: req.body?.note ? String(req.body.note).slice(0, 500) : 'Job closed',
-    });
-    if (!r.ok) return res.status(r.http).json({ success: false, code: r.code, message: r.message });
+    const live = await query("SELECT stopped_at_inspection_at FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'", [wo.id, req.workshopId]);
+    if (live.length && live.every(c => c.stopped_at_inspection_at)) {
+      // Stopped at the inspection (client feedback, 27 Nov 2026, point 5): no
+      // work, so no QC or invoice — the job closes once the vehicle has left.
+      const [gp] = await query("SELECT id FROM gate_passes WHERE work_order_id = ? AND workshop_id = ? AND status = 'released' LIMIT 1", [wo.id, req.workshopId]);
+      if (!gp) return res.status(409).json({ success: false, code: 'GATE_PASS_REQUIRED', message: 'The vehicle has not left yet: the gate pass has to be released at the gate by Security first.' });
+      await execute("UPDATE work_orders SET status = 'completed', completed_at = NOW() WHERE id = ? AND status <> 'completed'", [wo.id]);
+      await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+        [wo.id, 'completed', req.user.id, req.body?.note ? String(req.body.note).slice(0, 500) : 'Job closed — stopped at the inspection']);
+    } else {
+      // Bring the status up to date first (e.g. QC passed but still 'inspection').
+      await syncWorkOrderFromJobCards({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
+      const r = await applyStatusChange({
+        workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id, status: 'completed',
+        note: req.body?.note ? String(req.body.note).slice(0, 500) : 'Job closed',
+      });
+      if (!r.ok) return res.status(r.http).json({ success: false, code: r.code, message: r.message });
+    }
     // Close the job cards and their WIP.
     const cards = await query("SELECT id, job_card_number, total_cost FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND status <> 'cancelled'", [wo.id, req.workshopId]);
     for (const c of cards) {

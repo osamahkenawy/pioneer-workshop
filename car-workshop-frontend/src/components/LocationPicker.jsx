@@ -33,7 +33,7 @@ export const MARKER_ICONS = {
   pickup:    createSvgIcon('#1e40af', 'P', 28),
   mechanic:    createSvgIcon('#16a34a', 'Dr', 28),
   bay:      createSvgIcon('#2563eb', 'Z', 26),
-  selected:  createSvgIcon('#f97316', '✓', 30, false),
+  selected:  createSvgIcon('#cf3f26', '✓', 30, false),
   order:     createSvgIcon('#7c3aed', 'O', 28),
   warehouse: createSvgIcon('#0891b2', 'W', 28),
   customer:    createSvgIcon('#db2777', 'C', 26),

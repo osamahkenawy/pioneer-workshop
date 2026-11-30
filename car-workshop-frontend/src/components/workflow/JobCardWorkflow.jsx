@@ -8,7 +8,7 @@
  * the workflow, job card, estimate and invoice routes and then reload.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Check, Xmark, User, Car, Page, Search, Wrench, ShieldCheck, Key, Phone, Mail, Plus,
@@ -20,9 +20,10 @@ import { jcLabel, timeStateLabel } from '../../lib/statusLabels';
 import { buildStatusMessage } from '../../lib/whatsapp';
 import { customerStatusUrl } from '../../lib/customerLink';
 import { hasModule } from '../../lib/modules';
-import { JOB_TYPES, jobTypeLabel } from '../../lib/intakeOptions';
+import { useJobTypes } from '../../lib/intakeOptions';
 import JobTasksPanel from './JobTasksPanel';
 import { VehicleFormFields, EMPTY_VEHICLE } from '../NewWorkOrderModal';
+import RecipientsPicker from '../RecipientsPicker';
 import './JobCardWorkflow.css';
 
 const STEP_ICONS = { classification: User, intake: Car, job_card: Page, inspection_pricing: Search, estimate: Mail, work: Wrench, closure: ShieldCheck };
@@ -36,6 +37,9 @@ const JC_TONE = {
   qc_passed: 'good', qc_failed: 'bad', ready_for_billing: 'good', billed: 'good', cancelled: 'neutral',
 };
 const jcPill = (t, status) => [jcLabel(t, status), JC_TONE[status] || 'neutral'];
+/** The main card is the Inspection job card until it is converted to the Main job card (client feedback, 27 Nov 2026, point 5). */
+const cardName = (t, c) => (c.parent_job_card_id ? `${t('workflow.sub', 'Sub-job card')}: ${c.title || ''}`
+  : c.converted_at ? t('workflow.main_card', 'Main job card') : t('workflow.inspection_card', 'Inspection job card'));
 const SUBCATS = { internal: [['fleet', 'Fleet'], ['insurance', 'Insurance'], ['asset', 'Asset'], ['staff', 'Staff']], external: [['fleet', 'Fleet'], ['insurance', 'Insurance'], ['walkin', 'Walk-in']] };
 /** English names of the subcategories (the fallback when a key is not translated). */
 const SUB_NAMES = { fleet: 'Fleet', insurance: 'Insurance', asset: 'Asset', walkin: 'Walk-in', staff: 'Staff' };
@@ -60,6 +64,10 @@ const NEXT_CAP = {
   send_estimate: 'estimate.raise', price_parts: 'estimate.price_parts', price_parts_categories: 'estimate.price_parts', approve_estimate: 'estimate.approve', record_approval: 'customer.approval',
   request_parts: 'parts.request', assign: 'job.assign', parts_waiting: 'store.issue', work: 'time.book', qc_failed: 'job.assign', qc: 'qc.perform',
   contact: 'delivery.handover', payment: 'delivery.handover', gate_pass: 'delivery.handover', close: 'delivery.handover', rejected_all: 'customer.approval',
+  // Client feedback, 27 Nov 2026
+  assign_advisor: 'job.open', confirm_received: 'job.open', convert_main: 'estimate.raise',
+  raise_invoice: 'delivery.handover', send_invoice: 'delivery.handover', await_invoice: 'delivery.handover',
+  gate_pass_stopped: 'delivery.handover', await_release: 'gate.release',
 };
 
 // Reclassifying an account (the class, or a subcategory already set) is the
@@ -89,7 +97,17 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
  * job card (Job Cards module) is Steps 4–7. Each side points to the other
  * when the next action is there. Default: all seven (older jobs without a job card).
  */
-export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', mechanics = [], workshopName, onChanged, version, range = [1, 7] }) {
+/*
+ * onData(payload) — called after every load, so the page can show what the
+ * workflow knows (the Work Order page lists the job cards from it).
+ * collapseWhenDone — the Work Order page (30 Nov 2026): once Steps 1–3 are
+ * done the section folds to one line ("Intake done"), with "Show steps";
+ * where the job stands is shown by the job cards list above it.
+ */
+export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', mechanics = [], workshopName, onChanged, version, range = [1, 7], onData, collapseWhenDone = false }) {
+  const onDataRef = useRef(onData);
+  onDataRef.current = onData;
+  const [expanded, setExpanded] = useState(false);
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [capsState, setCapsState] = useState([]);
@@ -119,7 +137,7 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
     if (!quiet) setLoading(true);
     try {
       const r = await api.get(`/workflow/work-orders/${workOrderId}`);
-      if (r.success) { setData(r.data); setCapsState(r.data?.you?.capabilities || []); setLoadError(''); loadedAt.current = Date.now(); }
+      if (r.success) { setData(r.data); setCapsState(r.data?.you?.capabilities || []); setLoadError(''); loadedAt.current = Date.now(); onDataRef.current?.(r.data); }
       else setLoadError(r.message || t('workflow.load_failed', 'Could not load the workflow.'));
     } catch {
       setLoadError(t('workflow.network', 'Network error — check the connection.'));
@@ -213,6 +231,9 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
   // card is open) or not reached them yet (the job card before it opens).
   const beyond = partial && (data.current_step || 7) > range[1];
   const before = partial && (data.current_step || 1) < range[0];
+  // The Work Order page once Steps 1–3 are done: one line, the steps on demand.
+  const folded = collapseWhenDone && beyond && wo.status !== 'cancelled';
+  const collapsed = folded && !expanded;
   const mainCard = (data.job_cards || []).find(c => !c.parent_job_card_id);
   const elapsed = Math.floor((Date.now() - loadedAt.current) / 60000);
   const closed = wo.status === 'completed' || wo.status === 'cancelled';
@@ -261,6 +282,7 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
           </div>
           <h3 className="wf-title">
             {wo.status === 'cancelled' ? t('workflow.cancelled', 'Job closed — no work carried out')
+              : folded ? t('workflow.wo_intake_done', 'Intake done · steps 1 to 3 complete')
               : beyond ? t('workflow.wo_completed', 'Work order completed — the job continues on job card {{n}}', { n: mainCard?.job_card_number || '' })
               : before ? t('workflow.jc_not_open', 'The job card opens once the physical inspection is acknowledged')
               : wo.status === 'completed' ? t('workflow.closed', 'Job closed')
@@ -270,10 +292,16 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
         <div className="wf-meter" title={`${doneCount}/${steps.length}`}>
           <div className="wf-meter-bar"><span style={{ width: `${(doneCount / steps.length) * 100}%` }} /></div>
           <span className="wf-meter-txt">{doneCount}/{steps.length}</span>
+          {folded && (
+            <button type="button" className="wf-btn ghost sm" onClick={() => setExpanded(x => !x)} aria-expanded={expanded}>
+              {expanded ? t('workflow.hide_steps', 'Hide steps') : t('workflow.show_steps', 'Show steps')}
+            </button>
+          )}
           <button className="wf-icon-btn" onClick={() => load()} aria-label={t('workflow.refresh', 'Refresh')}><Refresh width={15} height={15} /></button>
         </div>
       </header>
 
+      {!collapsed && <>
       <ol className="wf-stepper" ref={stepperRef}>
         {steps.map(s => {
           const Icon = STEP_ICONS[s.key] || Page;
@@ -290,8 +318,9 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
         })}
       </ol>
 
-      {/* The next action is on the other page: say where, and link to it. */}
-      {data.next && !closed && (beyond || before) && (
+      {/* The next action is on the other page: say where, and link to it.
+          Not when folded: the job cards list above says who is next. */}
+      {data.next && !closed && !folded && (beyond || before) && (
         <div className="wf-next">
           <div className="wf-next-who">{data.next.who_key ? t(`workflow.who.${data.next.who_key}`, data.next.who) : '—'}</div>
           <div className="wf-next-text">{t(`workflow.next.${data.next.key}`, { defaultValue: data.next.text, ...(data.next.params || {}) })}</div>
@@ -342,14 +371,28 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
           onEditWizard={() => navigate(`/work-orders?edit=${wo.id}`)}
           onSaved={(msg, partial) => { if (!partial) setToast({ kind: 'good', text: msg }); load(true); onChanged?.(); }} />}
         {step.key === 'job_card' && (
+          <AdvisorBody data={data} t={t} closed={closed} mayEdit={roles.open || roles.estimate || roles.handover} busy={busy}
+            onSave={uid => act('advisor', () => api.patch(`/workflow/work-orders/${wo.id}/service-advisor`, { user_id: uid || null }),
+              t('workflow.advisor_saved', 'Service Advisor assigned'))}
+            onReceived={() => act('received', () => api.post(`/workflow/work-orders/${wo.id}/vehicle-received`),
+              t('workflow.received_ok', 'Vehicle received — the Inspection job card is open'))} />
+        )}
+        {step.key === 'job_card' && wo.customer_class !== 'internal' && (
           <PhysicalBody data={data} t={t} closed={closed} mayOpen={roles.open} canOverride={!!data.you?.can_override_job_card}
             busy={busy} onInspect={() => navigate(`/work-orders/${wo.id}/inspection?type=intake`)}
             onOpen={() => act('open', () => api.post(`/workflow/work-orders/${wo.id}/job-card`), t('workflow.inspection_card_opened', 'Inspection job card opened'))}
             onOverride={() => setModal({ type: 'override' })} />
         )}
+        {step.key === 'job_card' && wo.customer_class === 'internal' && <JobCardList data={data} t={t} />}
         {step.key === 'inspection_pricing' && (
           <TechInspectionBody data={data} t={t} closed={closed} mayInspect={roles.techInspect} busy={busy}
             onStart={startTechnical} onOpen={() => navigate(techPage)} />
+        )}
+        {step.key === 'inspection_pricing' && (
+          <ConvertBody data={data} t={t} closed={closed} mayDecide={roles.estimate || roles.open} busy={busy}
+            onConvert={() => act('convert', () => api.post(`/workflow/work-orders/${wo.id}/convert-main`),
+              t('workflow.converted_ok', 'Converted to the Main job card — raise the estimate next'))}
+            onStop={() => setModal({ type: 'stop' })} />
         )}
         {step.key === 'inspection_pricing' && (
           <JobTypesBody t={t} value={wo.job_types || []} closed={closed} canEdit={roles.estimate || roles.open} busy={busy === 'job_types'}
@@ -370,6 +413,9 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
           <ClosureBody data={data} t={t} money={money} currency={currency} workshopName={workshopName} roles={roles} busy={busy} act={act} closed={closed} openModal={setModal} />
         )}
       </div>
+      </>}
+
+      <HistoryPanel woId={wo.id} t={t} money={money} />
 
       {toast && <div className={`wf-toast ${toast.kind}`} role="status">{toast.text}</div>}
 
@@ -393,6 +439,16 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
         onSave={body => act('gp', () => api.post(`/workflow/work-orders/${wo.id}/gate-pass`, body)).then(r => r?.success !== false && setModal(null))} />}
       {modal?.type === 'contact' && <ContactModal t={t} wo={wo} channel={modal.channel} onClose={() => setModal(null)}
         onSave={body => act('contact', () => api.post(`/workflow/work-orders/${wo.id}/contacts`, body), t('workflow.contact_logged', 'Contact logged')).then(r => r?.success !== false && setModal(null))} />}
+      {modal?.type === 'stop' && <StopModal t={t} onClose={() => setModal(null)}
+        onSave={reason => act('stop', () => api.post(`/workflow/work-orders/${wo.id}/stop-at-inspection`, { reason })).then(r => r?.success !== false && setModal(null))} />}
+      {modal?.type === 'send_invoice' && <SendInvoiceModal t={t} wo={wo} invoice={data.invoice} money={money} onClose={() => setModal(null)}
+        onSend={async body => {
+          const r = await act('send_invoice', () => api.post(`/invoices/${data.invoice.id}/send-for-approval`, body));
+          if (r?.success && Array.isArray(r.whatsapp_urls)) r.whatsapp_urls.forEach(w => window.open(w.url, '_blank', 'noopener'));
+          if (r?.success !== false) setModal(null);
+        }} />}
+      {modal?.type === 'record_invoice' && <RecordInvoiceModal t={t} wo={wo} onClose={() => setModal(null)}
+        onSave={body => act('record_invoice', () => api.post(`/invoices/${data.invoice.id}/record-approval`, body)).then(r => r?.success !== false && setModal(null))} />}
       {modal?.type === 'pay' && <PayModal t={t} invoice={data.invoice} money={money} onClose={() => setModal(null)}
         onSave={body => act('pay', () => api.post(`/invoices/${data.invoice.id}/record-payment`, body), t('workflow.paid', 'Payment recorded')).then(r => r?.success !== false && setModal(null))} />}
     </section>
@@ -405,8 +461,8 @@ function stepTitle(t, s) {
 }
 
 function actionStep(action, current) {
-  return ({ classify: 1, edit: 2, open_job_card: 3, inspect: 3, tech_inspect: 4, create_estimate: 4, price_parts: 4, open_estimate: 5, record_approval: 6, assign: 6, parts: 6, time: 6,
-    qc: 7, contact: 7, invoice: 7, gate_pass: 7, close: 7 })[action] || current || 1;
+  return ({ classify: 1, edit: 2, open_job_card: 3, inspect: 3, assign_advisor: 3, vehicle_received: 3, tech_inspect: 4, convert_main: 4, create_estimate: 4, price_parts: 4, open_estimate: 5, record_approval: 6, assign: 6, parts: 6, time: 6,
+    qc: 7, contact: 7, invoice: 7, send_invoice: 7, gate_pass: 7, close: 7 })[action] || current || 1;
 }
 function stateLabel(s, t) {
   return ({ done: t('workflow.state.done', 'Done'), current: t('workflow.state.current', 'Now'), upcoming: t('workflow.state.upcoming', 'Later'), stopped: t('workflow.state.stopped', 'Stopped') })[s] || s;
@@ -842,7 +898,8 @@ function JobCardList({ data, t, children }) {
               <div key={c.id} className="wf-jc-mini-row">
                 <Page width={15} height={15} />
                 <strong>{c.job_card_number}</strong>
-                <span className="wf-muted">{c.parent_job_card_id ? `${t('workflow.sub', 'Sub-job card')}: ${c.title || ''}` : t('workflow.inspection_card', 'Inspection job card')}</span>
+                <span className="wf-muted">{cardName(t, c)}</span>
+                {!c.parent_job_card_id && c.stopped_at_inspection_at && <span className="wf-pill bad">{t('workflow.stopped_pill', 'Stopped at inspection')}</span>}
                 <span className={`wf-pill ${tone}`}>{label}</span>
               </div>
             );
@@ -913,18 +970,21 @@ function TechInspectionBody({ data, t, closed, mayInspect, busy, onStart, onOpen
 
 /**
  * Step 4: the job types of the visit — a multi-select the Service Advisor
- * ticks once the car has been inspected (client review, 2 Nov 2026; the list
- * is provisional until the client sends theirs).
+ * ticks once the car has been inspected (client review, 2 Nov 2026). The
+ * options are the workshop's active job types (Settings → Categories); an
+ * inactive one the visit already has still shows, so it can be unticked.
  */
 function JobTypesBody({ t, value, closed, canEdit, busy, onSave }) {
+  const jobTypes = useJobTypes();
   const key = value.join(',');
   const [sel, setSel] = useState(value);
   useEffect(() => { setSel(value); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!canEdit || closed) {
-    return value.length ? <p className="wf-note"><b>{t('workflow.jt_title', 'Job type')}:</b> {value.map(jobTypeLabel).join(' · ')}</p> : null;
+    return value.length ? <p className="wf-note"><b>{t('workflow.jt_title', 'Job type')}:</b> {value.map(jobTypes.label).join(' · ')}</p> : null;
   }
   const dirty = sel.join(',') !== key;
-  const toggle = v => setSel(prev => JOB_TYPES.map(o => o.value).filter(x => (x === v ? !prev.includes(v) : prev.includes(x))));
+  // In the list's order; a type not on the list (yet) is kept as it is.
+  const toggle = v => setSel(prev => jobTypes.order(prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v]));
   return (
     <div className="wf-jobtypes">
       <div className="wf-jobtypes-head">
@@ -932,10 +992,11 @@ function JobTypesBody({ t, value, closed, canEdit, busy, onSave }) {
         <span>{t('workflow.jt_hint', 'Tick every type of work this visit needs.')}</span>
       </div>
       <div className="wf-jobtypes-chips" role="group" aria-label={t('workflow.jt_title', 'Job type')}>
-        {JOB_TYPES.map(o => {
+        {jobTypes.choices([...new Set([...value, ...sel])]).map(o => {
           const on = sel.includes(o.value);
           return (
-            <button key={o.value} type="button" aria-pressed={on} className={`wf-jt-chip${on ? ' on' : ''}`} onClick={() => toggle(o.value)}>
+            <button key={o.value} type="button" aria-pressed={on} className={`wf-jt-chip${on ? ' on' : ''}`} onClick={() => toggle(o.value)}
+              title={o.active ? undefined : t('workflow.jt_inactive', 'No longer offered (inactive in Settings) — kept on this visit until unticked')}>
               {on ? '✓ ' : ''}{o.label}
             </button>
           );
@@ -968,6 +1029,9 @@ function EstimateBody({ data, t, money, closed, step, canRaise, canOpen, onNew, 
   const pref = pricing?.preference || ['genuine', 'after_market'];
   const CAT = { genuine: t('workflow.cat_genuine', 'Genuine'), after_market: t('workflow.cat_after_market', 'After-Market'), used: t('workflow.cat_used', 'Used') };
   const catTotal = (row, c) => row?.totals?.[c] ?? (c === 'genuine' ? row?.total_genuine : c === 'after_market' ? row?.total_after_market : null);
+  // One part type per job (30 Nov 2026): one total column, the type beside each job.
+  const perJobType = !!pricing?.per_job_type;
+  const cols = perJobType ? [pref[0]] : pref;
   const alternatives = pricing?.alternatives || [];
   const hasParts = (pricing?.partLines || 0) > 0;
   // The estimate is raised from the completed technical report (client
@@ -1009,7 +1073,7 @@ function EstimateBody({ data, t, money, closed, step, canRaise, canOpen, onNew, 
                 <thead>
                   <tr>
                     <th>{t('workflow.job', 'Job')}</th><th>{t('workflow.labour', 'Labour')}</th>
-                    {pref.map(c => <th key={c}>{t('workflow.total_cat', 'Total {{cat}}', { cat: CAT[c] })}</th>)}
+                    {cols.map(c => <th key={c}>{perJobType ? t('workflow.total', 'Total') : t('workflow.total_cat', 'Total {{cat}}', { cat: CAT[c] })}</th>)}
                     {alternatives.length > 0 && <th>{t('workflow.alternative', 'Alternative')}</th>}
                   </tr>
                 </thead>
@@ -1018,9 +1082,9 @@ function EstimateBody({ data, t, money, closed, step, canRaise, canOpen, onNew, 
                     const alt = alternatives.filter(a => a.job === j.job);
                     return (
                       <tr key={j.job}>
-                        <td>{j.job}</td>
+                        <td>{j.job}{perJobType && j.part_type ? <span className="wf-muted"> · {CAT[j.part_type]}</span> : null}</td>
                         <td>{money(j.labour)}</td>
-                        {pref.map(c => (
+                        {cols.map(c => (
                           <td key={c} className="b">{money(catTotal(j, c))}{(j.na?.[c] ?? (c === 'genuine' ? j.genuine_na : c === 'after_market' ? j.after_market_na : false))
                             && <> <span className="wf-na" title={t('workflow.na_cat', 'A part is not available in {{cat}}', { cat: CAT[c] })}>N/A</span></>}</td>
                         ))}
@@ -1034,7 +1098,7 @@ function EstimateBody({ data, t, money, closed, step, canRaise, canOpen, onNew, 
                 <tfoot>
                   <tr>
                     <td colSpan={2}>{t('workflow.before_vat', 'Total before VAT')}</td>
-                    {pref.map(c => <td key={c} className="b">{money(catTotal(pricing, c))}</td>)}
+                    {cols.map(c => <td key={c} className="b">{money(catTotal(pricing, c))}</td>)}
                     {alternatives.length > 0 && <td />}
                   </tr>
                 </tfoot>
@@ -1156,7 +1220,7 @@ function JobCardCard({ card, t, roles, busy, act, elapsed, closed, approved, mec
       <header className="wf-jc-head">
         <div>
           <div className="wf-jc-num">{card.job_card_number}</div>
-          <div className="wf-jc-title">{card.parent_job_card_id ? `${t('workflow.sub', 'Sub-job card')} · ${card.title || ''}` : t('workflow.inspection_card', 'Inspection job card')}
+          <div className="wf-jc-title">{card.parent_job_card_id ? `${t('workflow.sub', 'Sub-job card')} · ${card.title || ''}` : cardName(t, card)}
             <span className="wf-muted"> · {t(`workflow.dept.${card.department}`, (DEPARTMENTS.find(d => d[0] === card.department) || [0, card.department])[1])}</span></div>
         </div>
         <span className={`wf-pill ${tone}`}>{label}</span>
@@ -1262,101 +1326,283 @@ function JobCardCard({ card, t, roles, busy, act, elapsed, closed, approved, mec
 }
 
 /* ── Step 7 ─────────────────────────────────────────────────────────── */
-function ClosureBody({ data, t, money, currency, workshopName, roles, busy, act, closed, openModal }) {
+/**
+ * Step 7 (client feedback, 27 Nov 2026, point 20): the Quality Analyst passes
+ * or fails the vehicle; the invoice is raised and goes to the customer for
+ * approval; the Service Advisor issues the gate pass and Security releases
+ * the vehicle at the gate; then the job is closed. A job stopped at the
+ * inspection (point 5) only needs the gate pass.
+ */
+function ClosureBody({ data, t, money, roles, busy, act, closed, openModal }) {
   const wo = data.work_order;
   const inv = data.invoice;
   const gp = data.gate_pass;
-  const checks = data.steps[6].checks;
-  const qcPassed = checks[0].done;
-  const paid = checks[3].done;
+  const stopped = !!data.main_job_card?.stopped_at;
+  const check = k => !!data.steps[6].checks.find(c => c.key === k)?.done;
+  const qcPassed = stopped || check('qc_passed');
+  const approved = stopped || check('invoice_approved');
+  const paid = stopped || check('payment');
   const released = gp?.status === 'released';
-  // Step 7.2: the "ready for collection" message — the customer's stage words,
-  // the amount still due (an account customer's invoice counts as settled)
-  // and the link to their status page (lib/whatsapp.js).
-  const due = inv && !paid ? Math.max(0, Number(inv.total_amount) - Number(inv.amount_paid || 0)) : 0;
-  const waMsg = buildStatusMessage({
-    t, wo: { ...wo, status: 'ready_for_pickup', main_job_card_number: data.job_cards.find(c => !c.parent_job_card_id)?.job_card_number },
-    link: customerStatusUrl(wo),
-    amountDue: due, currency, workshopName,
-  });
-  const phone = String(wo.customer_phone || '').replace(/[^\d]/g, '');
+  const canGate = qcPassed && approved && paid;
+  const due = inv ? Math.max(0, Number(inv.total_amount) - Number(inv.amount_paid || 0)) : 0;
+  const when = v => String(v || '').replace('T', ' ').slice(0, 16);
 
   return (
     <div className="wf-body">
-      <div className="wf-sub">
-        <div className="wf-sub-title"><ShieldCheck width={15} height={15} /> {t('workflow.qc_title', 'Quality check & test drive')}</div>
-        <div className="wf-qc-list">
-          {data.job_cards.map(c => {
-            const [label, tone] = jcPill(t, c.status);
-            return (
-              <div key={c.id} className="wf-qc-row">
-                <span><strong>{c.job_card_number}</strong> <span className="wf-muted">{c.parent_job_card_id ? c.title : t('workflow.inspection_card', 'Inspection job card')}</span></span>
-                <span className={`wf-pill ${tone}`}>{label}</span>
-                {c.status === 'qc_pending' && !closed && (roles.qc
-                  ? <button className="wf-btn primary sm" onClick={() => openModal({ type: 'qc', card: c })}>{t('workflow.do_qc', 'Quality check')}</button>
-                  : <span className="wf-muted sm">{t('workflow.qc_by', 'Supervisor / Foreman')}</span>)}
-              </div>
-            );
-          })}
+      {!stopped && (
+        <div className="wf-sub">
+          <div className="wf-sub-title"><ShieldCheck width={15} height={15} /> {t('workflow.qc_title', 'Quality check & test drive')}</div>
+          <div className="wf-qc-list">
+            {data.job_cards.map(c => {
+              const [label, tone] = jcPill(t, c.status);
+              return (
+                <div key={c.id} className="wf-qc-row">
+                  <span><strong>{c.job_card_number}</strong> <span className="wf-muted">{cardName(t, c)}</span></span>
+                  <span className={`wf-pill ${tone}`}>{label}</span>
+                  {c.status === 'qc_pending' && !closed && (roles.qc
+                    ? <button className="wf-btn primary sm" onClick={() => openModal({ type: 'qc', card: c })}>{t('workflow.do_qc', 'Pass or fail')}</button>
+                    : <span className="wf-muted sm">{t('workflow.qc_by_qa', 'Quality Analyst')}</span>)}
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className={`wf-sub ${qcPassed ? '' : 'muted'}`}>
-        <div className="wf-sub-title"><Phone width={15} height={15} /> {t('workflow.pickup_title', 'Customer collection')}</div>
-        {qcPassed && !closed && roles.handover && (
-          <div className="wf-row">
-            {/* No usable number on the job (internal accounts hold '-'): no Call /
-                WhatsApp, which would log a contact that never happened. */}
-            {phone.length >= 7 ? <>
-              <a className="wf-btn ghost" href={`tel:+${phone}`} onClick={() => openModal({ type: 'contact', channel: 'phone' })}><Phone width={15} height={15} /> {t('workflow.call', 'Call')}</a>
-              <a className="wf-btn wa" href={`https://wa.me/${phone}?text=${encodeURIComponent(waMsg)}`} target="_blank" rel="noreferrer"
-                onClick={() => act('contact', () => api.post(`/workflow/work-orders/${wo.id}/contacts`, { channel: 'whatsapp', outcome: 'message_sent', note: 'Ready for collection' }), t('workflow.contact_logged', 'Contact logged'))}>WhatsApp</a>
-            </> : <span className="wf-muted sm">{t('workflow.no_phone', 'No phone number on this job card.')}</span>}
-            {wo.customer_email && <a className="wf-btn ghost" href={`mailto:${wo.customer_email}?subject=${encodeURIComponent(t('workflow.ready_subject', '{{plate}} — Ready for collection ({{wo}})', { plate: wo.plate_number || '', wo: wo.work_order_number }).replace(/^ — /, ''))}&body=${encodeURIComponent(waMsg)}`}
-              onClick={() => act('contact', () => api.post(`/workflow/work-orders/${wo.id}/contacts`, { channel: 'email', outcome: 'message_sent' }), t('workflow.contact_logged', 'Contact logged'))}><Mail width={15} height={15} /> Email</a>}
-          </div>
-        )}
-        {data.contacts.length > 0 && (
-          <ul className="wf-log">
-            {data.contacts.slice(0, 4).map(c => <li key={c.id}><span>{String(c.created_at).slice(0, 16).replace('T', ' ')}</span><span>{c.channel} · {String(c.outcome || '').replace('_', ' ')}{c.note ? ` — ${c.note}` : ''}</span><span className="wf-muted">{c.contacted_by_name}</span></li>)}
-          </ul>
-        )}
-      </div>
+      {!stopped && (
+        <div className={`wf-sub ${qcPassed ? '' : 'muted'}`}>
+          <div className="wf-sub-title"><Page width={15} height={15} /> {t('workflow.invoice_title', 'Invoice — customer approval')}</div>
+          {inv ? (
+            <>
+              <div className="wf-row spread">
+                <span><strong>{inv.invoice_number}</strong> <span className="wf-muted">· {money(inv.total_amount)}</span></span>
+                <span className={`wf-pill ${inv.customer_approved_at ? 'good' : inv.sent_for_approval_at ? 'info' : 'warn'}`}>
+                  {inv.customer_approved_at ? t('workflow.inv_approved', 'Approved')
+                    : inv.sent_for_approval_at ? t('workflow.inv_sent', 'With the customer')
+                    : t('workflow.inv_not_sent', 'Not sent yet')}
+                </span>
+              </div>
+              {inv.customer_approved_at ? (
+                <p className="wf-note">{t('workflow.inv_approved_by', 'Approved by {{name}} on {{when}}.', { name: inv.customer_approved_name || '—', when: when(inv.customer_approved_at) })}</p>
+              ) : !closed && roles.handover && (
+                <div className="wf-row">
+                  <button className="wf-btn primary" onClick={() => openModal({ type: 'send_invoice' })}>
+                    <Mail width={15} height={15} /> {inv.sent_for_approval_at ? t('workflow.inv_resend', 'Send again') : t('workflow.inv_send', 'Send for approval')}
+                  </button>
+                  <button className="wf-btn ghost" onClick={() => openModal({ type: 'record_invoice' })}>
+                    <Check width={15} height={15} /> {t('workflow.inv_record', 'Approved in person…')}
+                  </button>
+                </div>
+              )}
+              {approved && !paid && !closed && roles.handover && due > 0 && (
+                <div className="wf-row spread">
+                  <span className="wf-muted">{t('workflow.due', 'Due')}: <strong>{money(due)}</strong></span>
+                  <button className="wf-btn primary sm" onClick={() => openModal({ type: 'pay' })}>{t('workflow.take_payment', 'Take payment')}</button>
+                </div>
+              )}
+              {paid && inv.status !== 'paid' && <div className="wf-muted sm">{t('workflow.on_account', 'Billed on account (internal / credit customer).')}</div>}
+            </>
+          ) : (
+            <div className="wf-muted sm">{t('workflow.inv_after_qc', 'The invoice is raised when the quality check passes.')}</div>
+          )}
+        </div>
+      )}
 
-      <div className={`wf-sub ${qcPassed ? '' : 'muted'}`}>
-        <div className="wf-sub-title"><Page width={15} height={15} /> {t('workflow.payment_title', 'Payment & invoice')}</div>
-        {inv ? (
+      <div className={`wf-sub ${canGate ? '' : 'muted'}`}>
+        <div className="wf-sub-title"><Key width={15} height={15} /> {t('workflow.gatepass_title', 'Gate pass')}</div>
+        {stopped && <p className="wf-note">{t('workflow.gp_stopped', 'The job stopped at the inspection — no work, no invoice. Issue the gate pass so the vehicle can leave.')}</p>}
+        {gp ? (
           <div className="wf-row spread">
-            <span><strong>{inv.invoice_number}</strong> <span className={`wf-pill ${paid ? 'good' : 'warn'}`}>{String(inv.status).replace(/_/g, ' ')}</span>
-              <span className="wf-muted"> · {money(inv.amount_paid || 0)} / {money(inv.total_amount)}</span></span>
-            {!paid && !closed && roles.handover && Number(inv.total_amount) > Number(inv.amount_paid || 0) && (
-              <button className="wf-btn primary sm" onClick={() => openModal({ type: 'pay' })}>{t('workflow.take_payment', 'Take payment')}</button>
-            )}
-          </div>
-        ) : <div className="wf-muted sm">{t('workflow.no_invoice', 'The invoice is raised automatically; it will appear here.')}</div>}
-        {paid && inv?.status !== 'paid' && <div className="wf-muted sm">{t('workflow.on_account', 'Billed on account (internal / credit customer).')}</div>}
-      </div>
-
-      <div className={`wf-sub ${qcPassed && paid ? '' : 'muted'}`}>
-        <div className="wf-sub-title"><Key width={15} height={15} /> {t('workflow.gatepass_title', 'Final gate pass')}</div>
-        {released ? (
-          <div className="wf-row spread">
-            <span><strong>{gp.gate_pass_number}</strong> <span className="wf-muted">· {String(gp.released_at || '').slice(0, 16).replace('T', ' ')}</span></span>
-            <button className="wf-btn ghost sm" onClick={() => printGatePass(gp, wo, t)}><Printer width={14} height={14} /> {t('workflow.print', 'Print')}</button>
+            <span>
+              <strong>{gp.gate_pass_number}</strong>{' '}
+              <span className={`wf-pill ${released ? 'good' : 'warn'}`}>{released ? t('workflow.gp_released', 'Released at the gate') : t('workflow.gp_with_security', 'With Security at the gate')}</span>
+              <span className="wf-muted"> · {released
+                ? `${when(gp.released_at)}${gp.released_by_name ? ` · ${gp.released_by_name}` : ''}`
+                : t('workflow.gp_issued_by', 'Issued by {{name}}', { name: gp.issued_by_name || '—' })}</span>
+            </span>
+            <span className="wf-row" style={{ margin: 0 }}>
+              <button className="wf-btn ghost sm" onClick={() => printGatePass(gp, wo, t)}><Printer width={14} height={14} /> {t('workflow.print', 'Print')}</button>
+              {!released && !closed && roles.can('gate.release') && (
+                <button className="wf-btn primary sm" disabled={busy === 'release'}
+                  onClick={() => act('release', () => api.post(`/workflow/gate-passes/${gp.id}/release`), t('workflow.released_ok', 'Vehicle released — the Service Advisor has been told'))}>
+                  {t('workflow.release', 'Release vehicle')}
+                </button>
+              )}
+            </span>
           </div>
         ) : !closed && roles.handover && (
-          <button className="wf-btn primary" disabled={!qcPassed || !paid} onClick={() => openModal({ type: 'gatepass' })}>
+          <button className="wf-btn primary" disabled={!canGate} onClick={() => openModal({ type: 'gatepass' })}>
             <Key width={15} height={15} /> {t('workflow.issue_gatepass', 'Issue gate pass')}
           </button>
         )}
+        {gp && !released && <p className="wf-note">{t('workflow.gp_waiting', 'Security checks the gate pass at the gate and releases the vehicle; you are told when it leaves.')}</p>}
       </div>
 
-      {!closed && !roles.handover && qcPassed && <p className="wf-note">{t('workflow.handover_by', 'The collection call, payment, gate pass and closing are done by the Service Advisor.')}</p>}
+      {!closed && !roles.handover && qcPassed && <p className="wf-note">{t('workflow.handover_by2', 'The invoice approval, the gate pass and closing are done by the Service Advisor; Security releases the vehicle.')}</p>}
       {!closed && roles.handover && (
         <button className="wf-btn close" disabled={!released || busy === 'close'}
           onClick={() => window.confirm(t('workflow.confirm_close', 'Close this job? The vehicle has left with its gate pass.')) && act('close', () => api.post(`/workflow/work-orders/${wo.id}/close`), t('workflow.closed_ok', 'Job closed'))}>
           <Check width={16} height={16} /> {t('workflow.close_job', 'Close the job')}
         </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Step 3 (client feedback, 27 Nov 2026, points 3–4): the Service Advisor in
+ * charge of the job and — an internal customer, who has no walk-around —
+ * confirming the vehicle is received, which opens the Inspection job card.
+ */
+function AdvisorBody({ data, t, closed, mayEdit, busy, onSave, onReceived }) {
+  const wo = data.work_order;
+  const [list, setList] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [pick, setPick] = useState(wo.service_advisor_id || '');
+  useEffect(() => { setPick(wo.service_advisor_id || ''); }, [wo.service_advisor_id]);
+  useEffect(() => {
+    if (!mayEdit || closed) return undefined;
+    let live = true;
+    api.get('/workflow/service-advisors').then(r => { if (live && r?.success) setList(r.data || []); }).catch(() => {});
+    return () => { live = false; };
+  }, [mayEdit, closed]);
+  const internal = wo.customer_class === 'internal';
+  const hasCard = data.job_cards.length > 0;
+  const received = !!wo.vehicle_received_at;
+  const showPicker = mayEdit && !closed && (editing || !wo.service_advisor_id);
+  return (
+    <div className="wf-body">
+      <div className="wf-sub">
+        <div className="wf-sub-title"><User width={15} height={15} /> {t('workflow.advisor_title', 'Service Advisor')}</div>
+        {wo.entity_name && <p className="wf-note">{t('workflow.entity_line', 'Entity: {{name}}', { name: wo.entity_name })}</p>}
+        {showPicker ? (
+          <div className="wf-row">
+            <select className="wf-input" style={{ maxWidth: 280 }} value={pick} onChange={e => setPick(e.target.value)}
+              aria-label={t('workflow.advisor_title', 'Service Advisor')}>
+              <option value="">{t('workflow.advisor_pick', 'Choose a Service Advisor…')}</option>
+              {(list || []).map(u => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+            </select>
+            <button className="wf-btn primary" disabled={!pick || busy === 'advisor'} onClick={() => { onSave(Number(pick)); setEditing(false); }}>
+              <Check width={15} height={15} /> {t('workflow.advisor_assign', 'Assign')}
+            </button>
+            {editing && <button className="wf-btn ghost" onClick={() => setEditing(false)}>{t('common.cancel', 'Cancel')}</button>}
+          </div>
+        ) : (
+          <div className="wf-row spread">
+            <strong>{wo.service_advisor_name || t('workflow.advisor_none', 'Not assigned')}</strong>
+            {mayEdit && !closed && <button className="wf-btn ghost sm" onClick={() => setEditing(true)}>{t('workflow.change', 'Change')}</button>}
+          </div>
+        )}
+      </div>
+      {internal && (
+        <div className="wf-sub">
+          <div className="wf-sub-title"><Car width={15} height={15} /> {t('workflow.received_title', 'Vehicle received')}</div>
+          {received || hasCard ? (
+            <p className="wf-note">{received
+              ? t('workflow.received_line', 'Received {{when}}{{by}}.', { when: String(wo.vehicle_received_at).replace('T', ' ').slice(0, 16), by: wo.vehicle_received_by_name ? ` · ${wo.vehicle_received_by_name}` : '' })
+              : t('workflow.received_before', 'At the workshop (before this check existed).')}</p>
+          ) : (
+            <>
+              <p className="wf-warn">{t('workflow.received_waiting', 'Internal customer: no physical inspection. Confirm the vehicle is at the workshop — the Inspection job card opens then.')}</p>
+              {mayEdit && !closed && (
+                <div className="wf-row">
+                  <button className="wf-btn primary" disabled={busy === 'received'} onClick={onReceived}>
+                    <Check width={15} height={15} /> {t('workflow.mark_received', 'Vehicle received')}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Step 4 (point 5): after the report, the Inspection job card becomes the Main job card — or the job stops here. */
+function ConvertBody({ data, t, closed, mayDecide, busy, onConvert, onStop }) {
+  const main = data.main_job_card;
+  if (!main) return null;
+  if (main.stopped_at) return <p className="wf-warn">{t('workflow.stopped_line', 'Stopped at the Inspection job card: {{reason}}', { reason: main.stopped_reason || '—' })}</p>;
+  if (main.converted_at) return <p className="wf-note">{t('workflow.converted_line', '{{n}} is the Main job card.', { n: main.job_card_number })}</p>;
+  const reportDone = data.technical_inspection?.status === 'completed';
+  if (!reportDone || closed || !mayDecide || data.estimate) return null;
+  return (
+    <div className="wf-sub">
+      <div className="wf-sub-title"><Page width={15} height={15} /> {t('workflow.convert_title', 'Inspection job card → Main job card')}</div>
+      <p className="wf-note">{t('workflow.convert_hint', 'The technical report is stored. Go ahead on the Main job card and raise the estimate — or stop the job here.')}</p>
+      <div className="wf-row">
+        <button className="wf-btn primary" disabled={busy === 'convert'} onClick={onConvert}>
+          <Check width={15} height={15} /> {t('workflow.convert_btn', 'Convert to the Main job card')}
+        </button>
+        <button className="wf-btn ghost" disabled={busy === 'stop'} onClick={onStop}>
+          <Xmark width={15} height={15} /> {t('workflow.stop_btn', 'Stop at the inspection')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The vehicle's and the entity's earlier jobs (client feedback, 27 Nov 2026, point 2), folded under the steps. */
+function HistoryPanel({ woId, t, money }) {
+  const [open, setOpen] = useState(false);
+  const [hist, setHist] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.get(`/work-orders/${woId}/history`).then(r => { if (live && r?.success) setHist(r.data); }).catch(() => {});
+    return () => { live = false; };
+  }, [woId]);
+  if (!hist || (!hist.vehicle && !hist.owner)) return null;
+  const { vehicle: v, owner: o } = hist;
+  const status = st => (st === 'completed' ? [t('workflow.hist_closed', 'Closed'), 'good'] : st === 'cancelled' ? [t('workflow.hist_cancelled', 'Cancelled'), 'neutral'] : [t('workflow.hist_open', 'Open'), 'info']);
+  const rows = (list, plate) => (list.length ? (
+    <ul className="wf-hist-list">
+      {list.map(r => {
+        const [label, tone] = status(r.status);
+        return (
+          <li key={r.id}>
+            <Link to={`/work-orders/${r.id}`} className="wf-hist-num">{r.work_order_number}</Link>
+            <span className="wf-muted">{String(r.created_at || '').slice(0, 10)}</span>
+            {plate && r.plate_number && <span className="wf-hist-plate" dir="ltr">{r.plate_number}</span>}
+            <span className="wf-hist-desc">{r.description || '—'}</span>
+            {Number(r.total_amount) > 0 && <span className="wf-muted">{money(r.total_amount)}</span>}
+            <span className={`wf-pill ${tone}`}>{label}</span>
+          </li>
+        );
+      })}
+    </ul>
+  ) : <p className="wf-note">{t('workflow.hist_none', 'No earlier jobs.')}</p>);
+  const summary = [
+    v ? t('workflow.hist_vehicle_sum', 'This vehicle: {{n}} earlier job(s)', { n: v.jobs }) : null,
+    o ? (o.kind === 'entity'
+      ? t('workflow.hist_entity_sum', '{{name}}: {{n}} job(s) · {{v}} vehicle(s)', { name: o.name, n: o.jobs, v: o.vehicles })
+      : t('workflow.hist_customer_sum', '{{name}}: {{n}} earlier job(s)', { name: o.name, n: o.jobs })) : null,
+  ].filter(Boolean).join('  ·  ');
+  return (
+    <div className="wf-hist">
+      <button className="wf-hist-head" onClick={() => setOpen(x => !x)} aria-expanded={open}>
+        <Clock width={15} height={15} />
+        <b>{t('workflow.hist_title', 'History')}</b>
+        <span className="wf-muted wf-hist-sum">{summary}</span>
+        <NavArrowRight width={14} height={14} className={`wf-hist-caret${open ? ' is-open' : ''}`} />
+      </button>
+      {open && (
+        <div className="wf-hist-body">
+          {v && (
+            <div>
+              <div className="wf-sub-title"><Car width={14} height={14} /> {t('workflow.hist_vehicle', 'Vehicle {{plate}}', { plate: v.plate_number || '' })}
+                {v.last_visit && <span className="wf-muted"> · {t('workflow.hist_last', 'last in {{d}}', { d: String(v.last_visit).slice(0, 10) })}</span>}</div>
+              {rows(v.recent, false)}
+            </div>
+          )}
+          {o && (
+            <div>
+              <div className="wf-sub-title"><User width={14} height={14} /> {o.kind === 'entity' ? t('workflow.hist_entity', 'Entity: {{name}}', { name: o.name }) : t('workflow.hist_customer', 'Customer: {{name}}', { name: o.name })}
+                {o.open_jobs > 0 && <span className="wf-muted"> · {t('workflow.hist_open_n', '{{n}} open now', { n: o.open_jobs })}</span>}</div>
+              {rows(o.recent, true)}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
@@ -1373,7 +1619,7 @@ function printGatePass(gp, wo, t) {
     .ok{display:inline-block;background:#dcfce7;color:#166534;border-radius:20px;padding:4px 12px;font-weight:700;font-size:13px}
     .sig{display:flex;gap:40px;margin-top:60px}.sig div{flex:1;border-top:1px solid #0f172a;padding-top:6px;font-size:12px;color:#64748b}</style></head>
     <body><h1>${esc(t('workflow.gatepass_doc', 'Gate pass — vehicle release'))}</h1><div class="muted">${esc(gp.gate_pass_number)}</div>
-    <div class="box"><span class="ok">✓ ${esc(t('workflow.cleared', 'Payment confirmed · Quality check passed'))}</span>
+    <div class="box"><span class="ok">✓ ${esc(Number(gp.qc_confirmed) ? t('workflow.cleared', 'Payment confirmed · Quality check passed') : t('workflow.cleared_stopped', 'Stopped at the inspection — no work carried out'))}</span>
     <table><tr><td>Job</td><td>${esc(wo.work_order_number)}</td></tr><tr><td>Customer</td><td>${esc(gp.customer_name || wo.customer_name)}</td></tr>
     <tr><td>Vehicle</td><td>${esc([gp.vehicle_plate || wo.plate_number, wo.make, wo.model].filter(Boolean).join(' · '))}</td></tr>
     <tr><td>Odometer out</td><td>${gp.odometer_out ? esc(Number(gp.odometer_out).toLocaleString('en-US')) + ' km' : '—'}</td></tr>
@@ -1546,7 +1792,7 @@ function GatePassModal({ t, data, onClose, onSave }) {
   const [notes, setNotes] = useState('');
   return (
     <Modal title={t('workflow.issue_gatepass', 'Issue gate pass')} onClose={onClose}
-      footer={<><button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button><button className="wf-btn primary" onClick={() => onSave({ odometer_out: odo ? Number(odo) : undefined, notes: notes.trim() || undefined })}><Key width={15} height={15} /> {t('workflow.release', 'Release vehicle')}</button></>}>
+      footer={<><button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button><button className="wf-btn primary" onClick={() => onSave({ odometer_out: odo ? Number(odo) : undefined, notes: notes.trim() || undefined })}><Key width={15} height={15} /> {t('workflow.issue_to_security', 'Issue — send to Security')}</button></>}>
       <p className="wf-note">{data.work_order.plate_number} · {data.work_order.customer_name}</p>
       <label className="wf-label">{t('workflow.odometer_out', 'Odometer out (km)')}<input className="wf-input" type="number" min="0" value={odo} onChange={e => setOdo(e.target.value)} /></label>
       <label className="wf-label">{t('workflow.notes', 'Notes')}<input className="wf-input" value={notes} onChange={e => setNotes(e.target.value)} /></label>
@@ -1580,6 +1826,54 @@ function PayModal({ t, invoice, money, onClose, onSave }) {
         <label className="wf-label">{t('workflow.method', 'Method')}<select className="wf-input" value={method} onChange={e => setMethod(e.target.value)}>
           <option value="cash">{t('workflow.cash', 'Cash')}</option><option value="card">{t('workflow.card', 'Card')}</option><option value="bank_transfer">{t('workflow.bank', 'Bank transfer')}</option></select></label>
       </div>
+    </Modal>
+  );
+}
+
+function StopModal({ t, onClose, onSave }) {
+  const [reason, setReason] = useState('');
+  return (
+    <Modal title={t('workflow.stop_title', 'Stop the job at the inspection')} onClose={onClose}
+      footer={<><button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button>
+        <button className="wf-btn primary" disabled={!reason.trim()} onClick={() => onSave(reason.trim())}>{t('workflow.stop_confirm', 'Stop the job')}</button></>}>
+      <p className="wf-note">{t('workflow.stop_hint', 'The job ends on the Inspection job card: no estimate and no work. The vehicle leaves with a gate pass.')}</p>
+      <label className="wf-label">{t('workflow.stop_reason', 'Reason')}
+        <input className="wf-input" value={reason} maxLength={500} onChange={e => setReason(e.target.value)}
+          placeholder={t('workflow.stop_ph', 'e.g. No fault found; the entity will not go ahead')} />
+      </label>
+    </Modal>
+  );
+}
+
+function SendInvoiceModal({ t, wo, invoice, money, onClose, onSend }) {
+  const [channel, setChannel] = useState('email');
+  const [to, setTo] = useState([]);
+  return (
+    <Modal title={t('workflow.inv_send_title', 'Send invoice {{n}} for approval', { n: invoice.invoice_number })} onClose={onClose}
+      footer={<><button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button>
+        <button className="wf-btn primary" disabled={!to.length} onClick={() => onSend(channel === 'email' ? { channel, emails: to } : { channel, phones: to })}>
+          {channel === 'email' ? t('workflow.send_email', 'Send e-mail') : t('workflow.open_whatsapp', 'Open WhatsApp')}
+        </button></>}>
+      <p className="wf-note">{money(invoice.total_amount)} · {wo.customer_name}</p>
+      <div className="wf-seg">{[['email', t('workflow.email', 'E-mail')], ['whatsapp', 'WhatsApp']].map(([k, l]) =>
+        <button key={k} className={channel === k ? 'on' : ''} onClick={() => setChannel(k)}>{l}</button>)}</div>
+      <div style={{ marginTop: 12 }}><RecipientsPicker customerId={wo.customer_id} channel={channel} onChange={setTo} /></div>
+    </Modal>
+  );
+}
+
+function RecordInvoiceModal({ t, wo, onClose, onSave }) {
+  const [channel, setChannel] = useState('in_person');
+  const [name, setName] = useState(wo.customer_name || '');
+  return (
+    <Modal title={t('workflow.inv_record_title', "Record the customer's approval")} onClose={onClose}
+      footer={<><button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button>
+        <button className="wf-btn primary" disabled={!name.trim()} onClick={() => onSave({ channel, name: name.trim() })}>{t('common.save', 'Save')}</button></>}>
+      <div className="wf-seg">{[['in_person', t('workflow.in_person', 'In person')], ['phone', t('workflow.by_phone', 'By phone')], ['written', t('workflow.in_writing', 'In writing')]].map(([k, l]) =>
+        <button key={k} className={channel === k ? 'on' : ''} onClick={() => setChannel(k)}>{l}</button>)}</div>
+      <label className="wf-label" style={{ marginTop: 12 }}>{t('workflow.approved_by', 'Approved by')}
+        <input className="wf-input" value={name} onChange={e => setName(e.target.value)} />
+      </label>
     </Modal>
   );
 }

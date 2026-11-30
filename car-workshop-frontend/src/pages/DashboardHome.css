@@ -14,7 +14,7 @@
   --dsh-faint: #94a3b8;
   --dsh-line: #e6eaf0;
   --dsh-soft: #f8fafc;
-  --dsh-navy: #1e3a6b;
+  --dsh-navy: #244066;
   --dsh-navy-dark: #14284d;
   --dsh-radius: 12px;
   font-size: 13px;
@@ -410,7 +410,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.dsh-pill.tone-orange { background: #fff4ec; color: #c2410c; }
+.dsh-pill.tone-orange { background: #fff4ec; color: #a3311b; }
 .dsh-pill.tone-green { background: #ecfdf3; color: #15803d; }
 
 /* Quick actions */
@@ -449,7 +449,7 @@
 }
 .dsh-action-arrow { color: var(--dsh-faint); flex-shrink: 0; opacity: 0; transition: opacity 0.15s; }
 .dsh-action:hover .dsh-action-arrow { opacity: 1; }
-.dsh-action.tone-orange { --tone: #c2410c; --tone-bg: #fff4ec; }
+.dsh-action.tone-orange { --tone: #a3311b; --tone-bg: #fff4ec; }
 .dsh-action.tone-indigo { --tone: #4f46e5; --tone-bg: #eef0ff; }
 .dsh-action.tone-sky    { --tone: #0369a1; --tone-bg: #e8f5fd; }
 .dsh-action.tone-violet { --tone: #7c3aed; --tone-bg: #f4efff; }

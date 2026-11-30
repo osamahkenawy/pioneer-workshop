@@ -47,7 +47,7 @@ try {
   // (client decision, 3 Nov 2026): the Supervisor writes and completes it first.
   const completeTechnical = async (workOrderId, tok = supervisor) => {
     const ti = (await call('POST', '/technical-inspections', tok, { work_order_id: workOrderId })).json?.data;
-    await call('PUT', `/technical-inspections/${ti?.id}`, tok, { service_lines: [{ job: 'QA inspection', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }] });
+    await call('PUT', `/technical-inspections/${ti?.id}`, tok, { service_lines: [{ job: 'QA inspection', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }], inspection_method: 'both' });
     const done = await call('PATCH', `/technical-inspections/${ti?.id}/complete`, tok, {});
     if (done.status !== 200) throw new Error(`technical inspection not completed: HTTP ${done.status} ${done.json?.message || ''}`);
   };

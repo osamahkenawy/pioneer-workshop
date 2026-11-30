@@ -138,7 +138,7 @@ export default function Wallet() {
 
   /* ── Stats cards config ────────────────────────────── */
   const stats = [
-    { label: t('wallet.available_balance'), value: fmtAED(wallet?.balance),       color: 'orange', Icon: CardWallet,      iconBg: '#fff7ed', iconColor: '#f97316' },
+    { label: t('wallet.available_balance'), value: fmtAED(wallet?.balance),       color: 'orange', Icon: CardWallet,      iconBg: '#fef4f1', iconColor: '#cf3f26' },
     { label: t('wallet.cod_pending'),       value: fmtAED(wallet?.cod_pending),    color: 'blue',   Icon: Package,         iconBg: '#eff6ff', iconColor: '#3b82f6' },
     { label: t('wallet.total_credited'),    value: fmtAED(wallet?.total_credited), color: 'green',  Icon: GraphUp,         iconBg: '#f0fdf4', iconColor: '#16a34a' },
     { label: t('wallet.total_debited'),     value: fmtAED(wallet?.total_debited),  color: 'red',    Icon: GraphDown,       iconBg: '#fef2f2', iconColor: '#dc2626' },

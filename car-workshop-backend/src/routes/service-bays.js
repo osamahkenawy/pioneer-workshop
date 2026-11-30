@@ -29,7 +29,8 @@ import { authMiddleware } from '../middleware/auth.js';
 const router = express.Router();
 router.use(authMiddleware);
 
-const VALID_BAY_TYPES = ['general', 'quick_service', 'diagnostic', 'bodywork', 'tire'];
+// Same list as the service_bays.bay_type enum (alignment was missing, so it saved as general)
+const VALID_BAY_TYPES = ['general', 'quick_service', 'diagnostic', 'bodywork', 'tire', 'alignment'];
 
 // GET /api/service-bays
 router.get('/', async (req, res) => {
@@ -45,6 +46,26 @@ router.get('/', async (req, res) => {
        GROUP BY b.id ORDER BY b.bay_number, b.name`,
       [req.workshopId]
     );
+    // The bay board: the open work orders on each bay, newest
+    // first, with the vehicle and technician, so a bay reads occupied or free.
+    const open = await query(
+      `SELECT o.id, o.work_order_number, o.status, o.service_bay_id, o.created_at,
+              v.make AS vehicle_make, v.model AS vehicle_model, v.plate_number AS vehicle_plate_number,
+              m.full_name AS mechanic_name
+       FROM work_orders o
+       LEFT JOIN vehicles v ON v.id = o.vehicle_id
+       LEFT JOIN mechanics m ON m.id = o.mechanic_id
+       WHERE o.workshop_id = ? AND o.service_bay_id IS NOT NULL
+         AND o.status NOT IN ('completed', 'cancelled')
+       ORDER BY o.created_at DESC`,
+      [req.workshopId]
+    ).catch(() => []);
+    const byBay = new Map();
+    for (const row of open) {
+      if (!byBay.has(row.service_bay_id)) byBay.set(row.service_bay_id, []);
+      byBay.get(row.service_bay_id).push(row);
+    }
+    for (const bay of bays) bay.open_work_orders = byBay.get(bay.id) || [];
     return res.json({ success: true, data: bays });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to fetch service bays' });

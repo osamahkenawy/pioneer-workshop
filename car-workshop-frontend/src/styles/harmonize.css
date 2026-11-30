@@ -1,0 +1,24 @@
+/*
+ * The older pages in the Traseallo admin look (delivery service), without
+ * rewriting each one: their number cards become the page kit's (white card,
+ * quiet border, no icon tile, no coloured top edge). Scoped to the shell's
+ * main area and marked important, because each page's own stylesheet loads
+ * after this one. New pages use page-kit.css directly.
+ */
+.sh-shell .sh-main :is(.ord-stat-card, .veh-kpi, .cs-kpi, .cap-kpi, .ret-stat-card, .perf-stat-card, .notif-stat-card,
+  .wlt-stat-card, .prc-stat-card, .cod-stat-card, .intg-stat-card, .ih-kpi, .dsh-kpi, .od-quick-stat) {
+  background: var(--ad-bg-surface) !important;
+  border: 1px solid var(--ad-border-default) !important;
+  border-radius: var(--ad-radius-lg) !important;
+  box-shadow: none !important;
+  background-image: none !important;
+}
+.sh-shell .sh-main :is(.ord-stat-icon, .veh-kpi-icon, .cs-kpi-icon, .cap-kpi-icon, .ret-stat-icon, .perf-stat-icon,
+  .notif-stat-icon, .wlt-stat-icon, .prc-stat-icon, .cod-stat-icon, .dsh-kpi-icon, .od-quick-stat-icon) {
+  display: none !important;
+}
+/* Big numbers in one weight and size, labels muted */
+.sh-shell .sh-main :is(.veh-kpi-value, .ord-stat-value, .cs-kpi-value, .cap-kpi-value) {
+  font-weight: 700 !important;
+  color: var(--ad-text-primary) !important;
+}

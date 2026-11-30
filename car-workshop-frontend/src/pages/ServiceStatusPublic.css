@@ -8,7 +8,7 @@
 }
 .ssp-header {
   position: sticky; inset-block-start: 0; z-index: 10;
-  background: #1e3a6b;
+  background: #244066;
   color: #fff;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
 }
@@ -46,7 +46,7 @@
 .ssp-spinner, .ssp-spin { animation: sspSpin 0.9s linear infinite; }
 .ssp-spinner {
   inline-size: 28px; block-size: 28px; border-radius: 50%;
-  border: 3px solid #e2e8f0; border-block-start-color: #c2410c;
+  border: 3px solid #e2e8f0; border-block-start-color: #a3311b;
 }
 @keyframes sspSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ssp-spinner, .ssp-spin { animation: none; } }

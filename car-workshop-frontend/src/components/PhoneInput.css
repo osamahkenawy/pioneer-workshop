@@ -11,8 +11,8 @@
 }
 
 .phone-input-wrap:focus-within {
-  border-color: #f97316;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
+  border-color: #cf3f26;
+  box-shadow: 0 0 0 3px rgba(207, 63, 38, 0.12);
 }
 
 .phone-code-btn {
@@ -119,8 +119,8 @@
 }
 
 .phone-option.active {
-  background: #fff7ed;
-  color: #ea580c;
+  background: #fef4f1;
+  color: #b9381f;
   font-weight: 600;
 }
 
@@ -138,5 +138,5 @@
   font-size: 12px;
 }
 .phone-option.active .phone-option-code {
-  color: #ea580c;
+  color: #b9381f;
 }

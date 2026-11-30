@@ -118,3 +118,55 @@ export async function approvedPartsLines(workOrderId, workshopId) {
     })),
   };
 }
+
+/**
+ * Client feedback (27 Nov 2026), point 17: once the customer approves the
+ * estimate, the material requisition (MRN) is raised by itself and goes to
+ * the Storekeeper, who checks each part, issues it, and the Team Leader is
+ * told (routes/workflow.js PATCH /requisition-items/:id).
+ *
+ * Raises one requisition on the main job card for the approved parts lines
+ * not on a requisition yet (a later supplementary approval raises another
+ * for its own parts). Nothing when the work has no parts or no job card.
+ * Never throws; returns { requisitionId, req_number, items } or null.
+ */
+export async function autoRaiseRequisition({ workOrderId, workshopId, userId = null }) {
+  try {
+    const data = await approvedPartsLines(workOrderId, workshopId);
+    if (!data?.job_card || ['completed', 'cancelled'].includes(data.work_order.status)) return null;
+    const lines = data.lines.filter(l => !l.requested && l.description);
+    if (!lines.length) return null;
+    const { execute } = await import('./database.js');
+    const { notifyGroups } = await import('./workflow.js');
+    const reqNumber = `MR-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 900) + 100}`;
+    // Raised on the customer's approval (often from their link, with nobody
+    // signed in): it is the job's Service Advisor's request.
+    const [who] = await query(
+      `SELECT COALESCE(?, wo.service_advisor_id, jc.created_by,
+              (SELECT u.id FROM users u WHERE u.workshop_id = wo.workshop_id AND u.is_active = 1 ORDER BY u.is_owner DESC, u.id LIMIT 1)) AS uid
+         FROM work_orders wo LEFT JOIN job_cards jc ON jc.id = ? WHERE wo.id = ?`,
+      [userId, data.job_card.id, workOrderId]);
+    const r = await execute(
+      `INSERT INTO material_requisitions (workshop_id, req_number, job_card_id, requested_by, status, notes)
+       VALUES (?, ?, ?, ?, 'pending', ?)`,
+      [workshopId, reqNumber, data.job_card.id, who?.uid || null, 'Raised automatically when the customer approved the estimate']);
+    for (const l of lines) {
+      await execute(
+        'INSERT INTO material_requisition_items (requisition_id, part_number, description, quantity_requested) VALUES (?, ?, ?, ?)',
+        [r.insertId, l.part_number || null, String(l.description).slice(0, 500), l.quantity]);
+    }
+    const [wo] = await query('SELECT status FROM work_orders WHERE id = ?', [workOrderId]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [workOrderId, wo?.status || 'pending', userId, `Material requisition ${reqNumber} raised automatically: ${lines.length} part(s) to the Store`]);
+    await notifyGroups(workshopId, ['storekeeper'], {
+      title: `Material requisition ${reqNumber}`,
+      body: `${data.work_order.work_order_number} / ${data.job_card.job_card_number} — approved by the customer: ${lines.map(l => `${l.quantity} × ${l.description}`).join(', ').slice(0, 180)}. Check each part and issue it.`,
+      link: '/store', orderId: workOrderId, icon: '📦', type: `workflow_requisition_${r.insertId}`, exceptUserId: userId,
+    });
+    import('./integrations-hub.js').then(m => m.emitIntegrationEvent(workshopId, 'requisition.raised', { requisitionId: r.insertId })).catch(() => {});
+    return { requisitionId: r.insertId, req_number: reqNumber, items: lines.length };
+  } catch (err) {
+    console.error('[PartsRequest] automatic requisition failed:', err.message);
+    return null;
+  }
+}

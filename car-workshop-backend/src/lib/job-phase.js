@@ -119,6 +119,7 @@ export const BADGES = Object.freeze({
   declined:               { text: 'Declined — return vehicle', tone: 'red', who: 'service_advisor' },
   sent:                   { text: 'Sent {{ago}} ago', tone: 'sky', who: 'customer' },
   awaiting_approval:      { text: 'Awaiting customer approval', tone: 'sky', who: 'customer' },
+  partly_approved:        { text: 'Partly approved — add the approved work', tone: 'amber', who: 'service_advisor' },
   // Steps 4–5
   store_pricing:          { text: 'Parts to price: {{n}}', tone: 'amber', who: 'storekeeper' },
   labour_not_priced:      { text: 'Labour not priced', tone: 'amber', who: 'service_advisor' },
@@ -284,6 +285,8 @@ export function boardPhase(f) {
   if (est?.status === 'rejected') return out('customer', 6, [badge('declined')]);
 
   // 7. Waiting for the customer's decision.
+  // 7a. The customer approved part of it: the advisor adds the approved work to the job card.
+  if (est?.status === 'partially_approved') return out('customer', 6, [badge('partly_approved')]);
   if (est?.status === 'sent_to_customer') {
     return out('customer', 6, [badge('sent', { minutes: Math.max(0, Math.round(est.sentMinutesAgo || 0)) }, { ago: fmtAge(est.sentMinutesAgo) })]);
   }

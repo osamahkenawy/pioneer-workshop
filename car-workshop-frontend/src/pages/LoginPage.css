@@ -34,7 +34,7 @@
 .lp-lang-toggle:hover {
   background: #f1f5f9;
   border-color: #cbd5e1;
-  color: #1e3a6b;
+  color: #244066;
 }
 .lp-lang-menu {
   position: absolute;
@@ -79,7 +79,7 @@
 }
 .lp-lang-option.active {
   background: #eff6ff;
-  color: #1e3a6b;
+  color: #244066;
   font-weight: 700;
 }
 
@@ -106,7 +106,7 @@
 }
 
 .back-link:hover {
-  color: #1e3a6b;
+  color: #244066;
   transform: translateX(-4px);
 }
 
@@ -175,7 +175,7 @@
 }
 
 .login-form .form-control:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   background: white;
   box-shadow: 0 0 0 4px rgba(36, 64, 102, 0.1);
 }
@@ -219,7 +219,7 @@
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #1e3a6b 0%, #14284d 100%);
+  background: linear-gradient(135deg, #244066 0%, #14284d 100%);
   color: white;
   position: relative;
   overflow: hidden;
@@ -259,8 +259,8 @@
 }
 
 .btn-outline:hover {
-  border-color: #1e3a6b;
-  color: #1e3a6b;
+  border-color: #244066;
+  color: #244066;
   background: rgba(36, 64, 102, 0.05);
 }
 

@@ -17,7 +17,7 @@
   gap: 16px;
   padding: 24px 28px;
   margin-bottom: 24px;
-  background: linear-gradient(135deg, #14284d 0%, #1e3a6b 40%, #3a6fb5 100%);
+  background: linear-gradient(135deg, #14284d 0%, #244066 40%, #3a6fb5 100%);
   border-radius: 18px;
   color: #fff;
   box-shadow: 0 8px 32px rgba(36, 64, 102, 0.22);
@@ -139,7 +139,7 @@
 }
 
 .rpt-period-select option {
-  background: #1e3a6b;
+  background: #244066;
   color: #fff;
 }
 
@@ -263,7 +263,7 @@
 }
 
 .rpt-tab.active {
-  background: linear-gradient(135deg, #1e3a6b 0%, #3a6fb5 100%);
+  background: linear-gradient(135deg, #244066 0%, #3a6fb5 100%);
   color: #fff;
   font-weight: 600;
   box-shadow: 0 3px 10px rgba(36, 64, 102, 0.2);
@@ -407,7 +407,7 @@
   width: 4px;
   height: 18px;
   border-radius: 4px;
-  background: linear-gradient(180deg, #1e3a6b, #3a6fb5);
+  background: linear-gradient(180deg, #244066, #3a6fb5);
   flex-shrink: 0;
 }
 
@@ -623,7 +623,7 @@
 
 .rpt-schedule-form input:focus,
 .rpt-schedule-form select:focus {
-  border-color: #1e3a6b;
+  border-color: #244066;
   box-shadow: 0 0 0 3px rgba(36, 64, 102, 0.1);
   outline: none;
 }
@@ -666,8 +666,8 @@
 }
 
 .rpt-export-btn:hover {
-  border-color: #1e3a6b;
-  color: #1e3a6b;
+  border-color: #244066;
+  color: #244066;
   background: rgba(36, 64, 102, 0.04);
 }
 
@@ -689,8 +689,8 @@
 }
 
 .rpt-action-btn:hover {
-  border-color: #1e3a6b;
-  color: #1e3a6b;
+  border-color: #244066;
+  color: #244066;
   background: rgba(36, 64, 102, 0.04);
   transform: translateY(-1px);
 }

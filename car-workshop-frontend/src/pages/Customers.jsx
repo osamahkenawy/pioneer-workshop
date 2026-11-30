@@ -19,6 +19,7 @@ import { EnquiryModal, ConvertModal, EnquiryInsights, EnquiryStatusPill, Enquiry
 import { downloadCsv, toCsv, csvCell } from '../utils/csv';
 import { woLabel, woTone } from '../lib/statusLabels';
 import { VEHICLE_TYPES } from '../lib/intakeOptions';
+import EntitiesPanel from '../components/EntitiesPanel';
 
 const EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 
@@ -50,7 +51,7 @@ const SUB_META = {
   insurance: { bg: '#dbeafe', color: '#1d4ed8' },
   asset:     { bg: '#fae8ff', color: '#a21caf' },
   staff:     { bg: '#ccfbf1', color: '#0f766e' },
-  walkin:    { bg: '#ffedd5', color: '#c2410c' },
+  walkin:    { bg: '#fde6e0', color: '#a3311b' },
 };
 const SUBS_BY_CLASS = {
   internal: ['fleet', 'insurance', 'asset', 'staff'],
@@ -117,17 +118,14 @@ function Avatar({ name, size = 44 }) {
   );
 }
 
-function KPICard({ icon: Icon, label, value, sub, color }) {
+function KPICard({ label, value, sub, color }) {
+  // The page kit number card (Traseallo admin): white card, label with a dot, big number
+  const shown = value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value;
   return (
-    <div style={{ background:'#fff', borderRadius:16, padding:'20px 22px', flex:1, minWidth:155,
-      boxShadow:'0 1px 4px rgba(0,0,0,0.08)', borderTop:`3px solid ${color}` }}>
-      <div style={{ width:38, height:38, borderRadius:10, background:color+'18',
-        display:'flex', alignItems:'center', justifyContent:'center', marginBottom:12 }}>
-        <Icon width={21} height={21} color={color} strokeWidth={1.8} />
-      </div>
-      <div style={{ fontSize:30, fontWeight:900, color:'#1e293b', lineHeight:1 }}>{value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value}</div>
-      <div style={{ fontSize:13, color:'#64748b', marginTop:5, fontWeight:500 }}>{label}</div>
-      {sub && <div style={{ fontSize:11, color:'#94a3b8', marginTop:2 }}>{sub}</div>}
+    <div className="pk-num" style={{ flex: 1, minWidth: 155 }}>
+      <span className="pk-num-label"><span className="pk-dot" style={{ background: color }} />{label}</span>
+      <span className="pk-num-value">{shown}</span>
+      {sub && <span className="pk-num-sub">{sub}</span>}
     </div>
   );
 }
@@ -204,17 +202,17 @@ function StepBar({ current, steps }) {
                 width:40, height:40, borderRadius:'50%', fontWeight:800, fontSize:15,
                 display:'flex', alignItems:'center', justifyContent:'center',
                 background: done ? 'linear-gradient(135deg,#22c55e,#16a34a)'
-                          : active ? 'linear-gradient(135deg,#fb923c,#f97316)' : '#fff',
+                          : active ? 'linear-gradient(135deg,#ee7a63,#cf3f26)' : '#fff',
                 border: done||active ? 'none' : '2px solid #e2e8f0',
                 color: done||active?'#fff':'#94a3b8',
-                boxShadow: active ? '0 4px 14px rgba(249,115,22,0.35), 0 0 0 5px rgba(249,115,22,0.14)'
+                boxShadow: active ? '0 4px 14px rgba(207, 63, 38,0.35), 0 0 0 5px rgba(207, 63, 38,0.14)'
                           : done ? '0 3px 10px rgba(22,163,74,0.25)' : 'none',
                 transform: active ? 'scale(1.06)' : 'scale(1)',
                 transition:'all 0.25s' }}>
                 {done ? <CheckCircle width={19} height={19} /> : s.num}
               </div>
               <div style={{ marginTop:9, fontSize:12.5, fontWeight:active?700:600,
-                color:active?'#f97316':done?'#16a34a':'#94a3b8',
+                color:active?'#cf3f26':done?'#16a34a':'#94a3b8',
                 whiteSpace:'nowrap', textAlign:'center', letterSpacing:'0.01em' }}>
                 {s.title}
               </div>
@@ -307,7 +305,7 @@ function AddressSearch({ onSelect }) {
                   cursor:'pointer', textAlign: isRTL ? 'right' : 'left', borderBottom: i < results.length-1 ? '1px solid #f1f5f9':'none' }}
                 onMouseEnter={e => e.currentTarget.style.background='#f8fafc'}
                 onMouseLeave={e => e.currentTarget.style.background='none'}>
-                <span style={{ color:'#f97316', flexShrink:0, marginTop:2 }}><MapPin width={14} height={14} /></span>
+                <span style={{ color:'#cf3f26', flexShrink:0, marginTop:2 }}><MapPin width={14} height={14} /></span>
                 <div>
                   <div style={{ fontWeight:600, fontSize:13, color:'#1e293b' }}>{title}</div>
                   <div style={{ fontSize:11, color:'#94a3b8', marginTop:2, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', maxWidth:480 }}>{sub}</div>
@@ -335,7 +333,7 @@ function LocationPickerMap({ lat, lng, onPick }) {
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OSM', maxZoom: 19,
       }).addTo(map);
-      const icon = L.divIcon({ html: '<div style="width:22px;height:22px;background:#f97316;border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.3)"></div>', className:'', iconAnchor:[11,11] });
+      const icon = L.divIcon({ html: '<div style="width:22px;height:22px;background:#cf3f26;border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.3)"></div>', className:'', iconAnchor:[11,11] });
       const marker = L.marker(center, { draggable: true, icon }).addTo(map);
       marker.on('dragend', e => { const p = e.target.getLatLng(); onPick(p.lat.toFixed(7), p.lng.toFixed(7)); });
       map.on('click', e => { marker.setLatLng(e.latlng); onPick(e.latlng.lat.toFixed(7), e.latlng.lng.toFixed(7)); });
@@ -424,6 +422,7 @@ export default function Customers() {
   const [subFilter,     setSubFilter]     = useState('');
   // The group's entities (internal accounts belong to one), and adding one (managers).
   const [entities,      setEntities]      = useState([]);
+  const [showEntities,  setShowEntities]  = useState(false);
   const [entityFilter,  setEntityFilter]  = useState('');
   const [newEntity,     setNewEntity]     = useState(null); // null = not adding; '' / text = the name being typed
 
@@ -583,17 +582,28 @@ export default function Customers() {
 
   // ?highlight=<customer> (links from Enquiries and Vehicles) opens that customer.
   const [params, setParams] = useSearchParams();
-  // ?enquiry=<id> (old /enquiries links, Bookings, Tasks) opens that enquiry here;
-  // ?stage= is read once into the filter.
+  // ?stage= is the stage filter and stays in the address while it is on: the
+  // menu's "Enquiries" entry (?stage=enquiry) lights from it and, clicked on
+  // this page, switches the filter.
+  const urlStage = params.get('stage');
+  useEffect(() => {
+    setStageFilter(['enquiry', 'due', 'customer'].includes(urlStage) ? urlStage : '');
+    setPage(1);
+  }, [urlStage]);
+  const pickStage = (k) => {
+    setStageFilter(k); setPage(1);
+    const next = new URLSearchParams(params);
+    if (k) next.set('stage', k); else next.delete('stage');
+    setParams(next, { replace: true });
+  };
+  // ?enquiry=<id> (old /enquiries links, Bookings, Tasks) opens that enquiry here.
   useEffect(() => {
     const enq = params.get('enquiry');
-    if (!enq && !params.get('stage')) return;
-    const next = new URLSearchParams(params); next.delete('enquiry'); next.delete('stage'); setParams(next, { replace: true });
-    if (enq) {
-      api.get(`/enquiries/${encodeURIComponent(enq)}`)
-        .then(r => { if (r?.success && r.data) setEnqDialog({ enquiry: r.data }); })
-        .catch(() => { /* the list is still there */ });
-    }
+    if (!enq) return;
+    const next = new URLSearchParams(params); next.delete('enquiry'); setParams(next, { replace: true });
+    api.get(`/enquiries/${encodeURIComponent(enq)}`)
+      .then(r => { if (r?.success && r.data) setEnqDialog({ enquiry: r.data }); })
+      .catch(() => { /* the list is still there */ });
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const openEnquiry = async (id) => {
     const r = await api.get(`/enquiries/${encodeURIComponent(id)}`).catch(() => null);
@@ -861,7 +871,7 @@ export default function Customers() {
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:24, flexWrap:'wrap', gap:12 }}>
         <div>
           <h2 style={{ margin:0, fontSize:26, fontWeight:900, color:'#1e293b', display:'flex', alignItems:'center', gap:10 }}>
-            <Group width={28} height={28} color="#f97316" /> {t('customers.page.title')}
+            <Group width={28} height={28} color="#cf3f26" /> {t('customers.page.title')}
           </h2>
           <p style={{ margin:'5px 0 0', color:'#64748b', fontSize:14 }}>
             {t('customers.page.subtitle', { total: Number(total).toLocaleString('en-AE'), activeCount: Number(stats.active || 0).toLocaleString('en-AE') })}
@@ -871,9 +881,17 @@ export default function Customers() {
         <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
           {mayEnquiries && (
             <button onClick={() => setShowInsights(v => !v)} aria-expanded={showInsights}
-              style={{ padding:'10px 18px', borderRadius:10, border:'1px solid #e2e8f0', background: showInsights ? '#fff7ed' : '#fff',
-                cursor:'pointer', fontWeight:600, fontSize:13, color: showInsights ? '#c2410c' : '#475569', display:'flex', alignItems:'center', gap:7 }}>
+              style={{ padding:'10px 18px', borderRadius:10, border:'1px solid #e2e8f0', background: showInsights ? '#fef4f1' : '#fff',
+                cursor:'pointer', fontWeight:600, fontSize:13, color: showInsights ? '#a3311b' : '#475569', display:'flex', alignItems:'center', gap:7 }}>
               <StatsUpSquare width={15} height={15} /> {t('customers.button.enquiry_insights', 'Enquiry insights')}
+            </button>
+          )}
+          {/* Client feedback (27 Nov 2026), points 3 and 14: each entity's Service Advisor and contacts */}
+          {entities.length > 0 && (
+            <button onClick={() => setShowEntities(true)}
+              style={{ padding:'10px 18px', borderRadius:10, border:'1px solid #e2e8f0', background:'#fff',
+                cursor:'pointer', fontWeight:600, fontSize:13, color:'#475569', display:'flex', alignItems:'center', gap:7 }}>
+              <Group width={15} height={15} /> {t('entities.button', 'Entities')}
             </button>
           )}
           <button onClick={exportCSV} disabled={exporting}
@@ -884,17 +902,19 @@ export default function Customers() {
           </button>
           {mayEdit && <button onClick={openCreate}
             style={{ padding:'10px 22px', borderRadius:10, border:'none',
-              background:'linear-gradient(135deg,#f97316,#ea580c)', color:'#fff',
+              background:'linear-gradient(135deg,#cf3f26,#b9381f)', color:'#fff',
               cursor:'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:7,
-              boxShadow:'0 4px 14px rgba(249,115,22,0.38)' }}>
+              boxShadow:'0 4px 14px rgba(207, 63, 38,0.38)' }}>
             <Plus width={16} height={16} /> {t('customers.button.new_customer')}
           </button>}
         </div>
       </div>
 
+      {showEntities && <EntitiesPanel canManage={isManager(user)} onClose={() => { setShowEntities(false); fetchEntities(); }} />}
+
       {/* KPI Cards */}
       <div style={{ display:'flex', gap:14, marginBottom:24, flexWrap:'wrap' }}>
-        <KPICard icon={Group}          label={t('customers.kpi.total_customers')} value={stats.total || 0}                                                                sub={t('customers.kpi.active_count', { count: stats.active || 0 })} color="#f97316" />
+        <KPICard icon={Group}          label={t('customers.kpi.total_customers')} value={stats.total || 0}                                                                sub={t('customers.kpi.active_count', { count: stats.active || 0 })} color="#cf3f26" />
         <KPICard icon={Package}        label={t('customers.kpi.total_orders')}    value={stats.total_work_orders || 0}                                                    sub={t('customers.kpi.all_time')}                                    color="#3b82f6" />
         <KPICard icon={Building}       label="Business"                           value={stats.business || 0}                                                             sub="Company / corporate accounts"                                   color="#8b5cf6" />
         <KPICard icon={Car}            label="Fleet"                              value={stats.fleet || 0}                                                                sub="Managed fleet accounts"                                         color="#10b981" />
@@ -918,9 +938,9 @@ export default function Customers() {
         ].map(([k, label, n]) => {
           const on = stageFilter === k;
           return (
-            <button key={k || 'all'} type="button" aria-pressed={on} onClick={() => { setStageFilter(k); setPage(1); }}
-              style={{ padding:'7px 14px', borderRadius:20, border:`1.5px solid ${on ? '#f97316' : '#e2e8f0'}`, background:on ? '#fff7ed' : '#fff',
-                color:on ? '#c2410c' : '#475569', fontWeight:700, fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
+            <button key={k || 'all'} type="button" aria-pressed={on} onClick={() => pickStage(k)}
+              style={{ padding:'7px 14px', borderRadius:20, border:`1.5px solid ${on ? '#cf3f26' : '#e2e8f0'}`, background:on ? '#fef4f1' : '#fff',
+                color:on ? '#a3311b' : '#475569', fontWeight:700, fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
               {label}
               {n != null && <span style={{ background: k === 'due' && n ? '#fee2e2' : '#f1f5f9', color: k === 'due' && n ? '#b91c1c' : '#64748b', borderRadius:20, padding:'0 7px', fontSize:11.5 }}>{Number(n).toLocaleString('en-AE')}</span>}
             </button>
@@ -1022,7 +1042,7 @@ export default function Customers() {
             </div>
             {hasFilters
               ? <button onClick={clearFilters} style={{ padding:'10px 24px', borderRadius:10, border:'1px solid #e2e8f0', background:'#fff', cursor:'pointer', fontWeight:600 }}>{t("common.clear_filters")}</button>
-              : mayEdit && <button onClick={openCreate}   style={{ padding:'11px 28px', borderRadius:10, border:'none', background:'#f97316', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:15 }}>{t('customers.button.add_first')}</button>
+              : mayEdit && <button onClick={openCreate}   style={{ padding:'11px 28px', borderRadius:10, border:'none', background:'#cf3f26', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:15 }}>{t('customers.button.add_first')}</button>
             }
           </div>
         ) : (
@@ -1171,7 +1191,7 @@ export default function Customers() {
                     ) : (
                       <button key={p} onClick={()=>setPage(p)}
                         style={{ padding:'6px 11px', borderRadius:6, border:'1px solid #e2e8f0',
-                          background:page===p?'#1e3a6b':'#fff', color:page===p?'#fff':'#475569',
+                          background:page===p?'#244066':'#fff', color:page===p?'#fff':'#475569',
                           cursor:'pointer', fontSize:12, fontWeight:page===p?700:600,
                           transition:'all 0.2s' }}>
                         {p}
@@ -1237,7 +1257,7 @@ export default function Customers() {
               <div style={{ display:'flex', gap:10 }}>
                 {mayEdit && <button onClick={e=>openEdit(drawer,e)}
                   style={{ flex:1, padding:'10px', borderRadius:10, border:'none',
-                    background:'#f97316', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:14,
+                    background:'#cf3f26', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:14,
                     display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
                   <EditPencil width={15} height={15} /> {t('customers.button.edit_customer')}
                 </button>}
@@ -1282,7 +1302,7 @@ export default function Customers() {
                         { label: t('customers.drawer.total_orders'), Icon: Package, value: woCount(drawer), color: '#3b82f6' },
                         { label: t('customers.drawer.delivered'), Icon: CheckCircle, value: woDone(drawer), color: '#16a34a' },
                         { label: t('customers.drawer.credit_limit'), Icon: Wallet, value: creditVal > 0 ? `${cur} ${creditVal.toFixed(0)}` : t('customers.drawer.no_limit'), color: '#8b5cf6' },
-                        { label: t('customers.profile.location'), Icon: MapPin, value: (() => { const parts = [drawer.city, drawer.area, drawer.emirate].filter(Boolean).map(p => p === 'Dubai' ? 'Abu Dhabi' : p); return parts.length ? [...new Set(parts)].join(', ') : t('customers.default_location', 'Abu Dhabi'); })(), color: '#f97316' },
+                        { label: t('customers.profile.location'), Icon: MapPin, value: (() => { const parts = [drawer.city, drawer.area, drawer.emirate].filter(Boolean).map(p => p === 'Dubai' ? 'Abu Dhabi' : p); return parts.length ? [...new Set(parts)].join(', ') : t('customers.default_location', 'Abu Dhabi'); })(), color: '#cf3f26' },
                       ];
                       return drawerKpiStats.map(s => (
                         <div key={s.label} style={{ background:'#fff', borderRadius:12, padding:'13px 15px',
@@ -1303,7 +1323,7 @@ export default function Customers() {
                     boxShadow:'0 1px 3px rgba(0,0,0,0.07)', marginBottom:16 }}>
                     <div style={{ fontWeight:700, fontSize:13, marginBottom:13, color:'#374151',
                       display:'flex', alignItems:'center', gap:7, textTransform:'uppercase', letterSpacing:'0.05em' }}>
-                      <User width={15} height={15} color="#f97316" /> {t('customers.drawer.profile_information')}
+                      <User width={15} height={15} color="#cf3f26" /> {t('customers.drawer.profile_information')}
                     </div>
                     {(() => {
                       const profileLabels = [
@@ -1333,7 +1353,7 @@ export default function Customers() {
                         display:'flex', justifyContent:'space-between', alignItems:'center',
                         textTransform:'uppercase', letterSpacing:'0.05em' }}>
                         <span style={{ display:'flex', alignItems:'center', gap:7 }}>
-                          <PasteClipboard width={15} height={15} color="#f97316" /> {t('customers.drawer.recent_orders')}
+                          <PasteClipboard width={15} height={15} color="#cf3f26" /> {t('customers.drawer.recent_orders')}
                         </span>
                         <span style={{ color:'#94a3b8', fontSize:12, fontWeight:400, textTransform:'none' }}>{drawerWorkOrders.length} {t('customers.total_label')}</span>
                       </div>
@@ -1373,11 +1393,11 @@ export default function Customers() {
                         display:'flex', justifyContent:'space-between', alignItems:'center',
                         textTransform:'uppercase', letterSpacing:'0.05em' }}>
                         <span style={{ display:'flex', alignItems:'center', gap:7 }}>
-                          <Megaphone width={15} height={15} color="#f97316" /> {t('customers.drawer.enquiries', 'Enquiries')}
+                          <Megaphone width={15} height={15} color="#cf3f26" /> {t('customers.drawer.enquiries', 'Enquiries')}
                         </span>
                         {mayEdit && (
                           <button type="button" onClick={() => setEnqDialog({ customer: drawer })}
-                            style={{ padding:'5px 10px', borderRadius:8, border:'1px solid #fed7aa', background:'#fff7ed', color:'#c2410c',
+                            style={{ padding:'5px 10px', borderRadius:8, border:'1px solid #fac8bf', background:'#fef4f1', color:'#a3311b',
                               cursor:'pointer', fontSize:12, fontWeight:700, textTransform:'none', letterSpacing:0, display:'flex', alignItems:'center', gap:4 }}>
                             <Plus width={13} height={13} /> {t('customers.drawer.new_enquiry', 'New enquiry')}
                           </button>
@@ -1448,8 +1468,8 @@ export default function Customers() {
               .new-customer-modal input:focus,
               .new-customer-modal select:focus,
               .new-customer-modal textarea:focus {
-                border-color: #f97316 !important;
-                box-shadow: 0 0 0 3px rgba(249,115,22,0.12) !important;
+                border-color: #cf3f26 !important;
+                box-shadow: 0 0 0 3px rgba(207, 63, 38,0.12) !important;
                 background: #fff !important;
                 outline: none !important;
               }
@@ -1467,9 +1487,9 @@ export default function Customers() {
             <div style={{ padding:'26px 32px 0', display:'flex', justifyContent:'space-between', alignItems:'center', position:'relative' }}>
               <div style={{ display:'flex', alignItems:'center', gap:14 }}>
                 <div style={{ width:44, height:44, borderRadius:14, flexShrink:0,
-                  background:'linear-gradient(135deg,#fff7ed,#ffedd5)', border:'1px solid #fed7aa',
+                  background:'linear-gradient(135deg,#fef4f1,#fde6e0)', border:'1px solid #fac8bf',
                   display:'flex', alignItems:'center', justifyContent:'center' }}>
-                  <Group width={22} height={22} color="#f97316" strokeWidth={1.8} />
+                  <Group width={22} height={22} color="#cf3f26" strokeWidth={1.8} />
                 </div>
                 <div>
                   <h3 style={{ margin:0, fontSize:20, fontWeight:800, color:'#1e293b' }}>
@@ -1516,21 +1536,21 @@ export default function Customers() {
 
                     {/* Section label */}
                     <div style={{ gridColumn:'1/-1', display:'flex', alignItems:'center', gap:8, marginBottom:2 }}>
-                      <div style={{ width:3, height:18, borderRadius:4, background:'#f97316' }} />
+                      <div style={{ width:3, height:18, borderRadius:4, background:'#cf3f26' }} />
                       <span style={{ fontSize:11, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.07em' }}>
                         Contact Details
                       </span>
                     </div>
 
                     <div style={{ gridColumn:'1/-1' }}>
-                      <label style={LABEL}>{t('customers.form.full_name')} <span style={{ color:'#f97316' }}>*</span></label>
+                      <label style={LABEL}>{t('customers.form.full_name')} <span style={{ color:'#cf3f26' }}>*</span></label>
                       <input required value={form.full_name} onChange={e=>set('full_name',e.target.value)}
                         style={{ ...INPUT, fontSize:15, padding:'12px 14px' }}
                         placeholder={t('customers.form.full_name_placeholder')} autoFocus />
                     </div>
 
                     <div>
-                      <label style={LABEL}>{t('customers.form.phone')} <span style={{ color:'#f97316' }}>*</span></label>
+                      <label style={LABEL}>{t('customers.form.phone')} <span style={{ color:'#cf3f26' }}>*</span></label>
                       <PhoneInputShared
                         id="customer-phone"
                         value={form.phone}
@@ -1579,7 +1599,7 @@ export default function Customers() {
                       <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
                         <div style={{ width:3, height:18, borderRadius:4, background:'#3730a3' }} />
                         <span style={{ fontSize:11, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.07em' }}>
-                          {t('customers.class.section', 'Classification')} <span style={{ color:'#f97316' }}>*</span>
+                          {t('customers.class.section', 'Classification')} <span style={{ color:'#cf3f26' }}>*</span>
                         </span>
                       </div>
                       <div role="radiogroup" aria-label={t('customers.class.section', 'Classification')}
@@ -1608,7 +1628,7 @@ export default function Customers() {
                       <label style={LABEL}>
                         {t('customers.class.subcategory', 'Subcategory')}
                         {form.customer_class === 'internal'
-                          ? <span style={{ color:'#f97316' }}> *</span>
+                          ? <span style={{ color:'#cf3f26' }}> *</span>
                           : <span style={{ color:'#94a3b8', fontWeight:400, textTransform:'none', letterSpacing:0 }}> ({t('customers.form.optional', 'optional')})</span>}
                       </label>
                       <div role="radiogroup" aria-label={t('customers.class.subcategory', 'Subcategory')} style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
@@ -1644,9 +1664,9 @@ export default function Customers() {
                     {/* Customer type as visual cards */}
                     <div style={{ gridColumn:'1/-1' }}>
                       <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
-                        <div style={{ width:3, height:18, borderRadius:4, background:'#f97316' }} />
+                        <div style={{ width:3, height:18, borderRadius:4, background:'#cf3f26' }} />
                         <span style={{ fontSize:11, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.07em' }}>
-                          Customer Type <span style={{ color:'#f97316' }}>*</span>
+                          Customer Type <span style={{ color:'#cf3f26' }}>*</span>
                         </span>
                       </div>
                       {/* An internal account's Customer Type is the group entity it belongs to
@@ -1736,7 +1756,7 @@ export default function Customers() {
                       <div style={{ gridColumn:'1/-1' }}>
                         <label style={LABEL}>
                           {form.type === 'insurance' ? 'Vehicle Owner / Company' : 'Company Name'}
-                          {form.type === 'corporate' && <span style={{ color:'#f97316' }}> *</span>}
+                          {form.type === 'corporate' && <span style={{ color:'#cf3f26' }}> *</span>}
                         </label>
                         <input value={form.company_name} onChange={e=>set('company_name',e.target.value)}
                           style={INPUT} placeholder={t('customers.form.company_placeholder')} />
@@ -1780,7 +1800,7 @@ export default function Customers() {
                           </span>
                         </div>
                         <div>
-                          <label style={LABEL}>Insurer / Insurance Company <span style={{ color:'#f97316' }}>*</span></label>
+                          <label style={LABEL}>Insurer / Insurance Company <span style={{ color:'#cf3f26' }}>*</span></label>
                           <input value={form.insurer_name} onChange={e=>set('insurer_name',e.target.value)}
                             style={INPUT} placeholder="e.g. Abu Dhabi National Insurance" />
                         </div>
@@ -1832,7 +1852,7 @@ export default function Customers() {
 
                       {/* Section label */}
                       <div style={{ gridColumn:'1/-1', display:'flex', alignItems:'center', gap:8, marginBottom:2 }}>
-                        <div style={{ width:3, height:18, borderRadius:4, background:'#f97316' }} />
+                        <div style={{ width:3, height:18, borderRadius:4, background:'#cf3f26' }} />
                         <span style={{ fontSize:11, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.07em' }}>
                           Address & Limits
                         </span>
@@ -1884,8 +1904,8 @@ export default function Customers() {
                           {zoneData?.center_lat && (
                             <button type="button"
                               onClick={() => { set('latitude', String(zoneData.center_lat)); set('longitude', String(zoneData.center_lng)); }}
-                              style={{ padding:'7px 12px', fontSize:12, borderRadius:7, border:'1px solid #f97316',
-                                background:'#fff7ed', color:'#f97316', cursor:'pointer', fontWeight:600 }}>
+                              style={{ padding:'7px 12px', fontSize:12, borderRadius:7, border:'1px solid #cf3f26',
+                                background:'#fef4f1', color:'#cf3f26', cursor:'pointer', fontWeight:600 }}>
                               {t('customers.button.use_zone_center')}
                             </button>
                           )}
@@ -1968,7 +1988,7 @@ export default function Customers() {
                 {step === 4 && !selected && (
                   <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
                     <div style={{ gridColumn:'1/-1', display:'flex', alignItems:'center', gap:8, marginBottom:2 }}>
-                      <div style={{ width:3, height:18, borderRadius:4, background:'#f97316' }} />
+                      <div style={{ width:3, height:18, borderRadius:4, background:'#cf3f26' }} />
                       <span style={{ fontSize:11, fontWeight:800, color:'#94a3b8', textTransform:'uppercase', letterSpacing:'0.07em' }}>
                         Vehicle (optional)
                       </span>
@@ -2035,8 +2055,8 @@ export default function Customers() {
                 {step === 5 && !selected && (
                   <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
                     <label style={{ display:'flex', gap:10, alignItems:'flex-start', padding:'12px 14px', borderRadius:12,
-                      border:`1.5px solid ${enqOn ? '#f97316' : '#e2e8f0'}`, background: enqOn ? '#fff7ed' : '#fff', cursor:'pointer' }}>
-                      <input type="checkbox" checked={enqOn} style={{ marginTop:3, accentColor:'#f97316' }}
+                      border:`1.5px solid ${enqOn ? '#cf3f26' : '#e2e8f0'}`, background: enqOn ? '#fef4f1' : '#fff', cursor:'pointer' }}>
+                      <input type="checkbox" checked={enqOn} style={{ marginTop:3, accentColor:'#cf3f26' }}
                         onChange={e => {
                           const on = e.target.checked; setEnqOn(on); setFormError('');
                           // The car from the Vehicle step, the emirate from the address — unless already typed.
@@ -2081,10 +2101,10 @@ export default function Customers() {
                 {step < STEPS.length ? (
                   <button type="button" onClick={(e) => nextStep(e)}
                     style={{ padding:'11px 30px', borderRadius:11, border:'none',
-                      background:'linear-gradient(135deg,#f97316,#ea580c)', color:'#fff',
+                      background:'linear-gradient(135deg,#cf3f26,#b9381f)', color:'#fff',
                       cursor:'pointer', fontWeight:700, fontSize:14,
                       display:'flex', alignItems:'center', gap:7,
-                      boxShadow:'0 6px 18px rgba(249,115,22,0.35)' }}>
+                      boxShadow:'0 6px 18px rgba(207, 63, 38,0.35)' }}>
                     {t('common.next')} <NavArrowRight width={15} height={15} />
                   </button>
                 ) : (

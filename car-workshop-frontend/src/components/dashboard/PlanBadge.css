@@ -148,14 +148,14 @@
 }
 
 .trial-banner.urgent {
-  background: linear-gradient(135deg, #f97316 0%, #ea580c 50%, #c2410c 100%);
-  box-shadow: 0 2px 12px rgba(249, 115, 22, 0.3);
+  background: linear-gradient(135deg, #cf3f26 0%, #b9381f 50%, #a3311b 100%);
+  box-shadow: 0 2px 12px rgba(207, 63, 38, 0.3);
   animation: banner-pulse 2s ease-in-out infinite;
 }
 
 @keyframes banner-pulse {
-  0%, 100% { box-shadow: 0 2px 12px rgba(249, 115, 22, 0.3); }
-  50% { box-shadow: 0 2px 20px rgba(249, 115, 22, 0.5); }
+  0%, 100% { box-shadow: 0 2px 12px rgba(207, 63, 38, 0.3); }
+  50% { box-shadow: 0 2px 20px rgba(207, 63, 38, 0.5); }
 }
 
 /* Shimmer sweep */
@@ -292,7 +292,7 @@
   color: #dc2626;
 }
 .trial-banner.urgent .trial-banner-btn {
-  color: #ea580c;
+  color: #b9381f;
 }
 
 .trial-banner-close {
@@ -435,10 +435,10 @@
 .upgrade-billing-btn:first-child { border-radius: 10px 0 0 10px; border-right: 1px solid #e2e8f0; }
 .upgrade-billing-btn:last-child { border-radius: 0 10px 10px 0; border-left: 1px solid #e2e8f0; }
 .upgrade-billing-btn.is-active {
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-color: #f97316;
+  background: linear-gradient(135deg, #cf3f26, #b9381f);
+  border-color: #cf3f26;
   color: #fff;
-  box-shadow: 0 2px 8px rgba(249,115,22,0.3);
+  box-shadow: 0 2px 8px rgba(207, 63, 38,0.3);
 }
 .upgrade-billing-btn:not(.is-active):hover {
   background: #f8fafc;

@@ -226,7 +226,7 @@ export default function WarrantyClaims() {
   };
 
   const statCards = [
-    { label: t('returns.stats.total_returns'), value: stats.total, color: 'primary', bg: '#fff7ed', iconColor: '#f97316', icon: RefreshDouble },
+    { label: t('returns.stats.total_returns'), value: stats.total, color: 'primary', bg: '#fef4f1', iconColor: '#cf3f26', icon: RefreshDouble },
     { label: t('returns.stats.pending'), value: stats.requested, color: 'warning', bg: '#fef3c7', iconColor: '#d97706', icon: Clock },
     { label: t('returns.stats.in_progress'), value: stats.approved + stats.in_progress, color: 'info', bg: '#eff6ff', iconColor: '#2563eb', icon: DeliveryTruck },
     { label: t('returns.stats.completed'), value: stats.completed, color: 'success', bg: '#dcfce7', iconColor: '#16a34a', icon: Check },
@@ -319,7 +319,7 @@ export default function WarrantyClaims() {
             <tbody>
               {filtered.map(ret => (
                 <tr key={ret.id} onClick={() => setShowDetail(ret)}>
-                  <td style={{ fontWeight: 700, color: '#f97316', fontFamily: 'monospace' }}>
+                  <td style={{ fontWeight: 700, color: '#cf3f26', fontFamily: 'monospace' }}>
                     RET-{String(ret.id).padStart(4, '0')}
                   </td>
                   <td style={{ fontFamily: 'monospace', fontWeight: 600, color: '#1e293b' }}>
@@ -568,7 +568,7 @@ export default function WarrantyClaims() {
               <div className="ret-detail-grid">
                 <div className="ret-detail-item">
                   <div className="ret-detail-label">{t("returns.return_id")}</div>
-                  <div className="ret-detail-value" style={{ color: '#f97316', fontFamily: 'monospace' }}>RET-{String(showDetail.id).padStart(4, '0')}</div>
+                  <div className="ret-detail-value" style={{ color: '#cf3f26', fontFamily: 'monospace' }}>RET-{String(showDetail.id).padStart(4, '0')}</div>
                 </div>
                 <div className="ret-detail-item">
                   <div className="ret-detail-label">{t('returns.detail.status')}</div>

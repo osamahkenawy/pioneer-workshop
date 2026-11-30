@@ -13,6 +13,12 @@ import { assertSafeOutboundUrl } from '../lib/url-guard.js';
 import https from 'https';
 import http from 'http';
 import { requireCapability } from '../lib/roles.js';
+// Integrations hub: a new invoice is posted to ADNOC ERP when that connector is on (Sandbox in the demo).
+import { emitIntegrationEvent } from '../lib/integrations-hub.js';
+import { customerAppBase } from '../lib/customer-link.js';
+import { sendNotificationEmail } from '../lib/email.js';
+import { createInAppNotification } from '../lib/notify.js';
+import { estimateApprovalLimiter } from '../lib/rate-limits.js';
 
 const router = express.Router();
 
@@ -352,6 +358,118 @@ publicRouter.get('/:token/pdf', async (req, res) => {
   }
 });
 
+
+/* ═══════════════════════════════════════════════════════════════
+ * Client feedback (27 Nov 2026), point 20: after the quality check the
+ * invoice goes to the customer for approval; once they approve, the Service
+ * Advisor issues the gate pass. The link carries invoices.approval_token
+ * (random, 48 hex) and needs no login: GET shows the invoice, POST approves
+ * it with the customer's name. Mounted at /api/public/invoices (server.js).
+ * ═══════════════════════════════════════════════════════════════ */
+const invoiceApprovalUrl = token => `${customerAppBase()}/invoice-approval/${token}`;
+// Its own router: the older publicRouter above (the signed PDF link) is not mounted.
+const approvalRouter = express.Router();
+
+async function invoiceByApprovalToken(token) {
+  if (!/^[a-f0-9]{32,64}$/i.test(String(token || ''))) return null;
+  const [inv] = await query(
+    `SELECT i.*, wo.work_order_number, wo.service_advisor_id, wo.customer_name AS wo_customer_name,
+            v.plate_number, v.make, v.model, w.name AS workshop_name, w.phone AS workshop_phone, w.logo_url,
+            c.full_name AS customer_full_name
+       FROM invoices i
+       LEFT JOIN work_orders wo ON wo.id = i.work_order_id
+       LEFT JOIN vehicles v ON v.id = wo.vehicle_id
+       LEFT JOIN customers c ON c.id = i.customer_id
+       LEFT JOIN workshops w ON w.id = i.workshop_id
+      WHERE i.approval_token = ?`, [token]);
+  return inv || null;
+}
+
+approvalRouter.get('/approval/:token', estimateApprovalLimiter, async (req, res) => {
+  try {
+    const inv = await invoiceByApprovalToken(req.params.token);
+    if (!inv || ['void', 'cancelled'].includes(inv.status)) return res.status(404).json({ success: false, code: 'INVALID', message: 'This link is not valid any more.' });
+    const items = await query('SELECT description, quantity, unit_price, total FROM invoice_items WHERE invoice_id = ? ORDER BY id', [inv.id]);
+    res.json({
+      success: true,
+      data: {
+        invoice_number: inv.invoice_number, created_at: inv.created_at, currency: inv.currency || 'AED',
+        subtotal: Number(inv.subtotal) || 0, discount_amount: Number(inv.discount_amount) || 0,
+        tax_rate: Number(inv.tax_rate) || 0, tax_amount: Number(inv.tax_amount) || 0, total_amount: Number(inv.total_amount) || 0,
+        amount_paid: Number(inv.amount_paid) || 0,
+        work_order_number: inv.work_order_number, plate_number: inv.plate_number,
+        vehicle: [inv.make, inv.model].filter(Boolean).join(' ') || null,
+        customer_name: inv.customer_full_name || inv.wo_customer_name || null,
+        workshop_name: inv.workshop_name, workshop_phone: inv.workshop_phone,
+        approved_at: inv.customer_approved_at, approved_name: inv.customer_approved_name,
+        items: items.map(i => ({ description: i.description, quantity: Number(i.quantity) || 1, unit_price: Number(i.unit_price) || 0, total: Number(i.total) || 0 })),
+      },
+    });
+  } catch (err) {
+    console.error('GET /public/invoices/approval/:token error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the invoice' });
+  }
+});
+
+approvalRouter.get('/approval/:token/pdf', estimateApprovalLimiter, async (req, res) => {
+  try {
+    const inv = await invoiceByApprovalToken(req.params.token);
+    if (!inv || ['void', 'cancelled'].includes(inv.status)) return res.status(404).json({ success: false, message: 'This link is not valid any more.' });
+    const [workshop] = await query('SELECT name, email, phone, address, city, country, logo_url FROM workshops WHERE id = ?', [inv.workshop_id]);
+    const [customer] = await query('SELECT full_name, email, phone, address_line1, address_line2, city, emirate FROM customers WHERE id = ?', [inv.customer_id]);
+    const items = await query('SELECT * FROM invoice_items WHERE invoice_id = ?', [inv.id]);
+    const [order] = inv.work_order_id
+      ? await query('SELECT work_order_number, customer_name, customer_phone, dropoff_address, payment_method FROM work_orders WHERE id = ?', [inv.work_order_id])
+      : [null];
+    let vatNumber = '';
+    try { const finCfg = await getFinancialConfig(inv.workshop_id); vatNumber = finCfg.vatNumber || ''; } catch {}
+    await generateInvoicePDF(res, { invoice: inv, workshop, customer, items, order, vatNumber, workshopId: inv.workshop_id });
+  } catch (err) {
+    console.error('GET /public/invoices/approval/:token/pdf error:', err);
+    if (!res.headersSent) res.status(500).json({ success: false, message: 'Failed to generate PDF' });
+  }
+});
+
+approvalRouter.post('/approval/:token/approve', estimateApprovalLimiter, async (req, res) => {
+  try {
+    const inv = await invoiceByApprovalToken(req.params.token);
+    if (!inv || ['void', 'cancelled'].includes(inv.status)) return res.status(404).json({ success: false, code: 'INVALID', message: 'This link is not valid any more.' });
+    if (inv.customer_approved_at) return res.json({ success: true, message: 'Already approved', approved_at: inv.customer_approved_at });
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
+    if (!name) return res.status(400).json({ success: false, code: 'NAME_REQUIRED', message: 'Type your name to approve the invoice.' });
+    await approveInvoice({ inv, name, channel: 'link', userId: null });
+    res.json({ success: true, message: 'Thank you — the invoice is approved.' });
+  } catch (err) {
+    console.error('POST /public/invoices/approval/:token/approve error:', err);
+    res.status(500).json({ success: false, message: 'Failed to approve the invoice' });
+  }
+});
+
+/** Record the customer's approval, log it and tell the Service Advisor (gate pass next). */
+async function approveInvoice({ inv, name, channel, userId }) {
+  await execute(
+    `UPDATE invoices SET customer_approved_at = NOW(), customer_approved_name = ?, customer_approval_channel = ?,
+            status = IF(status = 'draft', 'sent', status)
+      WHERE id = ? AND customer_approved_at IS NULL`, [name, channel, inv.id]);
+  if (inv.work_order_id) {
+    const [wo] = await query('SELECT status, service_advisor_id, work_order_number FROM work_orders WHERE id = ?', [inv.work_order_id]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [inv.work_order_id, wo?.status || 'pending', userId, `Invoice ${inv.invoice_number} approved by ${name} (${channel === 'link' ? 'from the link' : channel.replace('_', ' ')})`]);
+    const msg = {
+      title: `Invoice approved: ${wo?.work_order_number || inv.invoice_number}`,
+      body: `${name} approved invoice ${inv.invoice_number}. Issue the gate pass for the Security Guard.`,
+      link: `/job-cards/${inv.work_order_id}`, orderId: inv.work_order_id, icon: '✅', type: 'workflow_invoice_approved',
+    };
+    if (wo?.service_advisor_id && wo.service_advisor_id !== userId) {
+      await createInAppNotification({ workshopId: inv.workshop_id, userId: wo.service_advisor_id, ...msg });
+    } else if (!wo?.service_advisor_id) {
+      const { notifyGroups } = await import('../lib/workflow.js');
+      await notifyGroups(inv.workshop_id, ['service_advisor'], { ...msg, exceptUserId: userId });
+    }
+  }
+  await logAudit({ workshopId: inv.workshop_id, userId, action: 'INVOICE_APPROVED', entityType: 'invoices', entityId: inv.id, newValue: { name, channel } });
+}
+
 // ═══════════════════════════════════════════════════════════════
 // AUTHENTICATED ROUTES — Below this line requires auth
 // ═══════════════════════════════════════════════════════════════
@@ -415,7 +533,11 @@ async function createInvoiceFromWorkOrder(workOrderId, workshopId, createdBy) {
   // the unique key rejects the second, which then retries with a fresh one.
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      return await createInvoiceFromWorkOrderOnce(workOrderId, workshopId, createdBy);
+      const invoice = await createInvoiceFromWorkOrderOnce(workOrderId, workshopId, createdBy);
+      // A new invoice comes back with its number (an existing one with its id only).
+      // Fire-and-forget: never holds up or fails the invoice.
+      if (invoice?.invoice_number) emitIntegrationEvent(workshopId, 'invoice.raised', { invoiceId: invoice.id });
+      return invoice;
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY' && attempt < 3) continue;
       console.error('Error creating invoice from work order:', error);
@@ -951,6 +1073,93 @@ router.post('/:id/credit-note', async (req, res) => {
   }
 });
 
+
+/**
+ * POST /api/invoices/:id/send-for-approval — { channel: 'email'|'whatsapp',
+ * emails?: [..], phones?: [..] } — sends the approval link (point 20). An
+ * internal customer's invoice can go to several people at the entity
+ * (point 14); WhatsApp returns one wa.me link per number.
+ */
+router.post('/:id/send-for-approval', requireCapability('delivery.handover'), async (req, res) => {
+  try {
+    const [inv] = await query(
+      `SELECT i.*, c.email AS customer_email, c.phone AS customer_phone, COALESCE(c.full_name, wo.customer_name) AS customer_name,
+              wo.work_order_number, v.plate_number
+         FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id
+         LEFT JOIN work_orders wo ON wo.id = i.work_order_id LEFT JOIN vehicles v ON v.id = wo.vehicle_id
+        WHERE i.id = ? AND i.workshop_id = ?`, [req.params.id, req.workshopId]);
+    if (!inv) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    if (['void', 'cancelled'].includes(inv.status)) return res.status(409).json({ success: false, message: `This invoice is ${inv.status}.` });
+    const token = inv.approval_token || crypto.randomBytes(24).toString('hex');
+    const url = invoiceApprovalUrl(token);
+    const channel = req.body?.channel === 'whatsapp' ? 'whatsapp' : 'email';
+    const money = n => `${inv.currency || 'AED'} ${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const vehicle = inv.plate_number ? ` for ${inv.plate_number}` : '';
+
+    if (channel === 'whatsapp') {
+      const phones = [...new Set((Array.isArray(req.body?.phones) && req.body.phones.length ? req.body.phones : [inv.customer_phone])
+        .map(p => String(p || '').replace(/[^\d]/g, '')).filter(p => p.length >= 7))];
+      if (!phones.length) return res.status(400).json({ success: false, message: 'No phone number for WhatsApp.' });
+      await markSent(inv, token);
+      const text = `Invoice ${inv.invoice_number}${vehicle}: ${money(inv.total_amount)}. Please review and approve it here: ${url}`;
+      return res.json({ success: true, approval_url: url, whatsapp_urls: phones.map(p => ({ phone: p, url: `https://wa.me/${p}?text=${encodeURIComponent(text)}` })) });
+    }
+
+    const emails = [...new Set((Array.isArray(req.body?.emails) && req.body.emails.length ? req.body.emails : [inv.customer_email])
+      .map(e => String(e || '').trim().toLowerCase()).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))].slice(0, 20);
+    if (!emails.length) return res.status(400).json({ success: false, message: 'No e-mail on file — add one, or send it by WhatsApp.' });
+    const sent = [];
+    for (const to of emails) {
+      const r = await sendNotificationEmail({
+        to, tenantId: req.workshopId,
+        subject: `Invoice ${inv.invoice_number} — your approval is needed`,
+        title: 'Your invoice is ready',
+        body: `The work${vehicle} has passed our quality check. Invoice <b>${inv.invoice_number}</b> comes to <b>${money(inv.total_amount)}</b>. ` +
+          'Please review it and approve it; the vehicle is released once it is approved.',
+        ctaText: 'Review and approve', ctaUrl: url,
+      }).catch(() => null);
+      if (r?.success) sent.push(to);
+    }
+    if (!sent.length) return res.status(502).json({ success: false, code: 'EMAIL_FAILED', message: 'The e-mail could not be sent — send it by WhatsApp, or copy the link.', approval_url: url });
+    await markSent(inv, token);
+    res.json({ success: true, message: `Sent to ${sent.join(', ')}`, approval_url: url, sent_to: sent });
+  } catch (err) {
+    console.error('POST /invoices/:id/send-for-approval error:', err);
+    res.status(500).json({ success: false, message: 'Failed to send the invoice' });
+  }
+});
+
+async function markSent(inv, token) {
+  await execute(
+    `UPDATE invoices SET approval_token = ?, sent_for_approval_at = NOW(), status = IF(status = 'draft', 'sent', status) WHERE id = ?`,
+    [token, inv.id]);
+  if (inv.work_order_id && !inv.sent_for_approval_at) {
+    const [wo] = await query('SELECT status FROM work_orders WHERE id = ?', [inv.work_order_id]);
+    await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
+      [inv.work_order_id, wo?.status || 'pending', null, `Invoice ${inv.invoice_number} sent to the customer for approval`]);
+  }
+}
+
+/**
+ * POST /api/invoices/:id/record-approval — { channel: 'in_person'|'phone'|'written', name } —
+ * the customer approved the invoice at the counter or on the phone.
+ */
+router.post('/:id/record-approval', requireCapability('delivery.handover'), async (req, res) => {
+  try {
+    const [inv] = await query('SELECT * FROM invoices WHERE id = ? AND workshop_id = ?', [req.params.id, req.workshopId]);
+    if (!inv) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    if (inv.customer_approved_at) return res.json({ success: true, message: 'Already approved' });
+    const channel = ['in_person', 'phone', 'written'].includes(req.body?.channel) ? req.body.channel : null;
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 150);
+    if (!channel || !name) return res.status(400).json({ success: false, message: 'Say how the customer approved it and who approved it.' });
+    await approveInvoice({ inv, name, channel, userId: req.user.id });
+    res.json({ success: true, message: 'Approval recorded — issue the gate pass next.' });
+  } catch (err) {
+    console.error('POST /invoices/:id/record-approval error:', err);
+    res.status(500).json({ success: false, message: 'Failed to record the approval' });
+  }
+});
+
 // ═══════════════════════════════════════════════════════════════
 // INVOICE EMAIL DELIVERY
 // ═══════════════════════════════════════════════════════════════
@@ -1117,3 +1326,4 @@ router.post('/:id/record-payment', requireCapability('delivery.handover'), async
 
 export default router;
 export { publicRouter as invoicePublicRouter };
+export { approvalRouter as invoiceApprovalRouter };

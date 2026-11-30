@@ -29,7 +29,7 @@
 }
 
 .nwo-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 26px 14px; }
-.nwo-title { margin: 0; font-size: 21px; font-weight: 800; color: #1e3a6b; letter-spacing: -.3px; }
+.nwo-title { margin: 0; font-size: 21px; font-weight: 800; color: #244066; letter-spacing: -.3px; }
 .nwo-subtitle { margin: 4px 0 0; font-size: 13px; color: #64748b; }
 .nwo-subtitle .nwo-process { color: #94a3b8; }
 .nwo-close {
@@ -51,13 +51,13 @@
   display: flex; align-items: center; justify-content: center;
   background: #f1f5f9; color: #94a3b8; border: 2px solid transparent; transition: all .2s;
 }
-.nwo-step.is-active .nwo-step-bubble { background: #fff7ed; color: #f97316; border-color: #f97316; }
-.nwo-step.is-done .nwo-step-bubble { background: #f97316; color: #fff; }
+.nwo-step.is-active .nwo-step-bubble { background: #fef4f1; color: #cf3f26; border-color: #cf3f26; }
+.nwo-step.is-done .nwo-step-bubble { background: #cf3f26; color: #fff; }
 .nwo-step-label { font-size: 12.5px; line-height: 1.25; font-weight: 500; color: #94a3b8; }
-.nwo-step.is-active .nwo-step-label { color: #1e3a6b; font-weight: 700; }
+.nwo-step.is-active .nwo-step-label { color: #244066; font-weight: 700; }
 .nwo-step.is-done .nwo-step-label { color: #64748b; }
 .nwo-step-line { flex: 1 1 16px; min-width: 10px; height: 2px; border-radius: 2px; background: #e2e8f0; }
-.nwo-step-line.is-done { background: #f97316; }
+.nwo-step-line.is-done { background: #cf3f26; }
 
 /* ── Body / footer ─────────────────────────────────────────────────────── */
 
@@ -124,13 +124,13 @@
 /* The inputs are styled inline, which cannot express :focus — so they had
  * no focus indicator at all. !important because the border colour is inline. */
 .nwo-modal input:focus, .nwo-modal select:focus, .nwo-modal textarea:focus {
-  outline: none; border-color: #f97316 !important; box-shadow: 0 0 0 3px rgba(249, 115, 22, .18);
+  outline: none; border-color: #cf3f26 !important; box-shadow: 0 0 0 3px rgba(207, 63, 38, .18);
 }
-.nwo-modal button:focus-visible { outline: 3px solid rgba(249, 115, 22, .6); outline-offset: 2px; }
+.nwo-modal button:focus-visible { outline: 3px solid rgba(207, 63, 38, .6); outline-offset: 2px; }
 .nwo-modal [tabindex="-1"]:focus { outline: none; }
 /* Rows inside a scrolling list: an outer ring would be clipped by the list. */
 .nwo-modal [role="listbox"] button:focus-visible { outline-offset: -3px; }
-.nwo-search:focus-within { border-color: #f97316 !important; box-shadow: 0 0 0 3px rgba(249, 115, 22, .18); }
+.nwo-search:focus-within { border-color: #cf3f26 !important; box-shadow: 0 0 0 3px rgba(207, 63, 38, .18); }
 .nwo-modal .nwo-search input:focus { box-shadow: none; }
 
 .nwo-modal .nwo-invalid { border-color: #ef4444 !important; background-color: #fffafa !important; }

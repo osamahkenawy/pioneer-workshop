@@ -6,6 +6,10 @@ import { requireFeature } from '../middleware/plan-gate.js';
 import { sendNotificationEmail } from '../lib/email.js';
 import { config } from '../config.js';
 import { CAPABILITIES, defaultCapabilities } from '../lib/roles.js';
+import { logAudit } from '../lib/audit.js';
+import {
+  JOB_TYPES_SETTING, jobTypesFor, invalidateJobTypes, cleanJobTypeLabel, jobTypeKeyFromLabel,
+} from '../lib/intake-rules.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -71,6 +75,9 @@ router.put('/', async (req, res) => {
 
     // Upsert settings
     for (const [key, value] of Object.entries(settings)) {
+      // Saved through its own route, with its checks (PUT /settings/job-types):
+      // the page sends back every setting it loaded, so an old copy is ignored here.
+      if (key === JOB_TYPES_SETTING) continue;
       const type = typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : typeof value === 'object' ? 'json' : 'string';
       const strValue = type === 'json' ? JSON.stringify(value) : String(value);
       await execute(
@@ -81,6 +88,135 @@ router.put('/', async (req, res) => {
     return res.json({ success: true, message: 'Settings saved' });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to save settings' });
+  }
+});
+
+/* ── Job types ─────────────────────────────────────────────────
+   The options of "job type" (client feedback: "add it from Settings"): the
+   work order's job types (Step 4), the technical report's service type per
+   line, the jobs' service type and the technicians' skills. Stored as the
+   setting `job_types` (lib/intake-rules.js jobTypesFor: the built-ins until
+   the workshop edits it). A type's key never changes once made — it is what
+   the records store; a new one gets a key from its name. A type in use, or a
+   built-in one, is made inactive rather than deleted: it stays on the records
+   that have it, and is no longer offered for new ones.
+─────────────────────────────────────────────────────────────── */
+const MAX_JOB_TYPES = 50;
+
+/**
+ * Where these job type keys are used in the workshop: { key: { work_orders,
+ * jobs, reports, technicians, total } } — the work orders' job types, the jobs
+ * (job_card_tasks), the technical reports' service lines, the skills.
+ */
+async function jobTypeUsage(workshopId, keys) {
+  const out = Object.fromEntries(keys.map(k => [k, { work_orders: 0, jobs: 0, reports: 0, technicians: 0, total: 0 }]));
+  if (!keys.length) return out;
+  const sums = expr => keys.map((_, i) => `COALESCE(SUM(${expr}), 0) AS k${i}`).join(', ');
+  const [wo, jobs, reports, techs] = await Promise.all([
+    query(`SELECT ${sums('JSON_CONTAINS(job_types, JSON_QUOTE(?))')} FROM work_orders WHERE workshop_id = ? AND job_types IS NOT NULL`, [...keys, workshopId]),
+    query(`SELECT ${sums('service_type = ?')} FROM job_card_tasks WHERE workshop_id = ?`, [...keys, workshopId]),
+    query(`SELECT ${sums("JSON_CONTAINS(service_lines, JSON_OBJECT('service_type', ?))")} FROM technical_inspections WHERE workshop_id = ? AND service_lines IS NOT NULL`, [...keys, workshopId]),
+    query(`SELECT ${sums('JSON_CONTAINS(skills, JSON_QUOTE(?))')} FROM mechanics WHERE workshop_id = ? AND skills IS NOT NULL`, [...keys, workshopId]),
+  ]);
+  keys.forEach((k, i) => {
+    const u = out[k];
+    u.work_orders = Number(wo[0]?.[`k${i}`]) || 0;
+    u.jobs = Number(jobs[0]?.[`k${i}`]) || 0;
+    u.reports = Number(reports[0]?.[`k${i}`]) || 0;
+    u.technicians = Number(techs[0]?.[`k${i}`]) || 0;
+    u.total = u.work_orders + u.jobs + u.reports + u.technicians;
+  });
+  return out;
+}
+
+/** The list with `used` (records carrying each type; null for a built-in, which is never deleted). */
+async function withUsage(workshopId, list) {
+  const usage = await jobTypeUsage(workshopId, list.filter(t => !t.builtin).map(t => t.key));
+  return list.map(t => ({ ...t, used: t.builtin ? null : usage[t.key]?.total || 0 }));
+}
+
+const usageWords = u => [
+  u.work_orders && `${u.work_orders} work order${u.work_orders === 1 ? '' : 's'}`,
+  u.jobs && `${u.jobs} job${u.jobs === 1 ? '' : 's'}`,
+  u.reports && `${u.reports} technical report${u.reports === 1 ? '' : 's'}`,
+  u.technicians && `${u.technicians} technician${u.technicians === 1 ? "'s" : "s'"} skills`,
+].filter(Boolean).join(', ');
+
+// GET /api/settings/job-types — [{ key, label, active, builtin }] in the
+// workshop's order; ?usage=1 adds `used`. Read by every staff screen that
+// offers or shows a job type.
+router.get('/job-types', async (req, res) => {
+  try {
+    const list = await jobTypesFor(req.workshopId);
+    const data = ['1', 'true'].includes(String(req.query.usage || '')) ? await withUsage(req.workshopId, list) : list;
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error('[Settings] Job types GET error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load the job types' });
+  }
+});
+
+// PUT /api/settings/job-types — { job_types: [{ key?, label, active }] }, the
+// whole list in its order (managers: managerForWrites). A row with an
+// existing key renames / switches that type; a row without one is a new type.
+// A type left out is deleted — refused for a built-in one or one in use.
+router.put('/job-types', async (req, res) => {
+  try {
+    const rows = Array.isArray(req.body) ? req.body : req.body?.job_types;
+    const bad = (status, code, message, extra = {}) => res.status(status).json({ success: false, code, message, ...extra });
+    if (!Array.isArray(rows) || !rows.length) return bad(400, 'JOB_TYPES_INVALID', 'job_types must be a list of { key, label, active }.');
+    if (rows.length > MAX_JOB_TYPES) return bad(400, 'JOB_TYPES_INVALID', `At most ${MAX_JOB_TYPES} job types.`);
+
+    invalidateJobTypes(req.workshopId);
+    const current = await jobTypesFor(req.workshopId);
+    const byKey = new Map(current.map(t => [t.key, t]));
+    const taken = new Set(current.map(t => t.key));
+    const next = [], keys = new Set(), labels = new Set();
+    for (const [i, r] of rows.entries()) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return bad(400, 'JOB_TYPES_INVALID', `Job type ${i + 1} is not valid.`, { line: i });
+      const label = cleanJobTypeLabel(r.label);
+      if (!label || label.length > 60) {
+        return bad(400, 'JOB_TYPE_LABEL_INVALID', `Job type ${i + 1}: the name must be 1 to 60 characters.`, { line: i });
+      }
+      if (labels.has(label.toLowerCase())) {
+        return bad(400, 'JOB_TYPE_DUPLICATE', `"${label}" is listed twice — each job type needs its own name.`, { line: i });
+      }
+      labels.add(label.toLowerCase());
+      let key = String(r.key ?? '').trim().toLowerCase();
+      if (!byKey.has(key) || keys.has(key)) key = jobTypeKeyFromLabel(label, taken); // a new type
+      taken.add(key);
+      keys.add(key);
+      next.push({ key, label, active: ![false, 0, '0', 'false'].includes(r.active) });
+    }
+    if (!next.some(t => t.active)) return bad(400, 'JOB_TYPES_NONE_ACTIVE', 'At least one job type must stay active.');
+
+    const removed = current.filter(t => !keys.has(t.key));
+    const builtin = removed.find(t => t.builtin);
+    if (builtin) {
+      return bad(409, 'JOB_TYPE_BUILTIN', `${builtin.label} is a standard job type: it can be made inactive, not deleted.`, { key: builtin.key });
+    }
+    if (removed.length) {
+      const usage = await jobTypeUsage(req.workshopId, removed.map(t => t.key));
+      const used = removed.find(t => usage[t.key].total > 0);
+      if (used) {
+        return bad(409, 'JOB_TYPE_IN_USE',
+          `${used.label} is in use (${usageWords(usage[used.key])}): make it inactive instead — it stays where it is used and is no longer offered.`,
+          { key: used.key, usage: usage[used.key] });
+      }
+    }
+
+    const value = JSON.stringify(next);
+    await execute(
+      'INSERT INTO settings (workshop_id, `key`, `value`, `type`) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `value` = ?, `type` = ?',
+      [req.workshopId, JOB_TYPES_SETTING, value, 'json', value, 'json']);
+    invalidateJobTypes(req.workshopId);
+    const list = await jobTypesFor(req.workshopId);
+    await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'JOB_TYPES_SETTINGS', entityType: 'settings', entityId: null,
+      oldValue: { job_types: current.map(({ key, label, active }) => ({ key, label, active })) }, newValue: { job_types: next } }).catch(() => {});
+    return res.json({ success: true, data: await withUsage(req.workshopId, list), message: 'Job types saved' });
+  } catch (err) {
+    console.error('[Settings] Job types PUT error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to save the job types' });
   }
 });
 
@@ -469,6 +605,8 @@ const ALL_MODULES = [
   { key: 'service-bays',        section: 'floor',      label: 'Service Bays' },
   { key: 'job-assignment',      section: 'floor',      label: 'Job Assignment' },
   { key: 'team-leader',         section: 'floor',      label: 'Team Board' },
+  { key: 'capacity',            section: 'floor',      label: 'Workshop Capacity' },
+  { key: 'hr',                  section: 'main',       label: 'HR — org chart, attendance, transfers' },
   { key: 'store',               section: 'store',      label: 'Store (requisitions, parts to price)' },
   { key: 'parts',               section: 'store',      label: 'Parts' },
   { key: 'inventory',           section: 'store',      label: 'Inventory' },
@@ -478,6 +616,7 @@ const ALL_MODULES = [
   { key: 'crm-customers',       section: 'crm',        label: 'CRM Customers' },
   { key: 'crm-reminders',       section: 'crm',        label: 'Service Reminders' },
   { key: 'crm-tasks',           section: 'crm',        label: 'Tasks & Follow-ups' },
+  { key: 'inbox',               section: 'crm',        label: 'Customer Inbox' },
   { key: 'customer-feedback',   section: 'crm',        label: 'Customer Feedback' },
   { key: 'customer-experience', section: 'crm',        label: 'Customer Experience' },
   { key: 'reports',             section: 'analytics',  label: 'Reports' },

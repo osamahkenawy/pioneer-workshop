@@ -43,7 +43,7 @@ import arabicReshaper from 'arabic-reshaper';
 import { query } from './database.js';
 import { customerStatusUrl } from './customer-link.js';
 import { markPointInFrame, DAMAGE_CODES, damageCodeOf } from './inspection-marks.js';
-import { JOB_TYPES, jobTypesOf } from './intake-rules.js';
+import { jobTypesOf, jobTypesFor, jobTypeLabelIn } from './intake-rules.js';
 import { scanBarcodePNG } from './technician-badge.js';
 const { convertArabic } = arabicReshaper;
 
@@ -253,6 +253,8 @@ export async function generateServiceJobSheetPDF(res, { orders, tenant, template
 
   for (let idx = 0; idx < orders.length; idx++) {
     const order = await withJobDetails(orders[idx]);
+    // The workshop's job type names (Settings → Categories).
+    const jobTypeList = await jobTypesFor(order.workshop_id);
     if (idx > 0) doc.addPage({ margin: 0, size: [W, H] });
 
     doc.rect(0, 0, W, H).fill(WHITE);
@@ -356,7 +358,7 @@ export async function generateServiceJobSheetPDF(res, { orders, tenant, template
     // ─────────────────────────────────────────────────────────
     // The job types ticked at Step 4; an older job's own type and category
     // (the form's defaults, "standard" / "general maintenance", say nothing).
-    const jobTypes = jobTypesOf(order).map(k => JOB_TYPES[k] || humanize(k));
+    const jobTypes = jobTypesOf(order).map(k => jobTypeLabelIn(jobTypeList, k));
     const metaParts = (jobTypes.length ? jobTypes
       : [order.work_order_type || order.order_type, order.service_category].filter(v => v && !['other', 'standard', 'general_maintenance'].includes(v)).map(humanize))
       .map(v => String(v).toUpperCase());
@@ -608,7 +610,7 @@ async function renderTaskPages(doc, order, { W, H, M }) {
       const n = p * perPage + i + 1;
       doc.fillColor(INK).fontSize(8).font(FB)
          .text(`${n}. ${ar(t.job_name)}`, M, y, { width: CW - 78, lineBreak: false, ellipsis: true });
-      const type = t.service_type ? (JOB_TYPES[t.service_type] || humanize(t.service_type)) : '';
+      const type = t.service_type ? (t.service_type_label || humanize(t.service_type)) : '';
       if (type) {
         doc.fillColor(GRAY).fontSize(5.5).font('Helvetica-Bold')
            .text(type.toUpperCase(), RIGHT - 76, y + 1.5, { width: 76, align: 'right', lineBreak: false });

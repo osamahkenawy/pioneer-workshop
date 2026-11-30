@@ -89,7 +89,7 @@ try {
   let odo = 85000; // a car's readings only go up (strict odometer, client review 2 Nov 2026)
   const completeTechnical = woId => as(adminToken, async () => {
     const ti = (await api('POST', '/technical-inspections', { work_order_id: woId })).json?.data;
-    await api('PUT', `/technical-inspections/${ti?.id}`, { service_lines: [{ job: 'LEAKTEST inspection', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }] });
+    await api('PUT', `/technical-inspections/${ti?.id}`, { service_lines: [{ job: 'LEAKTEST inspection', service_type: 'repair', labour: 'As found', hours: 1, parts: [] }], inspection_method: 'both' });
     const done = await api('PATCH', `/technical-inspections/${ti?.id}/complete`, {});
     if (done.status !== 200) throw new Error(`technical inspection not completed: HTTP ${done.status} ${done.json?.message || ''}`);
   });

@@ -50,7 +50,7 @@ import { getRoadDistance } from '../lib/routing.js';
 import { requireCapability } from '../lib/roles.js';
 import { onTechnicianAssigned } from '../lib/workflow.js';
 import { woLabel } from '../lib/status-labels.js';
-import { awaitingPhysicalInspection, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
+import { awaitingPhysicalInspection, floorBlock } from '../lib/physical-inspection.js';
 import { partsRequestMissing, partsRequestStatus } from '../lib/parts-request.js';
 import { syncJobTasks } from '../lib/job-tasks.js';
 
@@ -209,9 +209,8 @@ router.post('/assign', canAssign, async (req, res) => {
       return res.status(409).json({ success: false, code: 'JOB_CLOSED', message: `This job card is ${woLabel(workOrder)} — it cannot be assigned.` });
     }
     // No job card to work on until the customer acknowledges the physical inspection (Step 3).
-    if (await awaitingPhysicalInspection({ workOrderId: workOrder.id, workshopId: req.workshopId })) {
-      return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED });
-    }
+    const floorBlocked = await floorBlock({ workOrderId: workOrder.id, workshopId: req.workshopId });
+    if (floorBlocked) return res.status(409).json({ success: false, ...floorBlocked });
     // The parts are requested (MRN) before anyone is assigned (lib/parts-request.js).
     const mrn = await partsRequestMissing({ workOrderId: workOrder.id, workshopId: req.workshopId });
     if (mrn) return res.status(409).json({ success: false, ...mrn });
@@ -391,9 +390,8 @@ router.post('/auto-assign', canAssign, async (req, res) => {
       [work_order_id, req.workshopId]
     );
     if (!workOrder) return res.status(404).json({ success: false, message: 'Work order not found or already assigned' });
-    if (await awaitingPhysicalInspection({ workOrderId: workOrder.id, workshopId: req.workshopId })) {
-      return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED });
-    }
+    const floorBlocked = await floorBlock({ workOrderId: workOrder.id, workshopId: req.workshopId });
+    if (floorBlocked) return res.status(409).json({ success: false, ...floorBlocked });
     // The parts are requested (MRN) before anyone is assigned (lib/parts-request.js).
     const mrn = await partsRequestMissing({ workOrderId: workOrder.id, workshopId: req.workshopId });
     if (mrn) return res.status(409).json({ success: false, ...mrn });

@@ -162,7 +162,7 @@
 .od-card-icon.vehicle { background: #dbeafe; color: #2563eb; }
 .od-card-icon.info { background: #eef2ff; color: #4f46e5; }
 .od-card-icon.financial { background: #dcfce7; color: #16a34a; }
-.od-card-icon.mechanic { background: #fff7ed; color: #ea580c; }
+.od-card-icon.mechanic { background: #fef4f1; color: #b9381f; }
 .od-card-icon.notes { background: #fef3c7; color: #d97706; }
 .od-card-icon.status { background: #ede9fe; color: #7c3aed; }
 
@@ -361,4 +361,91 @@
 .od-link-btn {
   background: none; border: none; padding: 0; font: inherit; font-weight: 700;
   color: #1d4ed8; text-decoration: underline; cursor: pointer;
+}
+
+/* ══ Work order / job card page, compact (owner, 30 Nov 2026: "don't let the user scroll a lot,
+      everything in one screen"): one header, the job on the left, its facts on the right. ══ */
+.od-compact { max-width: 1400px; }
+.od-compact .page-container, .page-container.od-compact { padding-top: 1rem; }
+.od-compact .sh-tabs.jt-tabs { margin-bottom: 10px; }
+.odc-head { background: #fff; border: 1px solid var(--gray-200, #e5e7eb); border-radius: 14px; padding: 12px 16px; margin-bottom: 12px; }
+.odc-top { display: flex; align-items: center; gap: 12px; }
+.odc-back { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 9px;
+  border: 1px solid #e6eaf0; background: #fff; color: #334155; cursor: pointer; }
+.odc-back:hover { background: #f8fafc; }
+.odc-id { flex: 1; min-width: 0; }
+.odc-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.odc-title h1 { margin: 0; font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: -.01em; }
+.odc-sub { margin-top: 2px; font-size: 13px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.odc-sub strong { color: #0f172a; }
+.odc-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.odc-actions .od-icon-action { width: 34px; height: 34px; }
+.odc-primary { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 0; border-radius: 9px;
+  background: #1e3a6b; color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.odc-primary:hover { background: #152c54; }
+.odc-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; font-size: 12.5px; color: #475569; }
+.odc-fact { display: inline-flex; align-items: center; gap: 5px; }
+.odc-fact b { color: #0f172a; font-weight: 700; }
+.odc-fact.is-money b { color: #15803d; }
+.odc-fact.is-muted { color: #94a3b8; }
+.odc-fact svg { color: #94a3b8; }
+
+.odc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+.odc-main { min-width: 0; }
+.odc-main > * { margin-bottom: 12px; }
+.odc-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 12px; }
+.odc-box { background: #fff; border: 1px solid var(--gray-200, #e5e7eb); border-radius: 12px; padding: 10px 14px; }
+.odc-h { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64748b; }
+.odc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 13px; }
+.odc-k { flex: none; color: #64748b; }
+.odc-v { min-width: 0; text-align: end; color: #0f172a; font-weight: 500; overflow-wrap: anywhere; }
+.odc-row.is-total { margin-top: 4px; padding-top: 6px; border-top: 1px solid #f1f5f9; font-weight: 700; }
+.odc-row.is-total .odc-v { font-weight: 800; }
+.odc-muted { color: #94a3b8; font-size: 13px; margin: 0; }
+.odc-ok { color: #15803d; }
+.odc-warn { color: #b45309; font-weight: 600; }
+.odc-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.odc-link { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; border: 1px solid #bfdbfe; background: #eff6ff;
+  color: #1d4ed8; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.odc-link.is-done { border-color: #bbf7d0; background: #dcfce7; color: #15803d; }
+.odc-mini { display: inline-flex; gap: 4px; margin-inline-start: 6px; }
+.odc-mini button { padding: 1px 7px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff; color: #475569; font: inherit; font-size: 11px; cursor: pointer; }
+.odc-note { margin: 0 0 6px; font-size: 13px; color: #334155; line-height: 1.45; }
+.odc-note.is-warn { display: flex; gap: 6px; color: #b45309; }
+.odc-details summary { cursor: pointer; font-size: 12.5px; color: #64748b; }
+.odc-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.odc-sbtn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff;
+  color: #334155; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.odc-sbtn.is-bad { color: #b91c1c; }
+.odc-sbtn.is-on { background: #fee2e2; border-color: #fecaca; }
+.odc-select { height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; font: inherit; font-size: 12.5px; color: #334155; }
+.odc-status-confirm { display: flex; gap: 6px; margin-top: 8px; }
+.odc-status-confirm .od-note-input { flex: 1; min-width: 0; }
+
+/* The workflow and lists a little tighter on this page */
+.od-compact .wf { padding: 14px 16px; margin-bottom: 12px; }
+.od-compact .wojc { padding: 14px 16px; margin-bottom: 12px; }
+
+@media (max-width: 1100px) {
+  .odc-layout { grid-template-columns: minmax(0, 1fr); }
+  .odc-side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+}
+@media (max-width: 640px) {
+  .odc-top { flex-wrap: wrap; }
+  .odc-actions { width: 100%; flex-wrap: wrap; }
+  .odc-sub { white-space: normal; }
+  .odc-side { display: flex; }
+}
+.odc-sep { height: 1px; background: #f1f5f9; margin: 6px 0; }
+.odc-trunc { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.odc-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.odc-pair:empty { display: none; }
+.page-container.od-compact { padding: 10px 16px 16px; }
+.od-compact .odc-row { padding: 2px 0; font-size: 12.5px; }
+.od-compact .odc-box { padding: 8px 12px; }
+.od-compact .odc-h { margin-bottom: 4px; }
+.od-compact .odc-side { gap: 8px; }
+@media (max-width: 640px) {
+  .odc-top { align-items: flex-start; }
+  .odc-title h1 { font-size: 18px; }
 }

@@ -1,0 +1,75 @@
+/* WorkOrderJobCards (Work Order page, 30 Nov 2026): every job card of the work order. */
+.wojc { background: #fff; border: 1px solid var(--gray-200, #e5e7eb); border-radius: 16px; padding: 18px 22px; margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .04); }
+.wojc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wojc-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
+.wojc-count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
+  background: #eef2ff; color: #4338ca; font-size: 12px; font-weight: 700; }
+.wojc-sub { margin: 3px 0 0; font-size: 13px; color: #64748b; }
+
+/* Who the job waits on now */
+.wojc-next { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 9px 12px; border-radius: 10px;
+  background: #fff7ed; border: 1px solid #fed7aa; }
+.wojc-who { flex: none; padding: 2px 9px; border-radius: 999px; background: #fff; border: 1px solid #fdba74; color: #c2410c;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.wojc-next-text { font-size: 13.5px; font-weight: 600; color: #9a3412; }
+
+.wojc-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wojc-row { display: grid; grid-template-columns: minmax(200px, 1.1fr) auto minmax(0, 2fr) auto; align-items: center; gap: 10px 16px;
+  padding: 12px 14px; border: 1px solid #e6eaf0; border-radius: 12px; background: #fbfcfe; }
+.wojc-row.is-sub { margin-inline-start: 26px; background: #fff; border-style: dashed; }
+
+.wojc-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wojc-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px;
+  background: #eef3fa; color: #244066; }
+.wojc-name { display: flex; flex-direction: column; min-width: 0; }
+.wojc-name strong { font-size: 14px; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wojc-name span { font-size: 12.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.wojc-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.wojc-pill.is-stopped { background: #fee2e2; color: #b91c1c; }
+
+.wojc-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; font-size: 12.5px; color: #475569; }
+.wojc-meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.wojc-meta svg { flex: none; color: #94a3b8; }
+.wojc-meta em { font-style: normal; color: #94a3b8; }
+.wojc-meta .is-running { color: #047857; font-weight: 600; }
+.wojc-meta .is-running svg { color: #10b981; }
+.wojc-meta .is-good { color: #15803d; }
+.wojc-meta .is-good svg { color: #22c55e; }
+.wojc-meta .is-bad { color: #b91c1c; }
+.wojc-meta .is-bad svg { color: #ef4444; }
+.wojc-when { color: #94a3b8; }
+
+.wojc-open { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 14px; border: 0; border-radius: 9px;
+  background: #1e3a6b; color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.wojc-open:hover { background: #152c54; }
+.wojc-open:focus-visible { outline: 2px solid #1e3a6b; outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .wojc-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .wojc-meta { grid-column: 1 / -1; }
+  .wojc-open { grid-column: 1 / -1; justify-content: center; }
+}
+/* Phones: one column, the status under the number and allowed to wrap */
+@media (max-width: 560px) {
+  .wojc { padding: 14px; }
+  .wojc-row { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .wojc-row.is-sub { margin-inline-start: 12px; }
+  .wojc-pill { white-space: normal; }
+}
+
+/* JobTabs (Work Order and Job Card pages, 30 Nov 2026): the job's own tabs and panels */
+.sh-tabs.jt-tabs button.sh-tab { border: 0; background: none; font: inherit; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.sh-tabs.jt-tabs button.sh-tab.is-active { background: var(--ad-bg-surface, #fff); }
+.sh-tabs.jt-tabs button.sh-tab:focus-visible { outline: 2px solid #1e3a6b; outline-offset: 1px; }
+.jt-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: #e2e8f0; color: #334155; font-size: 11.5px; font-weight: 700; }
+.sh-tab.is-active .jt-n { background: #eef2ff; color: #4338ca; }
+.jt-empty { margin: 12px 0 2px; font-size: 13.5px; color: #64748b; }
+.jt-amount { color: #0f172a; font-weight: 700; }
+.jt-pill.is-neutral { background: #f1f5f9; color: #475569; }
+.jt-pill.is-info { background: #e0f2fe; color: #0369a1; }
+.jt-pill.is-warn { background: #fef3c7; color: #b45309; }
+.jt-pill.is-good { background: #dcfce7; color: #15803d; }
+.jt-pill.is-bad { background: #fee2e2; color: #b91c1c; }

@@ -1,14 +1,18 @@
 /**
- * BoardCard — one car on the Vehicle Status Board.
+ * BoardCard — one car on the Vehicle Status Board, compact (about 100–120px).
  *
  *   plate                                  age in this step (amber / red when late)
  *   make model year · colour
  *   WO-… · JC-… (+2)
  *   customer                               External · Walk-in
- *   [badge] [badge] +n
+ *   [first badge] +n
  *   (AB) technician                        ● clock running / paused
  *
  * Clicking it opens the side panel, except on the TV (`interactive` false).
+ * The badges past the first one are counted ("+1"); hovering the count lists
+ * them, and the side panel shows them all. The technician line shows once a
+ * technician is on the job (or a clock is running): before that, the
+ * "Waiting for technician" badge says so where it matters.
  */
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,16 +21,18 @@ import {
   ageTone, badgeText, classChip, fmtAge, initials, jobLine, plainName, toneOf, vehicleLine,
 } from './board';
 
-const MAX_BADGES = 2;
+const MAX_BADGES = 1;
 
 function BoardCard({ item, lateMinutes, onOpen, interactive = true, selected = false }) {
   const { t } = useTranslation();
   const tone = ageTone(item, lateMinutes);
   const chip = classChip(t, item);
-  const shown = item.badges.slice(0, MAX_BADGES);
-  const more = item.badges.length - shown.length;
+  const badges = item.badges || [];
+  const shown = badges.slice(0, MAX_BADGES);
+  const rest = badges.slice(MAX_BADGES);
   const tech = item.technician?.name ? plainName(item.technician.name) : null;
   const clock = item.clock?.state;
+  const vehicle = vehicleLine(item);
   const open = () => interactive && onOpen?.(item);
 
   return (
@@ -44,7 +50,7 @@ function BoardCard({ item, lateMinutes, onOpen, interactive = true, selected = f
           {fmtAge(item.age_minutes)}
         </span>
       </div>
-      {vehicleLine(item) && <div className="vsb-card-vehicle">{vehicleLine(item)}</div>}
+      {vehicle && <div className="vsb-card-vehicle" title={vehicle}>{vehicle}</div>}
       <div className="vsb-card-job" dir="ltr">{jobLine(item)}</div>
       <div className="vsb-card-customer">
         <span className="vsb-card-name">{item.customer_name || '—'}</span>
@@ -54,27 +60,32 @@ function BoardCard({ item, lateMinutes, onOpen, interactive = true, selected = f
         <div className="vsb-badges">
           {shown.map(b => {
             const c = toneOf(b.tone);
-            return <span key={b.key} className="vsb-badge" style={{ background: c.bg, color: c.color }}>{badgeText(t, b)}</span>;
+            const text = badgeText(t, b);
+            return <span key={b.key} className="vsb-badge" style={{ background: c.bg, color: c.color }} title={text}>{text}</span>;
           })}
-          {more > 0 && <span className="vsb-badge is-more">+{more}</span>}
+          {rest.length > 0 && (
+            <span className="vsb-badge is-more" title={rest.map(b => badgeText(t, b)).join(' · ')}>+{rest.length}</span>
+          )}
         </div>
       )}
-      <div className="vsb-card-foot">
-        {tech ? (
-          <span className="vsb-tech">
-            <span className="vsb-avatar" aria-hidden="true">{initials(item.technician.name)}</span>
-            <span className="vsb-tech-name">{tech}</span>
-          </span>
-        ) : (
-          <span className="vsb-tech is-none">{t('vehicleBoard.no_tech', 'No technician')}</span>
-        )}
-        {clock && (
-          <span className={`vsb-clock is-${clock}`}>
-            <span className="vsb-dot" aria-hidden="true" />
-            {timeStateLabel(t, clock)}
-          </span>
-        )}
-      </div>
+      {(tech || clock) && (
+        <div className="vsb-card-foot">
+          {tech ? (
+            <span className="vsb-tech">
+              <span className="vsb-avatar" aria-hidden="true">{initials(item.technician.name)}</span>
+              <span className="vsb-tech-name">{tech}</span>
+            </span>
+          ) : (
+            <span className="vsb-tech is-none">{t('vehicleBoard.no_tech', 'No technician')}</span>
+          )}
+          {clock && (
+            <span className={`vsb-clock is-${clock}`}>
+              <span className="vsb-dot" aria-hidden="true" />
+              {timeStateLabel(t, clock)}
+            </span>
+          )}
+        </div>
+      )}
     </article>
   );
 }

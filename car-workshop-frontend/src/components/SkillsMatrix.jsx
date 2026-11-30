@@ -6,18 +6,21 @@
  * assignment needed a reason.
  *
  * Saves only the technicians whose ticks changed (PATCH /mechanics/:id/skills).
+ * The columns are the workshop's active job types (Settings → Categories), plus
+ * an inactive one while a technician still has it (so it can be unticked).
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Xmark, Check, Search } from 'iconoir-react';
 import api from '../lib/api';
-import { JOB_TYPES } from '../lib/intakeOptions';
+import { useJobTypes } from '../lib/intakeOptions';
 import './SkillsMatrix.css';
-
-const keyOf = list => JSON.stringify(JOB_TYPES.map(o => o.value).filter(k => (list || []).includes(k)));
 
 export default function SkillsMatrix({ technicians, canEdit, onClose, onSaved }) {
   const { t } = useTranslation();
+  const jobTypes = useJobTypes();
+  // A technician's skills as a comparable key (in the list's order, keys not in it kept).
+  const keyOf = list => JSON.stringify(jobTypes.order(list || []));
   const active = useMemo(() => technicians.filter(m => m.is_active !== 0 && m.is_active !== false), [technicians]);
   const [ticks, setTicks] = useState(() => Object.fromEntries(active.map(m => [m.id, m.skills || []])));
   const [q, setQ] = useState('');
@@ -47,7 +50,9 @@ export default function SkillsMatrix({ technicians, canEdit, onClose, onSaved })
       return next;
     });
   };
-  const counts = Object.fromEntries(JOB_TYPES.map(o => [o.value, active.filter(m => (ticks[m.id] || []).includes(o.value)).length]));
+  // Columns: the active types, and an inactive one a technician still has (shown so it can be unticked).
+  const columns = jobTypes.choices([...new Set([...active.flatMap(m => m.skills || []), ...Object.values(ticks).flat()])]);
+  const counts = Object.fromEntries(columns.map(o => [o.value, active.filter(m => (ticks[m.id] || []).includes(o.value)).length]));
   const unmapped = active.filter(m => !(ticks[m.id] || []).length).length;
 
   const save = async () => {
@@ -92,14 +97,14 @@ export default function SkillsMatrix({ technicians, canEdit, onClose, onSaved })
             <thead>
               <tr>
                 <th scope="col">{t('skillsMatrix.technician', 'Technician')}</th>
-                {JOB_TYPES.map(o => (
-                  <th key={o.value} scope="col">
-                    {canEdit ? (
+                {columns.map(o => (
+                  <th key={o.value} scope="col" title={o.active ? undefined : t('skillsMatrix.inactive_hint', 'Inactive job type (Settings): no longer offered')}>
+                    {canEdit && o.active ? (
                       <button type="button" className="sm-col" onClick={() => column(o.value)} title={t('skillsMatrix.col_hint', 'Tick or clear the whole column')}>
-                        {t(`jobTasks.type.${o.value}`, o.label)}
+                        {o.label}
                       </button>
-                    ) : t(`jobTasks.type.${o.value}`, o.label)}
-                    <span className="sm-count">{counts[o.value]}</span>
+                    ) : o.label}
+                    <span className="sm-count">{o.active ? counts[o.value] : `${counts[o.value]} · ${t('skillsMatrix.inactive', 'inactive')}`}</span>
                   </th>
                 ))}
               </tr>
@@ -113,18 +118,21 @@ export default function SkillsMatrix({ technicians, canEdit, onClose, onSaved })
                       <span className="sm-name">{m.full_name}</span>
                       {m.specialization && <span className="sm-spec">{m.specialization}</span>}
                     </th>
-                    {JOB_TYPES.map(o => (
-                      <td key={o.value}>
-                        <input type="checkbox" checked={(ticks[m.id] || []).includes(o.value)} disabled={!canEdit || busy}
-                          onChange={() => toggle(m.id, o.value)}
-                          aria-label={`${m.full_name}: ${t(`jobTasks.type.${o.value}`, o.label)}`} />
-                      </td>
-                    ))}
+                    {columns.map(o => {
+                      const on = (ticks[m.id] || []).includes(o.value);
+                      return (
+                        <td key={o.value}>
+                          <input type="checkbox" checked={on} disabled={!canEdit || busy || (!o.active && !on)}
+                            onChange={() => toggle(m.id, o.value)}
+                            aria-label={`${m.full_name}: ${o.label}`} />
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
               {!shown.length && (
-                <tr><td colSpan={JOB_TYPES.length + 1} className="sm-empty">{t('skillsMatrix.none', 'No technicians match.')}</td></tr>
+                <tr><td colSpan={columns.length + 1} className="sm-empty">{t('skillsMatrix.none', 'No technicians match.')}</td></tr>
               )}
             </tbody>
           </table>

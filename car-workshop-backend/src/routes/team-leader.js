@@ -34,7 +34,7 @@ import { createInvoiceFromWorkOrder } from './invoices.js';
 import { onTechnicianAssigned } from '../lib/workflow.js';
 import { can, capabilitiesOf, requireCapability } from '../lib/roles.js';
 import { customerApprovalMissing } from '../lib/job-card-approval.js';
-import { awaitingPhysicalInspection, PHYSICAL_INSPECTION_REQUIRED } from '../lib/physical-inspection.js';
+import { floorBlock } from '../lib/physical-inspection.js';
 import { partsRequestMissing, partsRequestStatus } from '../lib/parts-request.js';
 import { syncJobTasks, WAITING_TASK_WHERE } from '../lib/job-tasks.js';
 import {
@@ -479,9 +479,12 @@ router.post('/assign', requireCapability('job.assign'), async (req, res) => {
 
     // Step 3 comes first: an external customer's job has no job card until they
     // acknowledge the physical inspection, so there is nothing to work on.
-    if (await awaitingPhysicalInspection({ workOrderId: workOrder.id, workshopId: req.workshopId })) {
-      return res.status(409).json({ success: false, ...PHYSICAL_INSPECTION_REQUIRED,
-        message: `${workOrder.work_order_number} can't be assigned yet — its job card opens once the customer has acknowledged the physical inspection.` });
+    const floorBlocked = await floorBlock({ workOrderId: workOrder.id, workshopId: req.workshopId });
+    if (floorBlocked) {
+      return res.status(409).json({ success: false, ...floorBlocked,
+        message: floorBlocked.code === 'VEHICLE_NOT_RECEIVED'
+          ? `${workOrder.work_order_number} can't be assigned yet — its job card opens once the Service Advisor marks the vehicle received.`
+          : `${workOrder.work_order_number} can't be assigned yet — its job card opens once the customer has acknowledged the physical inspection.` });
     }
     // Then Step 6, which starts with the customer's decision: an itemised job card they
     // have not approved is not the Team Leader's yet (legacy service_fee work

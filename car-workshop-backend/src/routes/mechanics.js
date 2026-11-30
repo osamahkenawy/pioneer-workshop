@@ -12,6 +12,7 @@ import { clampText, stripMarkup } from '../lib/sanitize.js';
 import { logAudit } from '../lib/audit.js';
 import { requireCapability } from '../lib/roles.js';
 import { newBadgeCode, parseSkills, skillsOf } from '../lib/job-tasks.js';
+import { jobTypesFor } from '../lib/intake-rules.js';
 import { generateTechnicianBadgePDF } from '../lib/technician-badge.js';
 
 const router = express.Router();
@@ -388,13 +389,15 @@ router.put('/:id', async (req, res) => {
 // Foreman, managers). lib/job-tasks.js offers a job only to technicians
 // qualified for its service type.
 
-// PATCH /api/mechanics/:id/skills — { skills: ['service','repair', …] } (lib/intake-rules.js JOB_TYPES keys; [] = none)
+// PATCH /api/mechanics/:id/skills — { skills: ['service','repair', …] } (the workshop's job type keys, Settings —
+// lib/intake-rules.js jobTypesFor; a new skill must be an active type, one the technician has may stay; [] = none)
 router.patch('/:id/skills', requireCapability('job.assign'), async (req, res) => {
   try {
-    const parsed = parseSkills(req.body?.skills);
-    if (parsed.error) return res.status(400).json({ success: false, code: 'SKILLS_INVALID', message: parsed.error });
+    if (!Array.isArray(req.body?.skills)) return res.status(400).json({ success: false, code: 'SKILLS_INVALID', message: 'skills must be a list of service types.' });
     const [m] = await query('SELECT id, skills FROM mechanics WHERE id = ? AND workshop_id = ?', [req.params.id, req.workshopId]);
     if (!m) return res.status(404).json({ success: false, message: 'Mechanic not found' });
+    const parsed = parseSkills(req.body.skills, await jobTypesFor(req.workshopId), skillsOf(m) || []);
+    if (parsed.error) return res.status(400).json({ success: false, code: 'SKILLS_INVALID', message: parsed.error });
     await execute('UPDATE mechanics SET skills = ? WHERE id = ? AND workshop_id = ?', [parsed.value, m.id, req.workshopId]);
     const skills = JSON.parse(parsed.value);
     await logAudit({ workshopId: req.workshopId, userId: req.user.id, action: 'SKILLS', entityType: 'mechanics', entityId: m.id,

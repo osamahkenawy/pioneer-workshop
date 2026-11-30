@@ -22,16 +22,12 @@ import pioneerLogoPdf from '../assets/pioneer-logo-pdf.png';
 const pct    = (a, b) => b > 0 ? ((a / b) * 100).toFixed(1) + '%' : '0%';
 
 /* ── KPI Card ─────────────────────────────────────────────────── */
-const KPI = ({ label, value, sub, color, icon: Icon }) => (
-  <div className="rpt-kpi-card">
-    <div className="rpt-kpi-icon" style={{ background: color + '18', color }}>
-      <Icon width={20} height={20} />
-    </div>
-    <div className="rpt-kpi-body">
-      <div className="rpt-kpi-value">{value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value}</div>
-      <div className="rpt-kpi-label">{label}</div>
-      {sub && <div className="rpt-kpi-sub">{sub}</div>}
-    </div>
+// The page kit number card (Traseallo admin): white card, label with a dot, big number
+const KPI = ({ label, value, sub, color }) => (
+  <div className="pk-num">
+    <span className="pk-num-label"><span className="pk-dot" style={{ background: color }} />{label}</span>
+    <span className="pk-num-value">{value !== '' && value != null && Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-AE') : value}</span>
+    {sub && <span className="pk-num-sub">{sub}</span>}
   </div>
 );
 
@@ -41,7 +37,7 @@ const CHART_BASE = {
   toolbar: { show: false },
   zoom:    { enabled: false },
 };
-const COLORS = ['#f97316', '#1e3a6b', '#22c55e', '#ef4444', '#8b5cf6', '#0ea5e9', '#f59e0b'];
+const COLORS = ['#cf3f26', '#244066', '#22c55e', '#ef4444', '#8b5cf6', '#0ea5e9', '#f59e0b'];
 
 export default function Reports() {
   const { t, i18n } = useTranslation();
@@ -449,10 +445,10 @@ export default function Reports() {
           {activeSection === 'overview' && (
             <div className="rpt-section">
               <div className="rpt-kpi-grid">
-                <KPI icon={Package}      label={t('reports.kpi.total_orders')}  value={ov.total_orders || 0}    color="#1e3a6b" />
+                <KPI icon={Package}      label={t('reports.kpi.total_orders')}  value={ov.total_orders || 0}    color="#244066" />
                 <KPI icon={Check}        label={t('reports.kpi.delivered')}     value={ov.delivered || 0}         color="#16a34a" sub={pct(ov.delivered, ov.total_orders) + ' ' + t('reports.success_rate_suffix')} />
                 <KPI icon={Xmark}        label={t('reports.kpi.failed')}        value={ov.failed || 0}            color="#dc2626" sub={pct(ov.failed, ov.total_orders) + ' ' + t('reports.of_total_suffix')} />
-                <KPI icon={DollarCircle} label={t('reports.kpi.revenue')}       value={fmtAEDShort(ov.total_revenue)}  color="#f97316" />
+                <KPI icon={DollarCircle} label={t('reports.kpi.revenue')}       value={fmtAEDShort(ov.total_revenue)}  color="#cf3f26" />
                 <KPI icon={DollarCircle} label={t('reports.kpi.cash_collected')} value={fmtAEDShort(ov.cash_collected)}  color="#8b5cf6" />
                 <KPI icon={StatsReport}  label={t('reports.kpi.success_rate')}  value={(ov.success_rate || 0) + '%'} color="#0ea5e9" />
               </div>
@@ -487,7 +483,7 @@ export default function Reports() {
                       options={{
                         chart: CHART_BASE,
                         labels: data.failure_reasons.map(d => d.reason || 'Unknown'),
-                        colors: ['#ef4444', '#f97316', '#d97706', '#94a3b8', '#8b5cf6', '#64748b'],
+                        colors: ['#ef4444', '#cf3f26', '#d97706', '#94a3b8', '#8b5cf6', '#64748b'],
                         legend: { position: 'bottom' },
                         dataLabels: { formatter: v => v.toFixed(1) + '%' },
                         plotOptions: { pie: { donut: { size: '60%' } } },
@@ -530,7 +526,7 @@ export default function Reports() {
                 <ReactApexChart type="area" height={340} series={volumeSeries}
                   options={{
                     chart: { ...CHART_BASE, stacked: false },
-                    colors: ['#1e3a6b', '#22c55e', '#ef4444'],
+                    colors: ['#244066', '#22c55e', '#ef4444'],
                     fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: 0.35, opacityTo: 0.05 } },
                     stroke: { curve: 'smooth', width: 2 },
                     xaxis: { categories: volumeCategories, labels: { rotate: -45 } },
@@ -560,7 +556,7 @@ export default function Reports() {
                       {data.by_zone.map((z, i) => {
                         const intensity = (z.orders || 0) / maxWorkOrders;
                         const bg = `rgba(36, 64, 102, ${0.08 + intensity * 0.82})`;
-                        const textColor = intensity > 0.45 ? '#fff' : '#1e3a6b';
+                        const textColor = intensity > 0.45 ? '#fff' : '#244066';
                         const successRate = z.orders > 0 ? ((z.delivered / z.orders) * 100).toFixed(0) : 0;
                         return (
                           <div key={i} style={{
@@ -597,7 +593,7 @@ export default function Reports() {
                   <ReactApexChart type="bar" height={320} series={zoneSeries}
                     options={{
                       chart: CHART_BASE,
-                      colors: ['#1e3a6b', '#22c55e'],
+                      colors: ['#244066', '#22c55e'],
                       xaxis: { categories: zoneCategories },
                       plotOptions: { bar: { borderRadius: 6, columnWidth: '60%', grouped: true } },
                       dataLabels: { enabled: false },
@@ -732,7 +728,7 @@ export default function Reports() {
                         ]}
                         options={{
                           chart: { ...CHART_BASE, stacked: false },
-                          colors: ['#1e3a6b', '#22c55e'],
+                          colors: ['#244066', '#22c55e'],
                           xaxis: { categories: data.top_customers.slice(0,10).map(c => c.name?.split(' ')[0] || 'N/A') },
                           plotOptions: { bar: { borderRadius: 6, columnWidth: '55%' } },
                           dataLabels: { enabled: false },
@@ -905,10 +901,10 @@ export default function Reports() {
                   <>
                     {/* Financial KPI Cards */}
                     <div className="rpt-kpi-grid">
-                      <KPI icon={DollarCircle} label={t('reports.financial.gross_fees')}     value={fmtAEDShort(fk.gross_service_fees)} color="#1e3a6b" />
+                      <KPI icon={DollarCircle} label={t('reports.financial.gross_fees')}     value={fmtAEDShort(fk.gross_service_fees)} color="#244066" />
                       <KPI icon={Xmark}        label={t('reports.financial.discounts')}      value={fmtAEDShort(fk.total_discounts)}     color="#ef4444" />
                       <KPI icon={Wallet}       label={t('reports.financial.net_revenue')}    value={fmtAEDShort(fk.net_revenue)}         color="#16a34a" sub={t('reports.financial.delivered_orders_sub', { count: fk.delivered || 0 })} />
-                      <KPI icon={CreditCard}   label={t('reports.financial.cash_collected')}  value={fmtAEDShort(fk.cash_collected)}       color="#f97316" />
+                      <KPI icon={CreditCard}   label={t('reports.financial.cash_collected')}  value={fmtAEDShort(fk.cash_collected)}       color="#cf3f26" />
                       <KPI icon={Bank}         label={t('reports.financial.cod_settled')}    value={fmtAEDShort(fk.cod_settled)}         color="#22c55e" />
                       <KPI icon={Clock}        label={t('reports.financial.cod_pending')}    value={fmtAEDShort(fk.cod_unsettled)}       color="#dc2626" sub={t('reports.financial.outstanding_sub', { amount: fmtAEDShort(fk.cod_outstanding) })} />
                     </div>
@@ -929,7 +925,7 @@ export default function Reports() {
                           ]}
                           options={{
                             chart: { ...CHART_BASE, stacked: false },
-                            colors: ['#22c55e', '#f97316'],
+                            colors: ['#22c55e', '#cf3f26'],
                             xaxis: { categories: finData.revenue_by_day.map(d => d.date?.slice(5) || '') },
                             stroke: { curve: 'smooth', width: [3, 2] },
                             fill: { type: 'gradient', gradient: { opacityFrom: 0.35, opacityTo: 0.05 } },
@@ -953,7 +949,7 @@ export default function Reports() {
                             options={{
                               chart: CHART_BASE,
                               labels: finData.by_payment_method.map(d => (d.payment_method || '').replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())),
-                              colors: ['#22c55e', '#f97316', '#3b82f6', '#8b5cf6'],
+                              colors: ['#22c55e', '#cf3f26', '#3b82f6', '#8b5cf6'],
                               legend: { position: 'bottom' },
                               dataLabels: { formatter: v => v.toFixed(1) + '%' },
                               plotOptions: { pie: { donut: { size: '60%' } } },
@@ -969,7 +965,7 @@ export default function Reports() {
                             series={[{ name: t('reports.chart.revenue_series'), data: finData.revenue_by_zone.map(d => parseFloat(d.revenue) || 0) }]}
                             options={{
                               chart: CHART_BASE,
-                              colors: ['#1e3a6b'],
+                              colors: ['#244066'],
                               xaxis: { categories: finData.revenue_by_zone.map(d => d.bay || '') },
                               plotOptions: { bar: { borderRadius: 6, columnWidth: '50%', horizontal: true } },
                               dataLabels: { enabled: true, formatter: v => fmtAED(v) },
@@ -1188,7 +1184,7 @@ export default function Reports() {
                     <KPI label={t('reports.kpi.bookings_received')}
                       value={kpiMatrix.booking?.totals?.received ?? '\u2014'}
                       sub={kpiMatrix.booking ? t('reports.kpi.confirmed_count', { n: kpiMatrix.booking.totals.confirmed }) : ''}
-                      color="#1e3a6b" icon={Calendar} />
+                      color="#244066" icon={Calendar} />
                     <KPI label={t('reports.kpi.booking_conversion')}
                       value={kpiMatrix.booking?.totals?.conversion_rate_pct != null ? kpiMatrix.booking.totals.conversion_rate_pct + '%' : '\u2014'}
                       color="#0ea5e9" icon={Check} />
@@ -1198,7 +1194,7 @@ export default function Reports() {
                     <KPI label={t('reports.kpi.new_customers')}
                       value={kpiMatrix.customer?.new_customers ?? '\u2014'}
                       sub={kpiMatrix.customer ? t('reports.kpi.of_customers_served', { n: kpiMatrix.customer.customers_served }) : ''}
-                      color="#f97316" icon={User} />
+                      color="#cf3f26" icon={User} />
                     <KPI label={t('reports.kpi.repeat_customer_rate')}
                       value={kpiMatrix.customer?.repeat_rate_pct != null ? kpiMatrix.customer.repeat_rate_pct + '%' : '\u2014'}
                       sub={kpiMatrix.customer ? t('reports.kpi.repeat_count', { n: kpiMatrix.customer.repeat_customers }) : ''}

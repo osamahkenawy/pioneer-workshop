@@ -19,15 +19,15 @@
 }
 .bkm-headMain { flex: 1; min-width: 0; }
 .bkm-title {
-  margin: 0 0 4px; font-size: 19px; font-weight: 800; color: #1e3a6b; letter-spacing: -.015em;
+  margin: 0 0 4px; font-size: 19px; font-weight: 800; color: #244066; letter-spacing: -.015em;
   display: flex; align-items: center; gap: 8px;
 }
-.bkm-title svg { color: #ea580c; flex-shrink: 0; }
+.bkm-title svg { color: #b9381f; flex-shrink: 0; }
 .bkm-sub { margin: 0; font-size: 13px; color: #64748b; line-height: 1.45; }
 .bkm-from { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .bkm-fromChip {
   font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
-  background: #eaeefb; color: #1e3a6b;
+  background: #eaeefb; color: #244066;
 }
 .bkm-close {
   flex-shrink: 0; width: 34px; height: 34px; border: none; border-radius: 9px;
@@ -54,7 +54,7 @@
 .bkm-modal .bkm-input { padding: 0 11px; }
 .bkm-modal .bkm-textarea { padding: 9px 11px; }
 .bkm-modal .bkm-input[dir='ltr'] { text-align: left; }
-.bkm-input:focus { outline: none; border-color: #ea580c; box-shadow: 0 0 0 3px rgba(234, 88, 12, .14); }
+.bkm-input:focus { outline: none; border-color: #b9381f; box-shadow: 0 0 0 3px rgba(234, 88, 12, .14); }
 .bkm-input:disabled { background: #f8fafc; color: #64748b; }
 .bkm-textarea { padding: 9px 11px; min-height: 76px; resize: vertical; line-height: 1.45; }
 .bkm-timeInput { max-width: 180px; }
@@ -62,7 +62,7 @@
 
 .bkm-fixed {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 10px 12px; border-radius: 12px; background: #f5f8ff; border: 2px solid #e2effa; color: #1e3a6b;
+  padding: 10px 12px; border-radius: 12px; background: #f5f8ff; border: 2px solid #e2effa; color: #244066;
 }
 .bkm-fixedName { font-weight: 700; font-size: 14px; }
 .bkm-fixedMeta { font-size: 12.5px; color: #64748b; }
@@ -72,10 +72,10 @@
 .bkm-slot {
   display: flex; flex-direction: column; align-items: center; gap: 1px;
   padding: 8px 6px; border-radius: 10px; border: 1.5px solid #e2e8f0; background: #fff;
-  font-family: inherit; cursor: pointer; color: #1e3a6b;
+  font-family: inherit; cursor: pointer; color: #244066;
 }
-.bkm-slot:hover:not(:disabled) { border-color: #fdba74; background: #fffbf7; }
-.bkm-slot.is-on { border-color: #ea580c; background: #fff7ed; box-shadow: 0 0 0 2px rgba(234, 88, 12, .15); }
+.bkm-slot:hover:not(:disabled) { border-color: #f5a393; background: #fffbf7; }
+.bkm-slot.is-on { border-color: #b9381f; background: #fef4f1; box-shadow: 0 0 0 2px rgba(234, 88, 12, .15); }
 .bkm-slot:disabled { cursor: not-allowed; background: #f8fafc; color: #94a3b8; }
 .bkm-slot.is-full:disabled { background: repeating-linear-gradient(135deg, #f8fafc, #f8fafc 6px, #f1f5f9 6px, #f1f5f9 12px); }
 .bkm-slotTime { font-size: 14.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -99,15 +99,15 @@
 }
 .bkm-summary {
   display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto;
-  font-size: 13px; font-weight: 700; color: #1e3a6b;
+  font-size: 13px; font-weight: 700; color: #244066;
 }
 .bkm-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 42px; padding: 0 18px; border: 1.5px solid transparent; border-radius: 10px;
-  background: #ea580c; color: #fff; font-size: 14px; font-weight: 700; font-family: inherit;
+  background: #b9381f; color: #fff; font-size: 14px; font-weight: 700; font-family: inherit;
   cursor: pointer; white-space: nowrap;
 }
-.bkm-btn:hover:not(:disabled) { background: #c2410c; }
+.bkm-btn:hover:not(:disabled) { background: #a3311b; }
 .bkm-btn:disabled { opacity: .55; cursor: not-allowed; }
 .bkm-btnGhost { background: #fff; color: #334155; border-color: #e2e8f0; }
 .bkm-btnGhost:hover:not(:disabled) { background: #f6f8fb; }
@@ -124,3 +124,36 @@
   .bkm-foot .bkm-btn { flex: 1 1 0; }
   .bkm-timeInput { max-width: none; }
 }
+
+/* ── The chosen day's capacity (Capacity page model, lib/capacity.js) ── */
+.bkm-cap {
+  --c: #15803d; --c-bg: #f0fdf4; --c-line: #bbf7d0; --c-bar: #16a34a;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  border: 1px solid var(--c-line); border-radius: 10px; background: var(--c-bg); font-size: 12.5px; color: #334155;
+}
+.bkm-cap.is-busy { --c: #b45309; --c-bg: #fffbeb; --c-line: #fde68a; --c-bar: #f59e0b; }
+.bkm-cap.is-over { --c: #b91c1c; --c-bg: #fef2f2; --c-line: #fecaca; --c-bar: #dc2626; }
+.bkm-cap.is-closed { --c: #475569; --c-bg: #f8fafc; --c-line: #e2e8f0; flex-direction: row; align-items: center; gap: 7px; color: #475569; font-weight: 600; }
+.bkm-capTop { display: flex; align-items: center; gap: 12px; }
+.bkm-capPct { display: flex; flex-direction: column; align-items: center; min-width: 52px; font-size: 20px; font-weight: 800; color: var(--c); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.bkm-capPct small { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
+.bkm-capText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bkm-capText b { color: var(--c); font-size: 13px; }
+.bkm-capText > span { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; color: #475569; }
+.bkm-capWarn { color: #b45309 !important; font-weight: 600; }
+.bkm-capBar { display: block; height: 5px; border-radius: 5px; background: rgba(15, 23, 42, .07); overflow: hidden; }
+.bkm-capBar i { display: block; height: 100%; border-radius: 5px; background: var(--c-bar); }
+.bkm-capOverride { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #b91c1c; cursor: pointer; }
+.bkm-capOverride input { width: 16px; height: 16px; accent-color: #b91c1c; margin: 0; }
+.bkm-slot.is-tight:not(:disabled) { border-color: #fcd34d; background: #fffbeb; }
+.bkm-slot.is-tight .bkm-slotFree { color: #b45309; }
+.bkm-errorBody { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bkm-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bkm-alts b { font-size: 12px; color: #7f1d1d; }
+.bkm-alt, .bkm-force {
+  border: 1px solid #fca5a5; background: #fff; color: #b91c1c; border-radius: 8px; padding: 4px 10px;
+  font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.bkm-alt:hover, .bkm-force:hover:not(:disabled) { background: #fff5f5; border-color: #ef4444; }
+.bkm-force { align-self: flex-start; background: #b91c1c; color: #fff; border-color: #b91c1c; }
+.bkm-force:hover:not(:disabled) { background: #991b1b; }

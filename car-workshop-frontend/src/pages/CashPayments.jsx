@@ -161,7 +161,7 @@ export default function CashPayments() {
   const { workshop } = useContext(AuthContext);
   const curr = workshop?.currency || 'AED';
   const statCards = [
-    { label: t('cod.stats.total'), value: formatCurrency(stats.total_cod, curr), color: 'primary', bg: '#fff7ed', iconColor: '#f97316', icon: CreditCard },
+    { label: t('cod.stats.total'), value: formatCurrency(stats.total_cod, curr), color: 'primary', bg: '#fef4f1', iconColor: '#cf3f26', icon: CreditCard },
     { label: t('cod.stats.collected'), value: formatCurrency(stats.collected, curr), color: 'success', bg: '#dcfce7', iconColor: '#16a34a', icon: Check },
     { label: t('cod.stats.pending'), value: formatCurrency(stats.pending, curr), color: 'warning', bg: '#fef3c7', iconColor: '#d97706', icon: Clock },
     { label: t('cod.stats.orders'), value: orders.filter(o => o.payment_method === 'cod').length, color: 'info', bg: '#eff6ff', iconColor: '#2563eb', icon: Package },
@@ -265,7 +265,7 @@ export default function CashPayments() {
                         <div className="cod-mechanic-stats">
                           <div className="cod-mechanic-stat">
                             <div className="cod-mechanic-stat-label">{t('cod.mechanic.collected')}</div>
-                            <div className="cod-mechanic-stat-value" style={{ color: d.total_collected > 0 ? '#f97316' : '#16a34a' }}>
+                            <div className="cod-mechanic-stat-value" style={{ color: d.total_collected > 0 ? '#cf3f26' : '#16a34a' }}>
                               {formatCurrency(d.total_collected, curr)}
                             </div>
                           </div>
@@ -336,7 +336,7 @@ export default function CashPayments() {
                   <tbody>
                     {filtered.map(order => (
                       <tr key={order.id}>
-                        <td style={{ fontWeight: 700, color: '#f97316', fontFamily: 'monospace' }}>
+                        <td style={{ fontWeight: 700, color: '#cf3f26', fontFamily: 'monospace' }}>
                           {order.work_order_number}
                         </td>
                         <td style={{ fontWeight: 600 }}>{order.recipient_name}</td>
@@ -394,9 +394,9 @@ export default function CashPayments() {
                 <span className="cod-summary-label">{t('cod.modal.delivered_orders')}</span>
                 <span className="cod-summary-value">{showSettleModal.delivered_count}</span>
               </div>
-              <div className="cod-summary-row" style={{ background: '#fff7ed', borderColor: '#fed7aa' }}>
+              <div className="cod-summary-row" style={{ background: '#fef4f1', borderColor: '#fac8bf' }}>
                 <span className="cod-summary-label" style={{ fontWeight: 700, color: '#1e293b' }}>{t('cod.modal.amount_to_settle')}</span>
-                <span className="cod-summary-value" style={{ color: '#f97316', fontSize: 22 }}>
+                <span className="cod-summary-value" style={{ color: '#cf3f26', fontSize: 22 }}>
                   {formatCurrency(showSettleModal.total_collected, curr)}
                 </span>
               </div>

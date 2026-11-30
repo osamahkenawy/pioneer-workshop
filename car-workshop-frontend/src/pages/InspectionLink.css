@@ -8,9 +8,9 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 .il-page {
-  --il-navy: #1e3a6b;
-  --il-orange: #f97316;
-  --il-orange-bg: #fff7ed;
+  --il-navy: #244066;
+  --il-orange: #cf3f26;
+  --il-orange-bg: #fef4f1;
   --il-ink: #1e293b;
   --il-muted: #64748b;
   --il-line: #e2e8f0;
@@ -57,7 +57,7 @@
 /* ── Banners ── */
 .il-banner { border-radius: 12px; padding: 12px 16px; font-size: 14px; font-weight: 600; margin-block-end: 16px; line-height: 1.5; }
 .il-banner-ok   { background: var(--il-green-bg); color: #15803d; border: 1px solid #bbf7d0; }
-.il-banner-warn { background: var(--il-orange-bg); color: #9a3412; border: 1px solid #fed7aa; }
+.il-banner-warn { background: var(--il-orange-bg); color: #9a3412; border: 1px solid #fac8bf; }
 
 /* ── Sections ── */
 .il-section { margin-block-end: 22px; }
@@ -128,12 +128,12 @@
   padding: 11px 12px; font-size: 16px; /* 16px stops iOS zooming in */
   font-family: inherit; color: var(--il-ink); background: #fff;
 }
-.il-field input:focus { outline: none; border-color: var(--il-orange); box-shadow: 0 0 0 3px rgba(249,115,22,.15); }
+.il-field input:focus { outline: none; border-color: var(--il-orange); box-shadow: 0 0 0 3px rgba(207, 63, 38,.15); }
 
 .il-pad-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: var(--il-muted); margin-block-end: 5px; }
 .il-link-btn {
   background: none; border: none; padding: 4px 8px; margin-inline-end: -8px; min-height: 44px; min-width: 44px;
-  font: inherit; font-weight: 700; color: #c2410c; cursor: pointer;
+  font: inherit; font-weight: 700; color: #a3311b; cursor: pointer;
 }
 .il-link-btn:disabled { color: #cbd5e1; cursor: default; }
 .il-pad {

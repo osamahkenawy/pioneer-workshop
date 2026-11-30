@@ -701,7 +701,7 @@ export default function VehicleInspection() {
         </button>
         {!locked && (
           <>
-            <button disabled={saving} style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe' }} onClick={() => save()}>
+            <button disabled={saving} style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe' }} onClick={() => save()}>
               <Check width={14} height={14} /> {saving ? t('inspection.saving', 'Saving…') : t('inspection.save_draft', 'Save draft')}
             </button>
             <button disabled={saving || uploading} style={{ ...BTN, background: '#16a34a', color: '#fff' }} onClick={() => complete()}>
@@ -711,16 +711,16 @@ export default function VehicleInspection() {
         )}
         {/* Done: straight on to the next step of the process — pricing, once the job card is open. */}
         {isCompleted && inspectionType !== 'joint' && !waitingAck && (estimate ? (
-          <button style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
+          <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
             {t('inspection.next_open_estimate', 'Next: open the estimate')} <NavArrowRight width={14} height={14} />
           </button>
         ) : canDo(user, 'estimate.raise') ? (
-          <button style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
+          <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
             {t('inspection.next_raise_estimate', 'Next: raise the estimate')} <NavArrowRight width={14} height={14} />
           </button>
         ) : null)}
         {isCompleted && (inspectionType === 'joint' || waitingAck || (!estimate && !canDo(user, 'estimate.raise'))) && (
-          <button style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/work-orders/${id}`)}>
+          <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/work-orders/${id}`)}>
             {t('inspection.next_work_order', 'Next: back to the work order')} <NavArrowRight width={14} height={14} />
           </button>
         )}
@@ -734,7 +734,7 @@ export default function VehicleInspection() {
 
       {/* ── Title block ── */}
       <div style={{ ...CARD, textAlign: 'center', paddingBottom: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: '#1e3a6b' }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: '#244066' }}>
           {workshop?.name || t('inspection.workshop', 'Workshop')} <span style={{ color: '#0e7490' }}>— {t('inspection.form_title', 'Vehicle Inspection Form')}</span>
         </h1>
         <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
@@ -753,7 +753,7 @@ export default function VehicleInspection() {
 
       {/* ── How this inspection is recorded ── */}
       <div className="vi-no-print" style={{ ...CARD, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: '#1e3a6b', marginInlineEnd: 6 }}>{t('inspection.mode_question', 'How is this inspection recorded?')}</span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: '#244066', marginInlineEnd: 6 }}>{t('inspection.mode_question', 'How is this inspection recorded?')}</span>
         {[
           ['form', EditPencil, t('inspection.mode_form', 'Fill in the form here'), t('inspection.mode_form_hint', 'Mark the damage on the diagram')],
           ['document', Upload, t('inspection.mode_document', 'Upload the paper form'), t('inspection.mode_document_hint', 'PDF or photos of the pages')],
@@ -763,9 +763,9 @@ export default function VehicleInspection() {
             <button key={key} type="button" className="vi-mode-btn" disabled={locked && !on} aria-pressed={on}
               onClick={() => switchMode(key)}
               style={{ ...BTN, padding: '10px 14px', textAlign: 'start', alignItems: 'flex-start', minWidth: 230,
-                background: on ? '#fff7ed' : '#fff', borderColor: on ? '#f97316' : '#e2e8f0', color: '#1e293b',
+                background: on ? '#fef4f1' : '#fff', borderColor: on ? '#cf3f26' : '#e2e8f0', color: '#1e293b',
                 cursor: locked ? 'default' : 'pointer', opacity: locked && !on ? 0.45 : 1 }}>
-              <Icon width={18} height={18} style={{ color: on ? '#ea580c' : '#64748b', flexShrink: 0, marginTop: 1 }} />
+              <Icon width={18} height={18} style={{ color: on ? '#b9381f' : '#64748b', flexShrink: 0, marginTop: 1 }} />
               <span><span style={{ display: 'block', fontWeight: 800 }}>{title}</span>
                 <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: '#64748b' }}>{sub}</span></span>
             </button>
@@ -777,7 +777,7 @@ export default function VehicleInspection() {
       {mode === 'document' && (
         <div style={CARD}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-            <span style={{ fontSize: 14, fontWeight: 800, color: '#1e3a6b' }}>{t('inspection.docs_title', 'Inspection form (uploaded)')}</span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: '#244066' }}>{t('inspection.docs_title', 'Inspection form (uploaded)')}</span>
             <span style={{ fontSize: 12, color: '#64748b' }}>{t('inspection.docs_limits', 'PDF, JPG, PNG or WEBP · up to 15 MB each · up to 10 files')}</span>
             <div style={{ flex: 1 }} />
             {!locked && (
@@ -785,7 +785,7 @@ export default function VehicleInspection() {
                 <input ref={fileRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
                   style={{ display: 'none' }} onChange={e => uploadDocs(e.target.files)} />
                 <button type="button" className="vi-no-print" disabled={uploading}
-                  style={{ ...BTN, background: '#1e3a6b', color: '#fff' }} onClick={() => fileRef.current?.click()}>
+                  style={{ ...BTN, background: '#244066', color: '#fff' }} onClick={() => fileRef.current?.click()}>
                   <Upload width={14} height={14} /> {uploading
                     ? t('inspection.uploading', 'Uploading…')
                     : (docs.length ? t('inspection.add_files', 'Add more files') : t('inspection.choose_files', 'Choose files'))}
@@ -806,7 +806,7 @@ export default function VehicleInspection() {
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
               {docs.map(d => (
                 <li key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-                  <Page width={18} height={18} style={{ color: '#ea580c', flexShrink: 0 }} />
+                  <Page width={18} height={18} style={{ color: '#b9381f', flexShrink: 0 }} />
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{d.name}</span>
                   <span style={{ fontSize: 12, color: '#94a3b8', flexShrink: 0 }}>{d.size ? t('inspection.kb', '{{n}} KB', { n: Math.max(1, Math.round(d.size / 1024)) }) : ''}</span>
                   <button type="button" className="vi-no-print" style={{ ...BTN, padding: '5px 10px', background: '#f1f5f9', color: '#334155' }} onClick={() => viewDoc(d)}>
@@ -873,7 +873,7 @@ export default function VehicleInspection() {
             )}
           </p>
         )}
-        <p style={{ margin: '14px 0 0', fontSize: 12.5, color: '#1e3a6b', fontWeight: 600 }}>
+        <p style={{ margin: '14px 0 0', fontSize: 12.5, color: '#244066', fontWeight: 600 }}>
           {mode === 'document'
             ? t('inspection.document_intro_wo', 'The inspection was done on the paper form — upload it above. The details here come from the work order.')
             : t('inspection.form_intro', 'Inspect the vehicle with the customer. Point out and mark on the diagram any current damage or issues.')}
@@ -884,7 +884,7 @@ export default function VehicleInspection() {
       {mode === 'form' && (<>
       <div style={CARD}>
         <div className="vi-mark-head">
-          <span aria-live="polite" style={{ fontSize: 13, fontWeight: 700, color: '#1e3a6b' }}>
+          <span aria-live="polite" style={{ fontSize: 13, fontWeight: 700, color: '#244066' }}>
             {t('inspection.marked_n', 'Marked damage ({{n}})', { n: marks.length })}
           </span>
           {!locked ? (
@@ -937,7 +937,7 @@ export default function VehicleInspection() {
       {/* ── Vehicle photos ── */}
       <div style={CARD}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: '#1e3a6b' }}>{t('inspection.photos_n', 'Vehicle photos ({{n}})', { n: photos.length })}</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: '#244066' }}>{t('inspection.photos_n', 'Vehicle photos ({{n}})', { n: photos.length })}</span>
           <span className="vi-no-print" style={{ fontSize: 12, color: '#64748b' }}>{t('inspection.photos_limits', 'JPG, PNG or WEBP · up to 15 MB each · up to {{n}} photos', { n: MAX_PHOTOS })}</span>
           <div style={{ flex: 1 }} />
           {!locked && photos.length < MAX_PHOTOS && (
@@ -946,10 +946,10 @@ export default function VehicleInspection() {
                 style={{ display: 'none' }} onChange={e => uploadPhotos(e.target.files, e.target)} />
               <input ref={photoFileRef} type="file" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                 style={{ display: 'none' }} onChange={e => uploadPhotos(e.target.files, e.target)} />
-              <button type="button" disabled={uploadingPhotos} style={{ ...BTN, background: '#1e3a6b', color: '#fff' }} onClick={() => cameraRef.current?.click()}>
+              <button type="button" disabled={uploadingPhotos} style={{ ...BTN, background: '#244066', color: '#fff' }} onClick={() => cameraRef.current?.click()}>
                 <Camera width={14} height={14} /> {uploadingPhotos ? t('inspection.uploading', 'Uploading…') : t('inspection.take_photo', 'Take a photo')}
               </button>
-              <button type="button" disabled={uploadingPhotos} style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe' }} onClick={() => photoFileRef.current?.click()}>
+              <button type="button" disabled={uploadingPhotos} style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe' }} onClick={() => photoFileRef.current?.click()}>
                 <Upload width={14} height={14} /> {t('inspection.choose_photos', 'Choose photos')}
               </button>
             </span>
@@ -1003,14 +1003,14 @@ export default function VehicleInspection() {
       {mode === 'form' && (
       <div style={CARD}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: '#1e3a6b' }}>{t('inspection.signature_title', 'Customer signature')}</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: '#244066' }}>{t('inspection.signature_title', 'Customer signature')}</span>
           <div style={{ flex: 1 }} />
           {padOpen && (
             <>
               <button className="vi-no-print" type="button" style={{ ...BTN, padding: '5px 10px', background: '#f1f5f9', color: '#334155' }} onClick={clearSignature}>
                 <Erase width={13} height={13} /> {t('inspection.clear', 'Clear')}
               </button>
-              <button className="vi-no-print" type="button" disabled={savingSig} style={{ ...BTN, padding: '5px 10px', background: isCompleted ? '#1e3a6b' : '#fff', color: isCompleted ? '#fff' : '#1e3a6b', borderColor: '#c7d2fe' }} onClick={() => uploadSignature()}>
+              <button className="vi-no-print" type="button" disabled={savingSig} style={{ ...BTN, padding: '5px 10px', background: isCompleted ? '#244066' : '#fff', color: isCompleted ? '#fff' : '#244066', borderColor: '#c7d2fe' }} onClick={() => uploadSignature()}>
                 <Check width={13} height={13} /> {savingSig ? t('inspection.saving', 'Saving…') : t('inspection.save_signature', 'Save signature')}
               </button>
             </>
@@ -1090,7 +1090,7 @@ export default function VehicleInspection() {
         <div className="vi-no-print" style={{ ...CARD, padding: '14px 16px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
             <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: '#1e3a6b' }}>{t('inspection.share_title', 'Send to the customer')}</div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: '#244066' }}>{t('inspection.share_title', 'Send to the customer')}</div>
               <div style={{ fontSize: 12.5, marginTop: 3, color: mode === 'document' || (linkClosed && !signed) ? '#64748b' : signed ? '#15803d' : '#b45309', fontWeight: mode === 'document' || (linkClosed && !signed) ? 500 : 700 }}>
                 {mode === 'document'
                   ? t('inspection.share_paper_signed', "The uploaded paper form carries the customer's signature.")
@@ -1121,7 +1121,7 @@ export default function VehicleInspection() {
                 </button>
                 <button type="button" disabled={!!sharing || (share && !share.can_email)}
                   title={share && !share.can_email ? t('inspection.no_email', 'No e-mail on file for this customer') : undefined}
-                  style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe', opacity: share && !share.can_email ? 0.5 : 1 }}
+                  style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe', opacity: share && !share.can_email ? 0.5 : 1 }}
                   onClick={() => shareVia('email')}>
                   <SendMail width={14} height={14} /> {sharing === 'email' ? t('inspection.sending', 'Sending…') : t('inspection.email', 'E-mail')}
                 </button>
@@ -1157,10 +1157,10 @@ export default function VehicleInspection() {
       }}>
         <div style={{ flex: '1 1 260px', minWidth: 0, fontSize: 13, color: '#334155' }}>
           {!isCompleted && !mayRecord ? (
-            <><b style={{ color: '#1e3a6b' }}>{t('inspection.bar_view_only', 'View only.')}</b>
+            <><b style={{ color: '#244066' }}>{t('inspection.bar_view_only', 'View only.')}</b>
               {' '}{t('inspection.bar_view_only_hint', 'The Service Advisor or the Supervisor records the inspection with the customer.')}</>
           ) : !isCompleted ? (
-            <><b style={{ color: '#1e3a6b' }}>{inspectionType === 'joint' ? t('inspection.bar_joint', 'Handover inspection') : t('inspection.bar_physical', 'Step 3 · Physical inspection')}</b>
+            <><b style={{ color: '#244066' }}>{inspectionType === 'joint' ? t('inspection.bar_joint', 'Handover inspection') : t('inspection.bar_physical', 'Step 3 · Physical inspection')}</b>
               {' — '}{mode === 'document'
                 ? t('inspection.bar_document', 'upload the paper form, then complete the inspection.')
                 : inspectionType === 'joint'
@@ -1184,7 +1184,7 @@ export default function VehicleInspection() {
         </button>
         {!isCompleted ? mayRecord && (
           <>
-            <button type="button" disabled={saving} style={{ ...BTN, background: '#fff', color: '#1e3a6b', borderColor: '#c7d2fe' }} onClick={() => save({ at: 'bar' })}>
+            <button type="button" disabled={saving} style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe' }} onClick={() => save({ at: 'bar' })}>
               <Check width={14} height={14} /> {saving ? t('inspection.saving', 'Saving…') : t('inspection.save_draft', 'Save draft')}
             </button>
             <button type="button" disabled={saving || uploading} style={{ ...BTN, background: '#16a34a', color: '#fff' }} onClick={() => complete('bar')}>
@@ -1193,11 +1193,11 @@ export default function VehicleInspection() {
           </>
         ) : inspectionType !== 'joint' && !waitingAck && (
           estimate ? (
-            <button type="button" style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
+            <button type="button" style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
               {t('inspection.open_estimate', 'Open the estimate')} <NavArrowRight width={14} height={14} />
             </button>
           ) : canDo(user, 'estimate.raise') ? (
-            <button type="button" style={{ ...BTN, background: '#ea580c', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
+            <button type="button" style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?new=1&wo=${id}`)}>
               {t('inspection.raise_estimate', 'Raise the estimate')} <NavArrowRight width={14} height={14} />
             </button>
           ) : null

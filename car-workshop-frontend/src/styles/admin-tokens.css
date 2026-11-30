@@ -1,0 +1,95 @@
+/*
+ * Traseallo Admin — design tokens (Figma "Traseallo Admin Dashboard — Redesign",
+ * Foundations page, Oct 2026). The design names each token after a CSS custom
+ * property (e.g. --nav-surface); here they carry an --ad- prefix so they can't
+ * clash with the older stylesheets, which already read --text-primary and
+ * friends with other meanings.
+ *
+ * Navy carries structure and navigation; coral is kept for the single most
+ * important action on a view.
+ */
+:root {
+  /* Brand & action */
+  --ad-action-primary: #cf3f26;
+  --ad-action-primary-hover: #b9381f;
+  --ad-action-primary-active: #a3311b;
+  --ad-action-secondary: #244066;
+  --ad-text-accent: #ab331f;
+  --ad-bg-brand-subtle: #f3f7fe;
+  --ad-bg-accent-subtle: #fef4f1;
+
+  /* Surfaces, text & border */
+  --ad-bg-canvas: #f7f9fc;
+  --ad-bg-surface: #ffffff;
+  --ad-bg-sunken: #f7f9fc;
+  --ad-bg-input: #f1f5f9;
+  --ad-bg-hover: #f1f5f9;
+  --ad-text-primary: #0b1533;
+  --ad-text-secondary: #475569;
+  --ad-text-muted: #64748b;
+  --ad-text-link: #244066;
+  --ad-text-on-accent: #ffffff;
+  --ad-border-default: #e2e8f0;
+  --ad-border-strong: #cbd5e1;
+  --ad-border-brand: #244066;
+  --ad-icon-secondary: #64748b;
+  --ad-icon-brand: #244066;
+
+  /* Feedback — foreground/background pairs */
+  --ad-success-fg: #15803d;
+  --ad-success-bg: #f0fdf4;
+  --ad-warning-fg: #b45309;
+  --ad-warning-bg: #fffbeb;
+  --ad-warning-border: #fef3c7;
+  --ad-danger-fg: #be123c;
+  --ad-danger-bg: #fff1f2;
+  --ad-info-fg: #0369a1;
+  --ad-info-bg: #f0f9ff;
+  --ad-presence-online: #22c55e;
+
+  /* Palette steps used directly by the design */
+  --ad-navy-200: #c7d7ee;
+  --ad-coral-200: #fac8bf;
+  --ad-slate-300: #cbd5e1;
+  --ad-slate-400: #94a3b8;
+
+  /* Charts — 1 and 2 are the brand pair */
+  --ad-chart-1: #244066;
+  --ad-chart-2: #eb5238;
+  --ad-chart-3: #0ea5e9;
+  --ad-chart-4: #d97706;
+  --ad-chart-5: #7c3aed;
+  --ad-chart-grid: #e2e8f0;
+
+  /* Sidebar rail */
+  --ad-nav-surface: #152748;
+  --ad-nav-bg-hover: #1d3454;
+  --ad-nav-bg-active: #244066;
+  --ad-nav-fg: #94a3b8;
+  --ad-nav-fg-active: #ffffff;
+  --ad-nav-section: #64748b;
+  --ad-nav-border: #1d3454;
+
+  /* Radius */
+  --ad-radius-xs: 4px;
+  --ad-radius-sm: 8px;
+  --ad-radius-md: 12px;
+  --ad-radius-lg: 16px;
+  --ad-radius-xl: 20px;
+  --ad-radius-2xl: 28px;
+  --ad-radius-full: 9999px;
+
+  /* Elevation */
+  --ad-e1: 0 1px 2px rgba(36, 64, 102, 0.06), 0 1px 3px rgba(36, 64, 102, 0.04);
+  --ad-e2: 0 4px 12px rgba(36, 64, 102, 0.08);
+  --ad-e3: 0 8px 28px rgba(36, 64, 102, 0.14);
+  --ad-e4: 0 24px 48px rgba(11, 21, 51, 0.18);
+
+  /* Type — Poppins; Arabic script falls through to Cairo (both load in index.html) */
+  --ad-font: 'Poppins', 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Shell geometry */
+  --ad-sidebar-w: 248px;
+  --ad-rail-w: 72px;
+  --ad-topbar-h: 64px;
+}
