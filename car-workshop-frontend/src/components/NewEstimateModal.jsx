@@ -1214,12 +1214,9 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
           <div style={{ ...st.lineRow, marginBottom: 0 }}>
             <input style={{ ...st.input, flex: '2 1 180px' }} placeholder={canParts ? t('estimates.part_desc_ph', 'Part description') : t('estimates.part_name_ph', 'Part needed, e.g. Front brake pads')}
               value={r.description} onChange={e => onLine('parts', r.key, 'description', e.target.value)} />
-            {/* The Service Advisor names the part; the Storekeeper adds its number and prices
-                (client feedback, 27 Nov 2026, point 11). No urgency (point 12). */}
-            {canParts && (
-              <input style={{ ...st.input, flex: '1 1 90px', minWidth: 80 }} placeholder={t('estimates.part_no', 'Part no.')}
-                value={r.part_number} onChange={e => onLine('parts', r.key, 'part_number', e.target.value)} />
-            )}
+            {/* The part's name and quantity only (client feedback, 27 Nov 2026, point 11; owner,
+                30 Nov 2026: "no part number for now") — the Store prices it, and may note the
+                part number while pricing on the Estimates screen. No urgency (point 12). */}
             <input style={{ ...st.input, width: 62 }} type="number" min="0" step="1" placeholder={t('estimates.qty', 'Qty')}
               value={r.quantity} onChange={e => onLine('parts', r.key, 'quantity', e.target.value)} />
             <button style={st.lineDel} onClick={() => onDel('parts', r.key)} aria-label={t('estimates.remove_line', 'Remove line')}><Trash width={15} height={15} /></button>

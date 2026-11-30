@@ -47,6 +47,8 @@ import { useJobTypes } from '../lib/intakeOptions';
 import { SERVICE_JOBS, isListedJob } from '../lib/serviceJobs';
 
 // The server's limits (routes/technical-inspections.js).
+// The Pioneer logo on the report and its print-out (tightly cropped, as on the PDFs)
+import pioneerLogo from '../assets/pioneer-logo-pdf.png';
 const MAX = { lines: 50, job: 200, labour: 500, hours: 999, parts: 30, description: 200, part_number: 100, quantity: 9999, notes: 1000 };
 
 const LBL = { display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.3 };
@@ -76,7 +78,9 @@ const PAGE_CSS = `
   .ti-f-job { flex: 3 1 240px; min-width: 0; }
   .ti-f-type { flex: 1 1 150px; min-width: 130px; }
   .ti-f-hours { flex: 0 1 100px; min-width: 80px; }
-  .ti-part-head, .ti-part-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.4fr) 92px 40px; gap: 8px; align-items: center; }
+  .ti-part-head, .ti-part-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px 40px; gap: 8px; align-items: center; }
+  .ti-parts-box { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+  .ti-logo { display: block; height: 42px; width: auto; max-width: 280px; object-fit: contain; margin: 0 auto 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ti-part-head { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .3px; margin-block-end: 4px; }
   .ti-part-row { margin-block-end: 6px; }
   .ti-line-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -101,7 +105,6 @@ const PAGE_CSS = `
     .ti-page { padding: 16px 12px; }
     .ti-part-head { display: none; }
     .ti-part-row { grid-template-columns: minmax(0, 1fr) 84px 44px; margin-block-end: 10px; }
-    .ti-part-row .ti-part-desc { grid-column: 1 / -1; }
   }
   /* Fingers need 44px targets. */
   @media screen and (max-width: 900px), (pointer: coarse) {
@@ -466,8 +469,9 @@ export default function TechnicalInspection() {
         )}
       </div>
 
-      {/* ── Title block ── */}
+      {/* ── Title block ── the Pioneer logo on the report and its print-out (owner, 30 Nov 2026) */}
       <div style={{ ...CARD, textAlign: 'center', paddingBottom: 12 }}>
+        <img className="ti-logo" src={pioneerLogo} alt="Pioneer Car Service Center" />
         <h1 style={{ margin: 0, fontSize: 22, color: '#244066' }}>
           {wo.workshop_name || workshop?.name || t('techinsp.workshop', 'Workshop')} <span style={{ color: '#0e7490' }}>— {t('techinsp.title', 'Technical inspection report')}</span>
         </h1>
@@ -613,7 +617,7 @@ export default function TechnicalInspection() {
           <div style={CARD}>
             <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 10px', marginBottom: 12 }}>
               <h2 style={H2}>{t('techinsp.jobs', 'Jobs')}</h2>
-              <span style={{ fontSize: 12, color: '#64748b' }}>{t('techinsp.jobs_hint', 'The jobs the vehicle needs, each with its service type. The labour and parts are priced on the estimate.')}</span>
+              <span style={{ fontSize: 12, color: '#64748b' }}>{t('techinsp.jobs_parts_hint', 'The jobs the vehicle needs, each with its service type and the parts it needs (name and quantity). The prices come on the estimate.')}</span>
             </div>
             {editable
               ? form.lines.map((l, i) => (
@@ -712,12 +716,35 @@ function LineEditor({ t, line, n, gap, onChange, onPart, onAddPart, onRemovePart
           </select>
         </div>
       </div>
+      {/* The parts the job needs: name and quantity, no part number (owner, 30 Nov 2026) —
+          they go to the estimate, where the Store prices them. */}
+      <div className="ti-parts-box">
+        <div className="ti-part-head" aria-hidden="true">
+          <span>{t('techinsp.part_name', 'Part')}</span><span>{t('techinsp.quantity', 'Quantity')}</span><span />
+        </div>
+        {line.parts.map((p, i) => (
+          <div key={p.key} className="ti-part-row">
+            <input style={INPUT} maxLength={MAX.description} value={p.description}
+              aria-label={t('techinsp.part_aria', 'Service line {{n}}, part {{i}}', { n, i: i + 1 })}
+              placeholder={t('techinsp.ph_part', 'e.g. Front brake pads')} onChange={e => onPart(p.key, 'description', e.target.value)} />
+            <input style={INPUT} type="number" min="1" step="1" max={MAX.quantity} value={p.quantity}
+              aria-label={t('techinsp.qty_aria', 'Quantity of part {{i}}', { i: i + 1 })} onChange={e => onPart(p.key, 'quantity', e.target.value)} />
+            <button type="button" style={ICON_BTN} onClick={() => onRemovePart(p.key)}
+              aria-label={t('techinsp.remove_part', 'Remove part {{i}}', { i: i + 1 })} title={t('techinsp.remove_part', 'Remove part {{i}}', { i: i + 1 })}>
+              <Trash width={14} height={14} />
+            </button>
+          </div>
+        ))}
+        <button type="button" className="ti-no-print" style={{ ...ADD_BTN, marginTop: 4 }} disabled={line.parts.length >= MAX.parts} onClick={onAddPart}>
+          <Plus width={14} height={14} /> {t('techinsp.add_part', 'Add a part')}
+        </button>
+      </div>
     </div>
   );
 }
 
 /* ── One service line as recorded (and printed) ──────────────────────── */
-function LineView({ line, n }) {
+function LineView({ t, line, n }) {
   const jobTypes = useJobTypes(); // the workshop's names for the types
   return (
     <div className="ti-line">
@@ -726,6 +753,12 @@ function LineView({ line, n }) {
         <strong style={{ fontSize: 15, color: '#0f172a' }}>{line.job}</strong>
         {line.service_type && <span className="ti-type">{jobTypes.label(line.service_type)}</span>}
       </div>
+      {(line.parts || []).length > 0 && (
+        <table className="ti-parts">
+          <thead><tr><th>{t('techinsp.part_name', 'Part')}</th><th className="num">{t('techinsp.quantity', 'Quantity')}</th></tr></thead>
+          <tbody>{line.parts.map((p, i) => <tr key={i}><td>{p.description}</td><td className="num">{p.quantity ?? 1}</td></tr>)}</tbody>
+        </table>
+      )}
     </div>
   );
 }
