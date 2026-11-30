@@ -14,7 +14,7 @@ No new settings are required (the optional ones are listed at the end).
 |---|---|
 | Repository | https://github.com/osamahkenawy/pioneer-workshop (private) |
 | Branch | `fix/job-card-leaks` — **not** `main` |
-| New commit | the latest one on the branch; its message starts with **"Client feedback (27 Nov) and 30 Nov update"** |
+| New commits | the latest three on the branch: **"Deploy guide (30 Nov)…"**, **"Technical report: parts with quantity…"** and **"Client feedback (27 Nov) and 30 Nov update"** |
 | Previous commit (for a rollback) | `fe65b81` |
 | Database migrations | 8 new files, in order — all safe to run twice |
 | New packages / required settings | none |
@@ -72,11 +72,16 @@ git fetch origin && git checkout fix/job-card-leaks && git pull --ff-only
 ```
 
 ```bash
-git log --oneline -2
+git log --oneline -4
 ```
 
-The top line must start with **"Client feedback (27 Nov) and 30 Nov update"**
-and the next one with "Client feedback (18 Nov)". If not, stop and tell the user.
+From the top, the four lines must start with:
+1. **"Deploy guide (30 Nov)"** (this guide)
+2. **"Technical report: parts with quantity"**
+3. **"Client feedback (27 Nov) and 30 Nov update"**
+4. "Client feedback (18 Nov)" — the commit the server ran before.
+
+If not, stop and tell the user.
 
 ## 3. Run the migrations, in this order (ask the user first)
 
@@ -249,3 +254,6 @@ within 15 minutes leaves some jobs unapproved — the script says so.)
   estimates; the HR module — org chart of staff and technicians, attendance
   (a technician absent or on leave is counted out by the capacity planner),
   transfers with history.
+- **Technical report:** each job lists its parts with the quantity (no part
+  number), printed too, and carried into the estimate; the Pioneer logo on the
+  report and its print-out. The estimate form has no part number box.
