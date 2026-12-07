@@ -46,7 +46,8 @@ const TV_REFRESH_MS = 30000;
 const COLUMN_PAGE = 40;
 const PHONE_PAGE = 30;
 // A job moving on the floor refreshes the board a moment later.
-const SOCKET_EVENTS = ['work-order:status-changed', 'work-order:mechanic-assigned'];
+// job-delayed: a job crossed its late threshold (lib/job-delay-checker.js), so the board refreshes at once.
+const SOCKET_EVENTS = ['work-order:status-changed', 'work-order:mechanic-assigned', 'work-order:job-delayed'];
 const EMPTY_FILTERS = { q: '', cls: '', sub: '', department: '', team_leader_id: '', late: false, include_legacy: false };
 
 function useMedia(query) {

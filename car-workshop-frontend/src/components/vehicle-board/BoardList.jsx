@@ -111,7 +111,10 @@ export default function BoardList({ items, lateMinutes, onOpen, actions, currenc
                     {sub && <div><span className="vsb-badge" style={{ background: toneOf(sub.tone).bg, color: toneOf(sub.tone).color }}>{badgeText(t, sub)}</span></div>}
                   </td>
                   <td>{i.waiting_on ? whoLabel(t, i.waiting_on.key) : '—'}</td>
-                  <td>{i.technician?.name ? plainName(i.technician.name) : <span className="vsb-muted">{t('vehicleBoard.no_tech', 'No technician')}</span>}</td>
+                  <td>
+                    {i.technician?.name ? plainName(i.technician.name) : <span className="vsb-muted">{t('vehicleBoard.no_tech', 'No technician')}</span>}
+                    {i.bay && <div className="vsb-muted vsb-small">{i.bay.name || (i.bay.number ? `Bay ${i.bay.number}` : '')}</div>}
+                  </td>
                   <td>
                     <span className={`vsb-age is-${tone}`}>{fmtAge(i.age_minutes)}</span>
                     <div className="vsb-muted vsb-small">{fmtWhen(i.phase_since)}</div>

@@ -31,6 +31,7 @@ function BoardCard({ item, lateMinutes, onOpen, interactive = true, selected = f
   const shown = badges.slice(0, MAX_BADGES);
   const rest = badges.slice(MAX_BADGES);
   const tech = item.technician?.name ? plainName(item.technician.name) : null;
+  const bay = item.bay ? (item.bay.name || (item.bay.number ? `Bay ${item.bay.number}` : null)) : null;
   const clock = item.clock?.state;
   const vehicle = vehicleLine(item);
   const open = () => interactive && onOpen?.(item);
@@ -74,6 +75,7 @@ function BoardCard({ item, lateMinutes, onOpen, interactive = true, selected = f
             <span className="vsb-tech">
               <span className="vsb-avatar" aria-hidden="true">{initials(item.technician.name)}</span>
               <span className="vsb-tech-name">{tech}</span>
+              {bay && <span className="vsb-bay" title={t('vehicleBoard.bay', 'Bay')}> · {bay}</span>}
             </span>
           ) : (
             <span className="vsb-tech is-none">{t('vehicleBoard.no_tech', 'No technician')}</span>
