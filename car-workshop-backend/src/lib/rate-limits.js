@@ -190,6 +190,28 @@ export const publicEnquiryLimiter = rateLimit({
 });
 
 /**
+ * Online booking (routes/public-booking.js). Bookings: 10 an hour per IP, as
+ * the enquiry form. Reads (services, free times): a visitor clicks through
+ * a few days, so 120 per 10 minutes.
+ */
+export const publicBookingLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.ip,
+  handler,
+});
+export const publicBookingReadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.ip,
+  handler,
+});
+
+/**
  * Customer estimate approval link (GET /api/public/estimates/:token and its
  * per-line decide route).
  *

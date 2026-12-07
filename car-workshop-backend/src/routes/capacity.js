@@ -42,6 +42,7 @@ import {
   defaultCapacitySettings, addDays, canManageCapacity, WEEKDAYS, WEEKDAY_LABELS,
 } from '../lib/capacity.js';
 import { listLeave, parseLeave, addLeave, syncHrLeave, isDate, LEAVE_TYPES } from '../lib/technician-leave.js';
+import { getOnlineBooking, parseOnlineBooking, saveOnlineBooking, defaultOnlineBooking } from '../lib/online-booking.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -119,6 +120,31 @@ router.put('/settings', manage, async (req, res) => {
     logAudit(req.workshopId, req.user?.id, 'UPDATE', 'capacity_settings', req.workshopId, before, parsed.value).catch(() => {});
     return res.json({ success: true, message: 'Capacity settings saved', data: { settings: { ...parsed.value, configured: true } } });
   } catch (err) { return fail(res, 'save settings', err); }
+});
+
+// GET /api/capacity/online-booking — the website's services, prices and rules (lib/online-booking.js)
+router.get('/online-booking', async (req, res) => {
+  try {
+    const settings = await getOnlineBooking(req.workshopId);
+    return res.json({ success: true, data: { settings, can_manage: canManageCapacity(req.user), job_types: JOB_TYPES } });
+  } catch (err) { return fail(res, 'online booking', err); }
+});
+
+// PUT /api/capacity/online-booking — (capacity managers) any part of the settings; { reset: true } = defaults
+router.put('/online-booking', manage, async (req, res) => {
+  try {
+    const before = await getOnlineBooking(req.workshopId);
+    const body = req.body?.settings || req.body || {};
+    const base = body.reset === true ? defaultOnlineBooking((await getCapacitySettings(req.workshopId)).durations) : before;
+    const parsed = parseOnlineBooking(body.reset === true ? {} : body, base);
+    if (parsed.error) return res.status(400).json({ success: false, code: 'INVALID_SETTINGS', message: parsed.error });
+    if (parsed.value.enabled && !parsed.value.services.some(x => x.active)) {
+      return res.status(400).json({ success: false, code: 'INVALID_SETTINGS', message: 'Turn on at least one service before opening online booking.' });
+    }
+    await saveOnlineBooking(req.workshopId, parsed.value);
+    logAudit(req.workshopId, req.user?.id, 'UPDATE', 'online_booking_settings', req.workshopId, before, parsed.value).catch(() => {});
+    return res.json({ success: true, message: 'Online booking saved', data: { settings: { ...parsed.value, configured: true } } });
+  } catch (err) { return fail(res, 'save online booking', err); }
 });
 
 // GET /api/capacity/leave?from=&to=  (default: today → 60 days on)

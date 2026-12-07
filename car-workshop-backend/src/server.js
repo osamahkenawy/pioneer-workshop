@@ -69,6 +69,7 @@ import uploadsRouter from './routes/uploads.js';
 import apiV1Router from './routes/api-v1.js';
 import { apiKeyAuth } from './middleware/api-key-auth.js';
 import publicApiRouter from './routes/public-api.js';
+import publicBookingRouter from './routes/public-booking.js';
 import { publicSurveyRouter, adminSurveyRouter } from './routes/customer-survey.js';
 import { publicCareersRouter, adminCareersRouter } from './routes/careers.js';
 import { legalPublicRouter, legalAdminRouter } from './routes/legal-pages.js';
@@ -169,6 +170,12 @@ const corsOrigins = config.env === 'production'
 app.use('/api/public/enquiries', cors({
   origin: (origin, cb) => cb(null, !origin || config.publicWebOrigins.includes(origin)),
   methods: ['POST', 'OPTIONS'],
+  credentials: false,
+}));
+// Online booking from the website (routes/public-booking.js): the same origin allow-list.
+app.use('/api/public/booking', cors({
+  origin: (origin, cb) => cb(null, !origin || config.publicWebOrigins.includes(origin)),
+  methods: ['GET', 'POST', 'OPTIONS'],
   credentials: false,
 }));
 
@@ -300,6 +307,7 @@ app.use('/api/v1', apiKeyAuth, apiV1Router);
 // The customer's status link (no login). Mounted before /api/public so the
 // public API router never sees these paths.
 app.use('/api/public/service-status', publicServiceStatusRouter);
+app.use('/api/public/booking', publicBookingRouter);
 app.use('/api/public', publicApiRouter);
 // Customer feedback survey (CES / NPS / CSAT): public form + dashboard analysis
 app.use('/api/public/survey', publicSurveyRouter);

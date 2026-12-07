@@ -668,11 +668,14 @@ function SidePanel({ tab, setTab, onClose, plan, day, selected, t, dayName, onCh
         <div className="cap-seg cap-panel-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'leave'} className={tab === 'leave' ? 'on' : ''} onClick={() => setTab('leave')}>{t('capacity.tab_leave', 'Technician leave')}</button>
           <button type="button" role="tab" aria-selected={tab === 'settings'} className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>{t('capacity.tab_settings', 'Workshop settings')}</button>
+          <button type="button" role="tab" aria-selected={tab === 'booking'} className={tab === 'booking' ? 'on' : ''} onClick={() => setTab('booking')}>{t('capacity.tab_booking', 'Online booking')}</button>
         </div>
         <div className="cap-panel-body">
           {tab === 'leave'
             ? <LeavePanel plan={plan} day={day} selected={selected} t={t} dayName={dayName} onChanged={onChanged} />
-            : <SettingsPanel plan={plan} t={t} onChanged={onChanged} />}
+            : tab === 'booking'
+              ? <OnlineBookingPanel plan={plan} t={t} onChanged={onChanged} />
+              : <SettingsPanel plan={plan} t={t} onChanged={onChanged} />}
         </div>
       </aside>
     </div>
@@ -880,6 +883,97 @@ function SettingsPanel({ plan, t, onChanged }) {
       {err && <div className="cap-alert sm"><WarningCircle width={15} height={15} /> {err}</div>}
       <div className="cap-panel-foot">
         <button type="submit" className="cap-btn-primary" disabled={busy}>{busy ? t('capacity.saving', 'Saving…') : t('capacity.save_settings', 'Save settings')}</button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Online booking (backend lib/online-booking.js, /api/capacity/online-booking):
+ * the services the website offers, their price and booking length, how much
+ * notice and how far ahead. Free times come from this page's capacity.
+ */
+function OnlineBookingPanel({ plan, t, onChanged }) {
+  const types = plan.meta?.job_types || {};
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    api.get('/capacity/online-booking')
+      .then(r => { if (live) { if (r?.success) setS(r.data.settings); else setErr(r?.message || t('capacity.err_load', 'Could not load.')); } })
+      .catch(() => live && setErr(t('capacity.err_network', 'Network error — please try again.')));
+    return () => { live = false; };
+  }, [t]);
+
+  if (!s) return err ? <div className="cap-alert sm"><WarningCircle width={15} height={15} /> {err}</div> : <p className="cap-muted">{t('capacity.loading', 'Loading…')}</p>;
+
+  const set = patch => setS(prev => ({ ...prev, ...patch }));
+  const setSvc = (i, patch) => setS(prev => ({ ...prev, services: prev.services.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+  const addSvc = () => setS(prev => ({ ...prev, services: [...prev.services, { key: '', name: '', service_type: 'service', price_aed: '', price_from: true, duration_min: plan.settings?.durations?.service || 60, active: true }] }));
+  const delSvc = i => setS(prev => ({ ...prev, services: prev.services.filter((_, j) => j !== i) }));
+
+  const save = async e => {
+    e.preventDefault();
+    setErr('');
+    setBusy(true);
+    try {
+      const { configured, ...body } = s; // eslint-disable-line no-unused-vars
+      const r = await api.put('/capacity/online-booking', body);
+      if (!r?.success) { setErr(r?.message || t('capacity.err_save', 'Could not save.')); return; }
+      setS(r.data.settings);
+      onChanged(t('capacity.booking_saved', 'Online booking saved.'));
+    } catch (ex) { setErr(ex?.response?.data?.message || t('capacity.err_network', 'Network error — please try again.')); } finally { setBusy(false); }
+  };
+
+  return (
+    <form className="cap-form" onSubmit={save}>
+      <div className="cap-panel-sec">
+        <label className="cap-inline">
+          <input type="checkbox" checked={!!s.enabled} onChange={e => set({ enabled: e.target.checked })} />
+          <strong>{t('capacity.booking_on', 'Customers can book online')}</strong>
+        </label>
+        <p className="cap-muted">{t('capacity.booking_hint', 'The website shows the services below and the free times from this page (opening hours, bays, technicians, leave). Online bookings arrive in Appointments as pending, and the Service Advisors are notified.')}</p>
+        <div className="cap-row2">
+          <label className="cap-field"><span>{t('capacity.min_notice', 'Minimum notice (hours)')}</span>
+            <input className="cap-input" type="number" min="0" max="168" step="0.5" dir="ltr" value={s.min_notice_hours} onChange={e => set({ min_notice_hours: e.target.value })} /></label>
+          <label className="cap-field"><span>{t('capacity.max_days', 'Book up to (days ahead)')}</span>
+            <input className="cap-input" type="number" min="1" max="180" dir="ltr" value={s.max_days_ahead} onChange={e => set({ max_days_ahead: e.target.value })} /></label>
+        </div>
+      </div>
+
+      <div className="cap-panel-sec">
+        <h3>{t('capacity.booking_services', 'Services and prices')}</h3>
+        <p className="cap-muted">{t('capacity.price_hint', 'Price in AED; leave it blank for "Price on inspection". Tick "from" to show "From AED …".')}</p>
+        {s.services.map((x, i) => (
+          <div key={i} className="cap-panel-sec" style={{ borderTop: '1px solid var(--border, #e5e7eb)', paddingTop: 8 }}>
+            <div className="cap-row2">
+              <label className="cap-field"><span>{t('capacity.svc_name', 'Service')}</span>
+                <input className="cap-input" value={x.name} maxLength={100} required onChange={e => setSvc(i, { name: e.target.value })} /></label>
+              <label className="cap-field"><span>{t('capacity.svc_type', 'Service type')}</span>
+                <select className="cap-input" value={x.service_type} onChange={e => setSvc(i, { service_type: e.target.value })}>
+                  {Object.keys(types).map(k => <option key={k} value={k}>{t(`capacity.type_${k}`, types[k])}</option>)}
+                </select></label>
+            </div>
+            <div className="cap-row2">
+              <label className="cap-field"><span>{t('capacity.svc_price', 'Price (AED)')}</span>
+                <input className="cap-input" type="number" min="0" step="0.01" dir="ltr" value={x.price_aed ?? ''} onChange={e => setSvc(i, { price_aed: e.target.value })} /></label>
+              <label className="cap-field"><span>{t('capacity.svc_length', 'Booking length (min)')}</span>
+                <input className="cap-input" type="number" min="15" max="600" step="15" dir="ltr" value={x.duration_min} onChange={e => setSvc(i, { duration_min: e.target.value })} /></label>
+            </div>
+            <div className="cap-inline" style={{ justifyContent: 'space-between' }}>
+              <label className="cap-inline"><input type="checkbox" checked={x.price_from !== false} onChange={e => setSvc(i, { price_from: e.target.checked })} /> <span>{t('capacity.svc_from', 'Show as "from"')}</span></label>
+              <label className="cap-inline"><input type="checkbox" checked={x.active !== false} onChange={e => setSvc(i, { active: e.target.checked })} /> <span>{t('capacity.svc_active', 'Offered online')}</span></label>
+              <button type="button" className="cap-icon-btn" onClick={() => delSvc(i)} aria-label={t('capacity.svc_remove', 'Remove service')}><Trash width={15} height={15} /></button>
+            </div>
+          </div>
+        ))}
+        <button type="button" className="cap-btn-ghost" onClick={addSvc}><Plus width={14} height={14} /> {t('capacity.svc_add', 'Add service')}</button>
+      </div>
+      {err && <div className="cap-alert sm"><WarningCircle width={15} height={15} /> {err}</div>}
+      <div className="cap-panel-foot">
+        <button type="submit" className="cap-btn-primary" disabled={busy}>{busy ? t('capacity.saving', 'Saving…') : t('capacity.save_booking', 'Save online booking')}</button>
       </div>
     </form>
   );
