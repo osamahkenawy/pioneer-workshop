@@ -186,11 +186,23 @@ export async function ingestInbound({
     response: { conversation_id: conv.id, accepted: true },
   });
 
-  const m = await execute(
-    `INSERT INTO channel_messages
-       (workshop_id, conversation_id, direction, body, delivery_status, external_message_id, integration_message_id, sandbox, created_at)
-     VALUES (?,?, 'in', ?, 'received', ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
-    [workshopId, conv.id, body, clip(externalMessageId, 190), logId, sandbox ? 1 : 0, at]);
+  let m;
+  try {
+    m = await execute(
+      `INSERT INTO channel_messages
+         (workshop_id, conversation_id, direction, body, delivery_status, external_message_id, integration_message_id, sandbox, created_at)
+       VALUES (?,?, 'in', ?, 'received', ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+      [workshopId, conv.id, body, clip(externalMessageId, 190), logId, sandbox ? 1 : 0, at]);
+  } catch (err) {
+    // A concurrent retry of the same webhook got there first (unique idx_cm_ext).
+    if (err?.code === 'ER_DUP_ENTRY' && externalMessageId) {
+      const [dup] = await query(
+        'SELECT conversation_id FROM channel_messages WHERE workshop_id = ? AND external_message_id = ? LIMIT 1',
+        [workshopId, clip(externalMessageId, 190)]);
+      return { conversation: await loadConversation(workshopId, dup?.conversation_id ?? conv.id), message: null, created: false, duplicate: true };
+    }
+    throw err;
+  }
   await execute(
     `UPDATE channel_conversations
         SET last_message_at = NOW(), last_message_preview = ?, last_direction = 'in', unread_count = unread_count + 1,

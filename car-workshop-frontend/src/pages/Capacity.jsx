@@ -945,7 +945,7 @@ function OnlineBookingPanel({ plan, t, onChanged }) {
 
       <div className="cap-panel-sec">
         <h3>{t('capacity.booking_services', 'Services and prices')}</h3>
-        <p className="cap-muted">{t('capacity.price_hint', 'Price in AED; leave it blank for "Price on inspection". Tick "from" to show "From AED …".')}</p>
+        <p className="cap-muted">{t('capacity.price_hint', 'Price in AED including 5% VAT, as the customer pays it; leave it blank for "Price on inspection". Tick "from" to show "From AED …".')}</p>
         {s.services.map((x, i) => (
           <div key={i} className="cap-panel-sec" style={{ borderTop: '1px solid var(--border, #e5e7eb)', paddingTop: 8 }}>
             <div className="cap-row2">
@@ -957,7 +957,7 @@ function OnlineBookingPanel({ plan, t, onChanged }) {
                 </select></label>
             </div>
             <div className="cap-row2">
-              <label className="cap-field"><span>{t('capacity.svc_price', 'Price (AED)')}</span>
+              <label className="cap-field"><span>{t('capacity.svc_price', 'Price incl. VAT (AED)')}</span>
                 <input className="cap-input" type="number" min="0" step="0.01" dir="ltr" value={x.price_aed ?? ''} onChange={e => setSvc(i, { price_aed: e.target.value })} /></label>
               <label className="cap-field"><span>{t('capacity.svc_length', 'Booking length (min)')}</span>
                 <input className="cap-input" type="number" min="15" max="600" step="15" dir="ltr" value={x.duration_min} onChange={e => setSvc(i, { duration_min: e.target.value })} /></label>

@@ -11,6 +11,8 @@
  *   { enabled, min_notice_hours, max_days_ahead, services: [
  *       { key, name, service_type, price_aed, price_from, duration_min, active } ] }
  * price_aed null = "price on inspection"; price_from = "from AED x".
+ * price_aed is what the customer pays, including 5% VAT (UAE prices are shown
+ * VAT-inclusive); the website also gets the VAT and net amounts (WS2 2B.2.1).
  */
 import { query, execute } from './database.js';
 import { JOB_TYPES } from './intake-rules.js';
@@ -105,11 +107,21 @@ export async function saveOnlineBooking(workshopId, value) {
     [workshopId, ONLINE_BOOKING_KEY, json, json]);
 }
 
-/** What the website shows for a service's price. */
+export const VAT_RATE = 5;
+
+/** What the website shows for a service's price: VAT-inclusive, and says so. */
 export function priceLabel(s) {
   if (s.price_aed == null) return 'Price on inspection';
   const n = Number(s.price_aed).toLocaleString('en-AE', { maximumFractionDigits: 2 });
-  return s.price_from ? `From AED ${n}` : `AED ${n}`;
+  return `${s.price_from ? `From AED ${n}` : `AED ${n}`} incl. ${VAT_RATE}% VAT`;
+}
+
+/** The VAT inside a VAT-inclusive price: { vat_rate, price_incl_vat_aed, vat_aed, price_excl_vat_aed } or null. */
+export function priceBreakdown(s) {
+  if (s.price_aed == null || !Number.isFinite(Number(s.price_aed))) return null;
+  const gross = Math.round(Number(s.price_aed) * 100) / 100;
+  const net = Math.round((gross / (1 + VAT_RATE / 100)) * 100) / 100;
+  return { vat_rate: VAT_RATE, price_incl_vat_aed: gross, vat_aed: Math.round((gross - net) * 100) / 100, price_excl_vat_aed: net };
 }
 
 /** Now in the UAE: { date: 'YYYY-MM-DD', minute: minutes since midnight }. */

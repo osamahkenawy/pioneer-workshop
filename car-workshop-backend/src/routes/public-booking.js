@@ -24,7 +24,7 @@ import { notifyGroups } from '../lib/workflow.js';
 import { findCustomerByContact } from '../lib/crm-cycle.js';
 import { stripMarkup, clampText } from '../lib/sanitize.js';
 import { availableSlots, bookingCapacityCheck, addDays } from '../lib/capacity.js';
-import { getOnlineBooking, priceLabel, uaeNow } from '../lib/online-booking.js';
+import { getOnlineBooking, priceLabel, priceBreakdown, uaeNow } from '../lib/online-booking.js';
 import { publicBookingReadLimiter, publicBookingLimiter } from '../lib/rate-limits.js';
 
 const router = express.Router();
@@ -53,7 +53,7 @@ async function load(res) {
 
 const publicService = s => ({
   key: s.key, name: s.name, duration_min: s.duration_min,
-  price_aed: s.price_aed, price_from: s.price_from, price_label: priceLabel(s),
+  price_aed: s.price_aed, price_from: s.price_from, price_label: priceLabel(s), vat: priceBreakdown(s),
 });
 
 /** Free start times (HH:MM) on `date` for a booking of `dur` minutes, within the notice and window. */
