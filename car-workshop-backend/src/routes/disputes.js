@@ -46,6 +46,7 @@ import { Router } from 'express';
 import { query, execute } from '../lib/database.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { clampText } from '../lib/sanitize.js';
+import { logAudit } from '../lib/audit.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -56,6 +57,38 @@ const OUTCOMES = ['pending', 'refund_due', 'charge_correct', 'partial_refund', '
 const AUTHORITY_LEVELS = ['advisor', 'manager', 'senior'];
 const SEVERITIES = ['S1', 'S2', 'S3'];
 const ROOT_CAUSE_CATEGORIES = ['method', 'machine', 'material', 'manpower', 'measurement', 'environment'];
+const CONFIRM_CHANNELS = ['in_person', 'phone', 'email', 'whatsapp', 'portal', 'letter', 'signed_link'];
+
+// WS2 2B.4.3: an S1 or repeat complaint needs a root cause, its category and the
+// corrective action before it can be resolved or closed. Returns the missing fields.
+function rootCauseGaps(c) {
+  if (!(c.severity === 'S1' || Number(c.is_repeat) === 1)) return [];
+  const gaps = [];
+  if (!String(c.root_cause || '').trim()) gaps.push('root_cause');
+  if (!c.root_cause_category) gaps.push('root_cause_category');
+  if (!String(c.corrective_action || '').trim()) gaps.push('corrective_action');
+  return gaps;
+}
+function rootCauseRefusal(res, gaps, verb) {
+  return res.status(422).json({
+    success: false, code: 'ROOT_CAUSE_REQUIRED',
+    message: `An S1 or repeat complaint needs its root cause, root cause category and corrective action before it can be ${verb}.`,
+    errors: gaps.map(field => ({ field, message: 'Required for S1 and repeat complaints' })),
+  });
+}
+
+// WS2 2B.4.4: every change to a complaint goes to audit_logs with before and after.
+function audit(req, action, id, before, after) {
+  return logAudit({
+    workshopId: req.workshopId, userId: req.user?.id || null, action: `dispute.${action}`,
+    entityType: 'dispute', entityId: id, oldValue: before || null, newValue: after || null,
+    ip: req.ip, userAgent: req.headers?.['user-agent'],
+  });
+}
+async function loadCase(id, workshopId) {
+  const [row] = await query('SELECT * FROM disputes WHERE id = ? AND workshop_id = ?', [id, workshopId]);
+  return row || null;
+}
 
 // Working-day SLA by severity, and who owns it by default (Tier 1/2/3 from
 // the policy map onto the authority_level enum this schema already had).
@@ -344,6 +377,7 @@ router.post('/', async (req, res) => {
     );
 
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [result.insertId]);
+    audit(req, 'created', result.insertId, null, row);
     return res.status(201).json({ success: true, data: row });
   } catch (err) {
     console.error('[disputes] create error:', err.message);
@@ -361,6 +395,36 @@ router.patch('/:id', async (req, res) => {
     const sets = [];
     const params = [];
     const has = k => Object.prototype.hasOwnProperty.call(b, k);
+
+    const before = await loadCase(id, req.workshopId);
+    if (!before) return res.status(404).json({ success: false, message: 'Complaint not found' });
+    const done = ['resolved', 'closed'].includes(before.status);
+
+    // Resolving and closing have their own endpoints with their own checks;
+    // a plain edit must not be a way round them.
+    if (has('status') && ['resolved', 'closed'].includes(b.status) && b.status !== before.status) {
+      return res.status(409).json({ success: false, code: 'USE_STATUS_ENDPOINT',
+        message: `Use the ${b.status === 'resolved' ? 'Resolve' : 'Close'} action to ${b.status === 'resolved' ? 'resolve' : 'close'} a complaint.` });
+    }
+    if (before.status === 'closed' && has('status') && b.status !== 'closed') {
+      return res.status(409).json({ success: false, message: 'A closed complaint cannot be reopened by editing it.' });
+    }
+    // A repeat complaint is S1 by rule and stays S1.
+    if (has('severity') && Number(before.is_repeat) === 1 && b.severity !== 'S1') {
+      return res.status(422).json({ success: false, code: 'REPEAT_IS_S1',
+        message: 'A repeat complaint is S1 and its severity cannot be lowered.' });
+    }
+    // Once resolved, the root cause and corrective action of an S1 or repeat case cannot be wiped.
+    if (done) {
+      const after = { ...before };
+      for (const k of ['root_cause', 'root_cause_category', 'corrective_action']) if (has(k)) after[k] = b[k];
+      if (has('severity') && SEVERITIES.includes(b.severity)) after.severity = b.severity;
+      const gaps = rootCauseGaps(after);
+      if (gaps.length && !rootCauseGaps(before).length) return rootCauseRefusal(res, gaps, 'left resolved');
+      if (before.severity === 'S1' && after.severity !== 'S1') {
+        return res.status(409).json({ success: false, message: 'Severity cannot be lowered once an S1 complaint is resolved.' });
+      }
+    }
 
     if (has('reason') && String(b.reason).trim()) { sets.push('reason = ?'); params.push(clampText(b.reason, 5000)); }
     if (has('amount')) { sets.push('amount = ?'); params.push(b.amount != null && b.amount !== '' ? Number(b.amount) : 0); }
@@ -406,6 +470,7 @@ router.patch('/:id', async (req, res) => {
     if (!result.affectedRows) return res.status(404).json({ success: false, message: 'Complaint not found' });
 
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'updated', id, before, row);
     return res.json({ success: true, data: row });
   } catch (err) {
     console.error('[disputes] update error:', err.message);
@@ -419,6 +484,7 @@ router.patch('/:id', async (req, res) => {
 router.post('/:id/acknowledge', async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const before = await loadCase(id, req.workshopId);
     const result = await execute(
       `UPDATE disputes SET acknowledged_at = COALESCE(acknowledged_at, NOW())
         WHERE id = ? AND workshop_id = ?`,
@@ -426,6 +492,7 @@ router.post('/:id/acknowledge', async (req, res) => {
     );
     if (!result.affectedRows) return res.status(404).json({ success: false, message: 'Complaint not found' });
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'acknowledged', id, before, row);
     return res.json({ success: true, data: row, message: 'Acknowledged.' });
   } catch (err) {
     console.error('[disputes] acknowledge error:', err.message);
@@ -447,14 +514,16 @@ router.post('/:id/resolve', async (req, res) => {
     const b = req.body || {};
     const outcome = OUTCOMES.includes(b.outcome) ? b.outcome : 'pending';
 
-    const [existing] = await query('SELECT severity FROM disputes WHERE id = ? AND workshop_id = ?', [id, req.workshopId]);
+    const existing = await loadCase(id, req.workshopId);
     if (!existing) return res.status(404).json({ success: false, message: 'Complaint not found' });
-    if (existing.severity === 'S1' && !String(b.root_cause || '').trim()) {
-      return res.status(422).json({
-        success: false, message: 'Root cause is required for an S1 complaint before it can be resolved',
-        errors: [{ field: 'root_cause', message: 'Required for S1' }],
-      });
-    }
+    // What the case will hold after this request: new values where given, else the stored ones.
+    const gaps = rootCauseGaps({
+      ...existing,
+      root_cause: String(b.root_cause || '').trim() ? b.root_cause : existing.root_cause,
+      root_cause_category: ROOT_CAUSE_CATEGORIES.includes(b.root_cause_category) ? b.root_cause_category : existing.root_cause_category,
+      corrective_action: String(b.corrective_action || '').trim() ? b.corrective_action : existing.corrective_action,
+    });
+    if (gaps.length) return rootCauseRefusal(res, gaps, 'resolved');
 
     const result = await execute(
       `UPDATE disputes
@@ -487,6 +556,7 @@ router.post('/:id/resolve', async (req, res) => {
       });
     }
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'resolved', id, existing, row);
     return res.json({ success: true, data: row, message: 'Marked resolved.' });
   } catch (err) {
     console.error('[disputes] resolve error:', err.message);
@@ -500,6 +570,7 @@ router.post('/:id/resolve', async (req, res) => {
 router.post('/:id/communicate', async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const before = await loadCase(id, req.workshopId);
     const result = await execute(
       `UPDATE disputes SET outcome_communicated_at = COALESCE(outcome_communicated_at, NOW())
         WHERE id = ? AND workshop_id = ? AND status IN ('resolved','closed')`,
@@ -511,6 +582,7 @@ router.post('/:id/communicate', async (req, res) => {
       });
     }
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'outcome_communicated', id, before, row);
     return res.json({ success: true, data: row, message: 'Recorded as communicated.' });
   } catch (err) {
     console.error('[disputes] communicate error:', err.message);
@@ -526,10 +598,21 @@ router.post('/:id/communicate', async (req, res) => {
 router.post('/:id/confirm', async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const b = req.body || {};
+    const before = await loadCase(id, req.workshopId);
+    if (!before) return res.status(404).json({ success: false, message: 'Complaint not found' });
+    // Record how the customer confirmed and who recorded it (WS2 2B.4.4). The
+    // channel defaults to the channel the complaint came in on.
+    const via = CONFIRM_CHANNELS.includes(b.via) ? b.via
+      : (CONFIRM_CHANNELS.includes(before.intake_channel) ? before.intake_channel : 'in_person');
+    const name = b.customer_name ? clampText(String(b.customer_name), 150) : null;
     const result = await execute(
-      `UPDATE disputes SET customer_confirmed_at = COALESCE(customer_confirmed_at, NOW())
+      `UPDATE disputes SET customer_confirmed_at = COALESCE(customer_confirmed_at, NOW()),
+              customer_confirmed_by = COALESCE(customer_confirmed_by, ?),
+              customer_confirmed_via = COALESCE(customer_confirmed_via, ?),
+              customer_confirmed_name = COALESCE(customer_confirmed_name, ?)
         WHERE id = ? AND workshop_id = ? AND status = 'resolved'`,
-      [id, req.workshopId]
+      [req.user?.id || null, via, name, id, req.workshopId]
     );
     if (!result.affectedRows) {
       return res.status(409).json({
@@ -537,6 +620,7 @@ router.post('/:id/confirm', async (req, res) => {
       });
     }
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'customer_confirmed', id, before, row);
     return res.json({ success: true, data: row, message: 'Customer confirmation recorded.' });
   } catch (err) {
     console.error('[disputes] confirm error:', err.message);
@@ -560,12 +644,14 @@ router.post('/:id/escalate', async (req, res) => {
     );
     if (!existing) return res.status(404).json({ success: false, message: 'Complaint not found' });
     const nextTier = NEXT_TIER[existing.authority_level] || 'senior';
+    const before = await loadCase(id, req.workshopId);
 
     await execute(
       `UPDATE disputes SET authority_level = ?, escalated_at = NOW() WHERE id = ? AND workshop_id = ?`,
       [nextTier, id, req.workshopId]
     );
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'escalated', id, before, row);
     return res.json({ success: true, data: row, message: `Escalated to ${nextTier}.` });
   } catch (err) {
     console.error('[disputes] escalate error:', err.message);
@@ -575,10 +661,7 @@ router.post('/:id/escalate', async (req, res) => {
 router.post('/:id/close', async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const [existing] = await query(
-      'SELECT status, severity, root_cause, customer_confirmed_at FROM disputes WHERE id = ? AND workshop_id = ?',
-      [id, req.workshopId]
-    );
+    const existing = await loadCase(id, req.workshopId);
     if (!existing) return res.status(404).json({ success: false, message: 'Complaint not found' });
     if (existing.status !== 'resolved') {
       return res.status(409).json({ success: false, message: 'Only a resolved complaint can be closed' });
@@ -589,12 +672,8 @@ router.post('/:id/close', async (req, res) => {
         message: 'The customer needs to confirm the outcome before this can be closed',
       });
     }
-    if (existing.severity === 'S1' && !String(existing.root_cause || '').trim()) {
-      return res.status(422).json({
-        success: false,
-        message: 'Root cause is required for an S1 complaint before it can be closed',
-      });
-    }
+    const closeGaps = rootCauseGaps(existing);
+    if (closeGaps.length) return rootCauseRefusal(res, closeGaps, 'closed');
 
     const result = await execute(
       `UPDATE disputes SET status = 'closed'
@@ -607,10 +686,55 @@ router.post('/:id/close', async (req, res) => {
       });
     }
     const [row] = await query('SELECT * FROM disputes WHERE id = ?', [id]);
+    audit(req, 'closed', id, existing, row);
     return res.json({ success: true, data: row, message: 'Closed.' });
   } catch (err) {
     console.error('[disputes] close error:', err.message);
     return res.status(500).json({ success: false, message: 'Failed to close the complaint' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════
+   GET /:id/audit — the complaint's audit trail, with before and after
+   values (WS2 2B.4.4). ?format=csv downloads it.
+   ═══════════════════════════════════════════════════════════ */
+router.get('/:id/audit', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const kase = await loadCase(id, req.workshopId);
+    if (!kase) return res.status(404).json({ success: false, message: 'Complaint not found' });
+    const rows = await query(
+      `SELECT a.created_at, a.action, a.user_id, u.full_name AS user_name, a.old_value, a.new_value
+         FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.workshop_id = ? AND a.entity_type = 'dispute' AND a.entity_id = ?
+        ORDER BY a.created_at, a.id`, [req.workshopId, id]);
+    const parse = v => { if (v == null) return null; if (typeof v === 'object') return v; try { return JSON.parse(v); } catch { return v; } };
+    const entries = rows.map(r => {
+      const before = parse(r.old_value) || {};
+      const after = parse(r.new_value) || {};
+      const changes = [];
+      for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (['updated_at'].includes(k)) continue;
+        const b = before[k] ?? null, a = after[k] ?? null;
+        if (JSON.stringify(b) !== JSON.stringify(a)) changes.push({ field: k, before: b, after: a });
+      }
+      return { at: r.created_at, action: r.action, user_id: r.user_id, user_name: r.user_name, changes };
+    });
+    if (req.query.format === 'csv') {
+      const esc = v => { const s = v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const lines = [['at', 'action', 'user', 'field', 'before', 'after'].join(',')];
+      for (const e of entries) {
+        const list = e.changes.length ? e.changes : [{ field: '', before: '', after: '' }];
+        for (const c of list) lines.push([e.at, e.action, e.user_name || e.user_id || '', c.field, c.before, c.after].map(esc).join(','));
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${String(kase.case_number || 'complaint-' + id).replace(/[^A-Za-z0-9_-]/g, '')}-audit.csv"`);
+      return res.send(lines.join('\n'));
+    }
+    return res.json({ success: true, data: entries });
+  } catch (err) {
+    console.error('[disputes] audit error:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to load the audit trail' });
   }
 });
 

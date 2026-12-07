@@ -26,6 +26,7 @@ import express from 'express';
 import { query } from '../lib/database.js';
 import { inspectionLinkLimiter } from '../lib/rate-limits.js';
 import { jobTypesFor, jobTypeLabelFor } from '../lib/intake-rules.js';
+import { publicLinkExpired, PUBLIC_LINK_TTL_DAYS } from '../lib/tokens.js';
 
 const router = express.Router();
 router.use(inspectionLinkLimiter);
@@ -34,7 +35,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
 
 const REPORT_SELECT = `
   SELECT ti.id, ti.workshop_id, ti.work_order_id, ti.status, ti.service_lines, ti.completed_at, ti.inspection_method,
-         wo.work_order_number, wo.status AS wo_status,
+         wo.work_order_number, wo.status AS wo_status, wo.completed_at AS wo_completed_at, wo.cancelled_at AS wo_cancelled_at,
          v.make, v.model, v.year, v.plate_number, v.vin,
          w.name AS workshop_name, w.phone AS workshop_phone, w.logo_url AS workshop_logo, w.settings AS workshop_settings
     FROM technical_inspections ti
@@ -103,6 +104,9 @@ router.get('/:token', async (req, res) => {
     const token = req.params.token;
     const [row] = TOKEN_RE.test(token || '') ? await query(`${REPORT_SELECT} WHERE ti.share_token = ?`, [token]) : [];
     if (!row) return res.status(404).json({ success: false, message: 'This link is not valid.' });
+    if (publicLinkExpired({ status: row.wo_status, completed_at: row.wo_completed_at, cancelled_at: row.wo_cancelled_at })) {
+      return res.status(410).json({ success: false, code: 'LINK_EXPIRED', message: `This link has expired: it closes ${PUBLIC_LINK_TTL_DAYS} days after the job is finished. Please contact the workshop.` });
+    }
     if (row.wo_status === 'cancelled') {
       return res.status(410).json({ success: false, code: 'CANCELLED', message: 'This job was cancelled, so the report is no longer available here. Please contact the workshop.' });
     }

@@ -534,6 +534,31 @@ router.patch('/requisition-items/:id', async (req, res) => {
 
     if (availability === 'available') {
       const unitCost = req.body?.unit_cost != null && req.body.unit_cost !== '' ? Math.max(0, Number(req.body.unit_cost) || 0) : (item.unit_cost ?? 0);
+      // A part held in stock must leave stock when it is issued. Take it from the first
+      // location that has enough, atomically; a part that is not stocked is issued as before.
+      if (item.part_number) {
+        const qty = Number(item.quantity_requested) || 0;
+        const stocked = await query(
+          'SELECT location_id, quantity_on_hand FROM inventory_stock WHERE workshop_id = ? AND part_number = ? ORDER BY quantity_on_hand DESC',
+          [req.workshopId, item.part_number]);
+        if (stocked.length && qty > 0) {
+          let taken = false;
+          for (const loc of stocked) {
+            const u = await execute(
+              `UPDATE inventory_stock SET quantity_on_hand = quantity_on_hand - ?
+                WHERE workshop_id = ? AND location_id = ? AND part_number = ? AND quantity_on_hand >= ?`,
+              [qty, req.workshopId, loc.location_id, item.part_number, qty]);
+            if (u.affectedRows) { taken = true; break; }
+          }
+          if (!taken) {
+            const onHand = stocked.reduce((t, l) => t + Number(l.quantity_on_hand || 0), 0);
+            return res.status(409).json({
+              success: false, code: 'INSUFFICIENT_STOCK',
+              message: `Only ${onHand} of ${item.part_number} in stock (${qty} needed at one location). Mark it not available with an expected date, or receive stock first.`,
+            });
+          }
+        }
+      }
       const issueNumber = `MI-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 900) + 100}`;
       const r = await execute(
         `INSERT INTO material_issues (workshop_id, issue_number, requisition_id, job_card_id, issued_by, issue_type, notes)

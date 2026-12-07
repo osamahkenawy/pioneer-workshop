@@ -10,7 +10,7 @@
  * ═══════════════════════════════════════════════════════════════
  */
 import express from 'express';
-import { query, execute } from '../lib/database.js';
+import pool, { query, execute } from '../lib/database.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { logAudit } from '../lib/audit.js';
 
@@ -269,14 +269,29 @@ router.post('/requisitions', async (req, res) => {
 // POST /api/inventory/issues — issue parts from stores
 // issue_type: standard | consumable_bulk | paint_bulk
 router.post('/issues', async (req, res) => {
-  try {
-    const { requisition_id, job_card_id, issue_type = 'standard', items = [], notes, location_id } = req.body;
-    if (!job_card_id || !items.length) {
-      return res.status(400).json({ success: false, message: 'job_card_id and items required' });
+  const { requisition_id, job_card_id, issue_type = 'standard', items = [], notes, location_id } = req.body;
+  if (!job_card_id || !Array.isArray(items) || !items.length) {
+    return res.status(400).json({ success: false, message: 'job_card_id and items required' });
+  }
+  for (const item of items) {
+    const q = parseFloat(item.quantity);
+    if (!Number.isFinite(q) || q <= 0) {
+      return res.status(400).json({ success: false, message: `Invalid quantity for ${item.part_number || item.description || 'an item'}` });
     }
+  }
+
+  let conn;
+  try {
+    // The job card must belong to this workshop.
+    const [jc] = await query('SELECT id FROM job_cards WHERE id = ? AND workshop_id = ?', [job_card_id, req.workshopId]);
+    if (!jc) return res.status(404).json({ success: false, message: 'Job card not found' });
+
+    // Stock movement, issue lines and WIP postings commit together or not at all.
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
 
     const issue_number = genNumber('MI');
-    const issueResult = await execute(
+    const [issueResult] = await conn.query(
       `INSERT INTO material_issues (workshop_id, issue_number, requisition_id, job_card_id, issued_by, issue_type, notes)
        VALUES (?,?,?,?,?,?,?)`,
       [req.workshopId, issue_number, requisition_id || null, job_card_id, req.user?.id, issue_type, notes || null]
@@ -287,31 +302,41 @@ router.post('/issues', async (req, res) => {
       const qty = parseFloat(item.quantity);
       let unit_cost = parseFloat(item.unit_cost || 0);
 
-      // Deduct from stock using AVCO (req 88)
-      if (location_id) {
-        const [stock] = await query(
-          'SELECT avg_cost, quantity_on_hand FROM inventory_stock WHERE location_id = ? AND part_number = ? AND workshop_id = ?',
+      // Deduct from stock using AVCO (req 88). A stocked part can only be issued
+      // if enough is on hand; previously a short line was issued without leaving stock.
+      if (location_id && item.part_number) {
+        const [[stock]] = await conn.query(
+          `SELECT avg_cost, quantity_on_hand FROM inventory_stock
+            WHERE location_id = ? AND part_number = ? AND workshop_id = ? FOR UPDATE`,
           [location_id, item.part_number, req.workshopId]
         );
         if (stock) {
-          unit_cost = parseFloat(stock.avg_cost);
-          if (parseFloat(stock.quantity_on_hand) >= qty) {
-            await execute(
-              'UPDATE inventory_stock SET quantity_on_hand = quantity_on_hand - ? WHERE location_id = ? AND part_number = ?',
-              [qty, location_id, item.part_number]
-            );
+          const onHand = parseFloat(stock.quantity_on_hand);
+          if (onHand < qty) {
+            await conn.rollback();
+            return res.status(409).json({
+              success: false, code: 'INSUFFICIENT_STOCK',
+              message: `Not enough stock for ${item.part_number}: ${onHand} on hand, ${qty} requested.`,
+              part_number: item.part_number, on_hand: onHand, requested: qty,
+            });
           }
+          unit_cost = parseFloat(stock.avg_cost);
+          await conn.query(
+            `UPDATE inventory_stock SET quantity_on_hand = quantity_on_hand - ?
+              WHERE location_id = ? AND part_number = ? AND workshop_id = ?`,
+            [qty, location_id, item.part_number, req.workshopId]
+          );
         }
       }
 
-      await execute(
+      await conn.query(
         'INSERT INTO material_issue_items (issue_id, part_number, description, quantity, unit_cost) VALUES (?,?,?,?,?)',
         [issueId, item.part_number || null, item.description, qty, unit_cost]
       );
 
       // Update requisition item issued quantity
       if (requisition_id && item.part_number) {
-        await execute(
+        await conn.query(
           `UPDATE material_requisition_items SET quantity_issued = quantity_issued + ?,
            status = CASE WHEN quantity_issued + ? >= quantity_requested THEN 'issued' ELSE 'partially_issued' END
            WHERE requisition_id = ? AND part_number = ?`,
@@ -322,7 +347,7 @@ router.post('/issues', async (req, res) => {
       // Add WIP cost posting (req 100)
       const lineCost = parseFloat((qty * unit_cost).toFixed(2));
       if (lineCost > 0) {
-        await execute(
+        await conn.query(
           `INSERT INTO wip_ledger (workshop_id, job_card_id, entry_type, amount, description, posted_by)
            VALUES (?, ?, 'parts_charge', ?, ?, ?)`,
           [req.workshopId, job_card_id, lineCost, `Parts: ${item.description}`, req.user?.id]
@@ -332,30 +357,34 @@ router.post('/issues', async (req, res) => {
 
     // Update requisition status
     if (requisition_id) {
-      const reqItems = await query(
+      const [reqItems] = await conn.query(
         'SELECT status FROM material_requisition_items WHERE requisition_id = ?',
         [requisition_id]
       );
       const allIssued = reqItems.every(i => i.status === 'issued');
       const anyIssued = reqItems.some(i => ['issued','partially_issued'].includes(i.status));
-      await execute(
-        'UPDATE material_requisitions SET status = ? WHERE id = ?',
-        [allIssued ? 'issued' : (anyIssued ? 'partially_issued' : 'pending'), requisition_id]
+      await conn.query(
+        'UPDATE material_requisitions SET status = ? WHERE id = ? AND workshop_id = ?',
+        [allIssued ? 'issued' : (anyIssued ? 'partially_issued' : 'pending'), requisition_id, req.workshopId]
       );
     }
 
     // Update job card to parts_issued
-    await execute(
+    await conn.query(
       `UPDATE job_cards SET status = 'parts_issued'
        WHERE id = ? AND workshop_id = ? AND status IN ('open','parts_requested')`,
       [job_card_id, req.workshopId]
     );
 
+    await conn.commit();
     await logAudit(req.workshopId, req.user?.id, 'ISSUE', 'material_issues', issueId, null, { issue_number, issue_type });
     res.status(201).json({ success: true, issueId, issue_number });
   } catch (err) {
+    if (conn) { try { await conn.rollback(); } catch { /* ignore */ } }
     console.error('POST /inventory/issues error:', err);
     res.status(500).json({ success: false, message: 'Failed to create issue' });
+  } finally {
+    if (conn) conn.release();
   }
 });
 

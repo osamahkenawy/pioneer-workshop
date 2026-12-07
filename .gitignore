@@ -26,3 +26,7 @@ uploads/*
 car-workshop-backend/scripts/data/.seed-complaints-ids.json
 # Uploaded inspection forms (customer details) — never committed
 private-uploads/
+
+# Database dumps contain customer data
+backup_*.sql
+*.sql.gz

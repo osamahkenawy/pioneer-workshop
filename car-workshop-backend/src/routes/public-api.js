@@ -201,8 +201,9 @@ router.post('/start-trial', publicSignupGate, provisioningLimiter, async (req, r
     const workshopId = workshopResult.insertId;
 
     // ── 2. Create Admin User ──
-    const adminPassword = password || 'Admin@123';
-    const hash = await bcrypt.hash(adminPassword, 10);
+    // No fixed fallback password: generate a random one, emailed to the owner below.
+    const adminPassword = password || crypto.randomBytes(12).toString('base64url');
+    const hash = await bcrypt.hash(adminPassword, 12);
     const adminUsername = email; // use email as username for simplicity
     const fullName = [firstName, lastName].filter(Boolean).join(' ');
 

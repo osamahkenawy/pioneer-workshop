@@ -43,3 +43,28 @@ export function fileSuffix() {
 }
 
 export default serviceStatusToken;
+
+/**
+ * How long a customer's no-login link stays open after the job is finished
+ * (completed or cancelled). While the job is live the link always works.
+ * WS2 2A.2.4: these links used to be valid forever. Override with
+ * PUBLIC_LINK_TTL_DAYS (1-365); default 30 days.
+ */
+export const PUBLIC_LINK_TTL_DAYS = (() => {
+  const n = Number(process.env.PUBLIC_LINK_TTL_DAYS);
+  return Number.isFinite(n) && n >= 1 && n <= 365 ? Math.floor(n) : 30;
+})();
+
+/**
+ * True when a work order's public links have expired: the job finished more than
+ * PUBLIC_LINK_TTL_DAYS ago. Takes the row's status, completed_at and cancelled_at.
+ */
+export function publicLinkExpired(wo, now = Date.now()) {
+  if (!wo) return false;
+  const ended = wo.status === 'completed' ? wo.completed_at
+    : wo.status === 'cancelled' ? wo.cancelled_at : null;
+  if (!ended) return false;
+  const t = Date.parse(String(ended).replace(' ', 'T'));
+  if (Number.isNaN(t)) return false;
+  return now - t > PUBLIC_LINK_TTL_DAYS * 24 * 60 * 60 * 1000;
+}

@@ -45,6 +45,7 @@ const NEEDED = [
   ['20261127_feedback.sql', { column: ['service_estimates', 'terms_accepted_at'] }],
   ['20261127_feedback.sql', { column: ['invoices', 'approval_token'] }],
   ['20261127_feedback.sql', { column: ['gate_passes', 'issued_by'] }],
+  ['20261207_complaint_confirmation.sql', { column: ['disputes', 'customer_confirmed_via'] }],
 ];
 
 /** The missing items, as "file: what" lines (empty when the database is up to date). */

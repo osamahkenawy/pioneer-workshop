@@ -26,6 +26,7 @@ import { openJobCardIfReady } from '../lib/physical-inspection.js';
 import { saveBase64Signature } from './uploads.js';
 import { DAMAGE_CODES, readDocs, readPhotos, sendDocument, signatureError, cleanName } from './vehicle-inspections.js';
 import { IMAGE_COORD, damageCodeOf } from '../lib/inspection-marks.js';
+import { publicLinkExpired, PUBLIC_LINK_TTL_DAYS } from '../lib/tokens.js';
 
 const router = express.Router();
 router.use(inspectionLinkLimiter);
@@ -40,7 +41,7 @@ export const photosOf = row => (row.entry_mode === 'document' ? [] : readPhotos(
 
 async function loadByToken(token, res) {
   const [row] = TOKEN_RE.test(token || '') ? await query(
-    `SELECT vi.*, wo.work_order_number, wo.status AS wo_status,
+    `SELECT vi.*, wo.work_order_number, wo.status AS wo_status, wo.completed_at AS wo_completed_at, wo.cancelled_at AS wo_cancelled_at,
             COALESCE(NULLIF(TRIM(c.full_name), ''), NULLIF(TRIM(wo.customer_name), '')) AS customer_display_name,
             w.name AS workshop_name, w.phone AS workshop_phone, w.logo_url AS workshop_logo, w.settings AS workshop_settings
        FROM vehicle_inspections vi
@@ -51,6 +52,11 @@ async function loadByToken(token, res) {
     [token]
   ) : [];
   if (!row) { res.status(404).json({ success: false, message: 'This link is not valid.' }); return null; }
+  // The link closes PUBLIC_LINK_TTL_DAYS after the job is finished (WS2 2A.2.4).
+  if (publicLinkExpired({ status: row.wo_status, completed_at: row.wo_completed_at, cancelled_at: row.wo_cancelled_at })) {
+    res.status(410).json({ success: false, code: 'LINK_EXPIRED', message: `This link has expired: it closes ${PUBLIC_LINK_TTL_DAYS} days after the job is finished. Please contact the workshop.` });
+    return null;
+  }
   if (row.wo_status === 'cancelled') {
     res.status(410).json({ success: false, code: 'CANCELLED', message: 'This job was cancelled, so the inspection is no longer available here. Please contact the workshop.' });
     return null;

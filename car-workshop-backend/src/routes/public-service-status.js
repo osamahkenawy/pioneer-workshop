@@ -19,11 +19,22 @@
 import express from 'express';
 import { publicTrackingLimiter } from '../lib/rate-limits.js';
 import { buildCustomerStatus } from '../lib/customer-status.js';
+import { query } from '../lib/database.js';
+import { publicLinkExpired, PUBLIC_LINK_TTL_DAYS } from '../lib/tokens.js';
 
 const router = express.Router();
 
 router.get('/:token', publicTrackingLimiter, async (req, res) => {
   try {
+    // The link closes PUBLIC_LINK_TTL_DAYS after the job is finished (WS2 2A.2.4).
+    const [wo] = await query(
+      'SELECT status, completed_at, cancelled_at FROM work_orders WHERE service_status_token = ? LIMIT 1',
+      [String(req.params.token || '').trim()]);
+    if (wo && publicLinkExpired(wo)) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(410).json({ success: false, code: 'LINK_EXPIRED',
+        message: `This link has expired: it closes ${PUBLIC_LINK_TTL_DAYS} days after the job is finished. Please contact the workshop.` });
+    }
     const data = await buildCustomerStatus({ token: req.params.token });
     if (!data) {
       return res.status(404).json({ success: false, code: 'NOT_FOUND', message: "We couldn't find this job. Check the link or call us." });

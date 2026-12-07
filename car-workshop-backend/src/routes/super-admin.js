@@ -1,5 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query, execute } from '../lib/database.js';
 import { config } from '../config.js';
@@ -7,6 +8,16 @@ import { sendNotificationEmail, sendEmail, getLogoCidAttachment, buildEmailTempl
 import { superAdminLoginLimiter } from '../lib/rate-limits.js';
 
 const router = express.Router();
+
+// 16 characters with upper, lower, digit and symbol, from a CSPRNG.
+function generateInitialPassword() {
+  const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789', '!@#$%*?'];
+  const all = sets.join('');
+  const chars = sets.map((s) => s[crypto.randomInt(s.length)]);
+  while (chars.length < 16) chars.push(all[crypto.randomInt(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  return chars.join('');
+}
 
 // Default modules every workshop gets when none are explicitly configured
 const DEFAULT_MODULE_IDS = [
@@ -1498,7 +1509,9 @@ router.post('/workshops', verifySuperAdmin, async (req, res) => {
 
     // Create default admin user for the workshop (unique username/email per workshop)
     const adminUsername = `admin_${workshopSlug}`;
-    const adminHash = await bcrypt.hash('Admin@123', 10);
+    // A random one-time password per workshop (was a fixed 'Admin@123' shared by every workshop).
+    const adminPassword = generateInitialPassword();
+    const adminHash = await bcrypt.hash(adminPassword, 12);
     await execute(
       `INSERT INTO users (workshop_id, full_name, username, email, password, role, is_active, is_owner) VALUES (?, ?, ?, ?, ?, 'admin', TRUE, TRUE)`,
       [workshopId, `${name} Admin`, adminUsername, email, adminHash]
@@ -1534,7 +1547,7 @@ router.post('/workshops', verifySuperAdmin, async (req, res) => {
             </tr>
             <tr style="background:#f8fafc;">
               <td style="padding:10px 16px;font-weight:600;color:#475569;font-size:13px;border-bottom:1px solid #e2e8f0;">Password</td>
-              <td style="padding:10px 16px;color:#111827;font-size:14px;font-family:'Courier New',monospace;border-bottom:1px solid #e2e8f0;">Admin@123</td>
+              <td style="padding:10px 16px;color:#111827;font-size:14px;font-family:'Courier New',monospace;border-bottom:1px solid #e2e8f0;">${adminPassword}</td>
             </tr>
             <tr>
               <td style="padding:10px 16px;font-weight:600;color:#475569;font-size:13px;">Plan</td>
@@ -1557,7 +1570,7 @@ router.post('/workshops', verifySuperAdmin, async (req, res) => {
       }
     }
 
-    res.status(201).json({ workshop: newWorkshop[0], defaultPassword: 'Admin@123' });
+    res.status(201).json({ workshop: newWorkshop[0], defaultPassword: adminPassword });
   } catch (error) {
     console.error('Create workshop error:', error);
     res.status(500).json({ error: 'Failed to create workshop' });
