@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { config } from '../config.js';
 import { query } from './database.js';
@@ -133,7 +134,10 @@ function getDefaultPioneerLogo() {
  *   - attachment = Nodemailer attachment object to include in the email
  */
 function getLogoCidAttachment() {
-  const logoPath = path.resolve(__dirname, '../../uploads/logos/email/pioneer-logo.png');
+  // uploads/ is server data, not in git, so it may be empty on a fresh server:
+  // fall back to the copy kept with the code (assets/brand), or the email fails.
+  const uploaded = path.resolve(__dirname, '../../uploads/logos/email/pioneer-logo.png');
+  const logoPath = fs.existsSync(uploaded) ? uploaded : path.resolve(__dirname, '../../assets/brand/pioneer-logo.png');
   return {
     src: 'cid:pioneer-logo',
     attachment: {
