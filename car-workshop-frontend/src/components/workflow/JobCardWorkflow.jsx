@@ -964,6 +964,14 @@ function TechInspectionBody({ data, t, closed, mayInspect, busy, onStart, onOpen
           )}
         </div>
       )}
+      {/* The digital inspection (WS2 2A.4): checklist, photos and video, the customer's decision per item */}
+      {(ready || ti) && (
+        <div className="wf-row">
+          <Link className="wf-btn ghost" to={`/work-orders/${data.work_order.id}/digital-inspection`}>
+            <Search width={15} height={15} /> {t('workflow.dvi_open', 'Vehicle health check (photos, customer approval)')}
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

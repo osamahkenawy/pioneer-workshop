@@ -55,6 +55,8 @@ export const SHELL_GROUPS = [
         // The technical inspections still being written (Step 4)
         { path: '/technical-reports', query: 'status=draft', label: L('shell.nav.technical_inspection', 'Technical inspection') },
         '/technical-reports',
+        // The digital inspection's checklists (WS2 2A.4.1)
+        '/inspection-templates',
         '/estimates',
         '/fleet-intake',
         '/warranty-claims',

@@ -97,6 +97,8 @@ import publicServiceStatusRouter from './routes/public-service-status.js';
 import jobCardsRouter from './routes/job-cards.js';
 import workflowRouter from './routes/workflow.js';
 import technicalInspectionsRouter from './routes/technical-inspections.js';
+import dviRouter from './routes/dvi.js';
+import publicDviRouter from './routes/public-dvi.js';
 import vehicleBoardRouter from './routes/vehicle-board.js';
 import teamLeaderRouter from './routes/team-leader.js';
 import jobTasksRouter from './routes/job-tasks.js';
@@ -353,12 +355,15 @@ app.use('/api/public/invoices', invoiceApprovalRouter);
 app.use('/api/public/inspections', publicInspectionsRouter);
 // The customer's copy of the technical report — link sent from POST /technical-inspections/:id/share
 app.use('/api/public/technical-reports', publicTechnicalReportsRouter);
+// The customer's vehicle health check (digital inspection, WS2 2A.4.3): link from POST /api/dvi/:id/share
+app.use('/api/public/dvi', publicDviRouter);
 // B5: Job cards, technician time capture, QC, loaner vehicles
 app.use('/api/job-cards', jobCardsRouter);
 // Workshop workflow Steps 1–7 (lib/workflow.js)
 app.use('/api/workflow', workflowRouter);
 // Step 4: the technical inspection and its report (Supervisor / Workshop Foreman)
 app.use('/api/technical-inspections', technicalInspectionsRouter);
+app.use('/api/dvi', dviRouter);
 // Vehicle Status Board: every open car by phase (Steps 1–7), staff only
 app.use('/api/vehicle-board', vehicleBoardRouter);
 // Team leader board: their technicians, the vehicles on the team, time bookings

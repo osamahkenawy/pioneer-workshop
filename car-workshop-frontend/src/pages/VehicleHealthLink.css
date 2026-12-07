@@ -1,0 +1,51 @@
+/* VehicleHealthLink.jsx — the customer's health check, phone first. */
+.vh-page { max-width: 640px; margin: 0 auto; padding: 16px 12px 40px; color: #1e293b; font-size: 15px; background: #f8fafc; min-height: 100vh; }
+.vh-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+.vh-center { text-align: center; margin-top: 15vh; }
+.vh-spinner { width: 28px; height: 28px; margin: 0 auto 10px; border: 3px solid #e2e8f0; border-top-color: #244066; border-radius: 50%; animation: vh-spin 1s linear infinite; }
+@keyframes vh-spin { to { transform: rotate(360deg); } }
+.vh-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.vh-head h1 { margin: 0; font-size: 20px; color: #244066; }
+.vh-head p { margin: 2px 0; }
+.vh-logo { width: 84px; height: auto; flex: none; }
+.vh-card h2 { margin: 0 0 12px; font-size: 16px; color: #244066; }
+.vh-muted { color: #64748b; }
+.vh-small { font-size: 12.5px; }
+.vh-ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.vh-err { color: #b91c1c; }
+.vh-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.vh-count { padding: 4px 10px; border-radius: 8px; font-weight: 700; font-size: 13px; }
+.vh-count.red { background: #fee2e2; color: #991b1b; }
+.vh-count.amber { background: #fef3c7; color: #92400e; }
+.vh-count.green { background: #dcfce7; color: #166534; }
+.vh-item { border-top: 1px solid #f1f5f9; padding: 14px 0; }
+.vh-item:first-of-type { border-top: 0; padding-top: 0; }
+.vh-item-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vh-badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; }
+.vh-badge.red { background: #dc2626; } .vh-badge.amber { background: #d97706; }
+.vh-media { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.vh-thumb { position: relative; width: 88px; height: 88px; padding: 0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #f1f5f9; cursor: pointer; font-size: 24px; }
+.vh-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vh-play { position: absolute; inset: auto 4px 4px auto; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
+.vh-seg { display: flex; gap: 8px; margin-top: 10px; }
+.vh-seg button { flex: 1; min-height: 48px; border-radius: 10px; border: 2px solid #cbd5e1; background: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+.vh-seg button.on.yes { background: #16a34a; border-color: #16a34a; color: #fff; }
+.vh-seg button.on.no { background: #475569; border-color: #475569; color: #fff; }
+.vh-decided { font-weight: 700; margin: 8px 0 0; }
+.vh-decided.approved { color: #166534; } .vh-decided.declined { color: #475569; }
+.vh-submit { border-top: 1px solid #e2e8f0; margin-top: 8px; padding-top: 14px; display: grid; gap: 10px; }
+.vh-submit label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
+.vh-submit input { min-height: 46px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font: inherit; }
+.vh-btn { min-height: 50px; border: 0; border-radius: 12px; background: #244066; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; padding: 0 16px; }
+.vh-btn:disabled { opacity: .5; cursor: default; }
+.vh-sec { border-top: 1px solid #f1f5f9; padding: 10px 0; }
+.vh-sec summary { cursor: pointer; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }
+.vh-sec ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.vh-sec li { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; font-size: 14px; }
+.vh-dots { display: inline-flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
+.vh-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; flex: none; margin-top: 4px; }
+.vh-dot.green { background: #16a34a; } .vh-dot.amber { background: #d97706; } .vh-dot.red { background: #dc2626; } .vh-dot.na { background: #94a3b8; }
+.vh-foot { text-align: center; font-size: 13px; }
+.vh-viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 12px; }
+.vh-viewer img, .vh-viewer video { max-width: 100%; max-height: 85vh; border-radius: 8px; }
+.vh-close { position: absolute; top: 12px; right: 12px; background: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; }

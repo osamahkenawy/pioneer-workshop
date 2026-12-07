@@ -37,9 +37,11 @@ const CUSTOMER_ROUTES = ['/api/customer-portal', '/api/customer-auth', '/api/use
 // technician themselves. The intake inspection (/api/vehicle-inspections) is
 // the Service Advisor's: it carries the customer's name, phone and e-mail and
 // can be completed, signed and shared, so technicians do not reach it.
+// /api/dvi: the digital inspection on the tablet (routes/dvi.js limits a
+// technician to their own jobs, without the customer's details, the link or decisions).
 const MECHANIC_ROUTES = [
   '/api/auth', '/api/user-notifications', '/api/service-status',
-  '/api/uploads', '/api/job-cards',
+  '/api/uploads', '/api/job-cards', '/api/dvi',
 ];
 // Read-only for mechanics: the plan banner every screen loads, and the
 // technical report of a job that is theirs (routes/technical-inspections.js

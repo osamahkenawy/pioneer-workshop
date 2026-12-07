@@ -61,6 +61,8 @@ const INSPECTION_PAGE = /^\/work-orders\/[^/]+\/inspection\/?$/;
 const WORK_ORDER_PAGE = /^\/work-orders\/(\d+)\/?$/;
 /** The technical report (Step 4): technicians may read it too. */
 const TECHNICAL_REPORT_PAGE = /^\/work-orders\/\d+\/technical-inspection\/?$/;
+/** The digital inspection (WS2 2A.4): technicians fill it in on their own jobs. */
+const DIGITAL_INSPECTION_PAGE = /^\/work-orders\/\d+\/digital-inspection\/?$/;
 
 /**
  * Where a technician who opened `pathname` should be: null when the page is
@@ -68,14 +70,14 @@ const TECHNICAL_REPORT_PAGE = /^\/work-orders\/\d+\/technical-inspection\/?$/;
  * Jobs (with ?wo= for a work order page).
  */
 export function technicianTarget(pathname) {
-  if (isTechnicianPath(pathname) || TECHNICAL_REPORT_PAGE.test(pathname)) return null;
+  if (isTechnicianPath(pathname) || TECHNICAL_REPORT_PAGE.test(pathname) || DIGITAL_INSPECTION_PAGE.test(pathname)) return null;
   const wo = pathname.match(WORK_ORDER_PAGE);
   return wo ? `${TECHNICIAN_HOME}?wo=${wo[1]}` : TECHNICIAN_HOME;
 }
 
 /** The menu module a staff page needs (ROUTE_MODULES, longest path), or undefined. */
 export function moduleForPath(pathname) {
-  if (INSPECTION_PAGE.test(pathname) || TECHNICAL_REPORT_PAGE.test(pathname) || isTechnicianPath(pathname)) return undefined;
+  if (INSPECTION_PAGE.test(pathname) || TECHNICAL_REPORT_PAGE.test(pathname) || DIGITAL_INSPECTION_PAGE.test(pathname) || isTechnicianPath(pathname)) return undefined;
   let best;
   for (const path of Object.keys(ROUTE_MODULES)) {
     if ((pathname === path || pathname.startsWith(`${path}/`)) && (!best || path.length > best.length)) best = path;

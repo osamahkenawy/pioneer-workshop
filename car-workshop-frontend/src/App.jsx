@@ -13,6 +13,10 @@ const WorkOrders        = lazy(() => import('./pages/WorkOrders'));
 const WorkOrderDetail   = lazy(() => import('./pages/WorkOrderDetail'));
 const VehicleInspection = lazy(() => import('./pages/VehicleInspection'));
 const TechnicalInspection = lazy(() => import('./pages/TechnicalInspection'));
+// The digital vehicle inspection (WS2 2A.4): the tablet checklist, its templates, the customer's link
+const DigitalInspection = lazy(() => import('./pages/DigitalInspection'));
+const InspectionTemplates = lazy(() => import('./pages/InspectionTemplates'));
+const VehicleHealthLink = lazy(() => import('./pages/VehicleHealthLink'));
 const TeamLeader = lazy(() => import('./pages/TeamLeader'));
 const ScanStation = lazy(() => import('./pages/ScanStation'));
 const FleetIntake = lazy(() => import('./pages/FleetIntake'));
@@ -163,6 +167,8 @@ export default function App() {
         <Route path="/inspection/:token" element={<InspectionLink />} />
         {/* The customer's copy of the technical report — link sent from POST /technical-inspections/:id/share */}
         <Route path="/technical-report/:token" element={<TechnicalReportLink />} />
+        {/* The customer's vehicle health check — link sent from POST /dvi/:id/share */}
+        <Route path="/vehicle-health/:token" element={<VehicleHealthLink />} />
         {/* Fleet coordinator intake — no login; the token names the fleet account */}
         <Route path="/fleet-intake/:token" element={<FleetIntake />} />
 
@@ -177,6 +183,8 @@ export default function App() {
         <Route path="/work-orders/:id/inspection" element={<Protected><VehicleInspection /></Protected>} />
         {/* Step 4: the Supervisor / Foreman's technical inspection; printed, it is the technical report */}
         <Route path="/work-orders/:id/technical-inspection" element={<Protected><TechnicalInspection /></Protected>} />
+        <Route path="/work-orders/:id/digital-inspection" element={<Protected><DigitalInspection /></Protected>} />
+        <Route path="/inspection-templates" element={<Protected><InspectionTemplates /></Protected>} />
         <Route path="/enquiries" element={<Protected><Enquiries /></Protected>} />
         <Route path="/customer-feedback" element={<Protected><CustomerFeedback /></Protected>} />
         <Route path="/customers" element={<Protected><Customers /></Protected>} />

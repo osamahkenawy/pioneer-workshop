@@ -59,6 +59,11 @@ export default function TechnicianJob() {
           <h1 className="tk-sr-only">{card.plate_number || card.job_card_number}</h1>
           <JobCardTile card={card} mode="page" now={now} fetchedAt={fetchedAt}
             runningElsewhere={runningElsewhere} onChanged={refresh} showToast={showToast} />
+          {card.work_order_id && (
+            <Link to={`/work-orders/${card.work_order_id}/digital-inspection`} className="tk-btn tk-btn--ghost" style={{ marginTop: 12 }}>
+              {t('technician.health_check', 'Vehicle health check')}
+            </Link>
+          )}
         </>
       )}
       <Toast toasts={toasts} />

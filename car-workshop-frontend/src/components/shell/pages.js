@@ -43,6 +43,8 @@ export const PAGES = [
   { path: '/warranty-claims',    labelKey: 'warranty_claims', moduleKey: 'warranty-claims',    roles: ['admin', 'dispatcher'] },
   // The technical reports kept on their own (client feedback, 27 Nov 2026, point 8)
   { path: '/technical-reports',  labelKey: 'technical_reports', labelDefault: 'Technical reports', moduleKey: 'work-orders', roles: ['admin', 'dispatcher'] },
+  // The digital inspection's checklists (WS2 2A.4.1): everyone reads, managers edit
+  { path: '/inspection-templates', i18nKey: 'shell.nav.inspection_templates', labelDefault: 'Inspection templates', moduleKey: 'work-orders', roles: ['admin', 'dispatcher'] },
 
   // The workshop floor
   { path: '/vehicle-board',      labelKey: 'vehicle_status_board', labelDefault: 'Vehicle Status Board', moduleKey: 'service-status', roles: ['admin', 'dispatcher'] },
