@@ -53,6 +53,8 @@ export const config = {
     pass: process.env.SMTP_PASSWORD || '',
     from: process.env.SMTP_FROM || 'no-reply@car-workshop.local',
     fromName: process.env.SMTP_FROM_NAME || 'Car Workshop Platform',
+    // Where replies go (noreply@ cannot take them). Empty: the workshop's own e-mail.
+    replyTo: process.env.SMTP_REPLY_TO || '',
   },
 
   sms: {

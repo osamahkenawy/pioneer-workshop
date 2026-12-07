@@ -171,11 +171,14 @@ function absoluteLogoUrl(rawUrl) {
  * Get workshop branding (name + logo URL).
  * Falls back to Pioneer logo when workshop has no logo set.
  */
+/** Pioneer's own details, used when the workshop row has none. */
+const BRAND = { name: 'Pioneer Car Service Center', email: 'info@pioneeruae.com', website: 'pioneeruae.com', navy: '#244066', accent: '#EB5238' };
+
 async function getWorkshopBranding(workshopId) {
   const defaultLogo = getDefaultPioneerLogo();
   if (workshopId) {
     try {
-      const rows = await query('SELECT name, logo_url, settings FROM workshops WHERE id = ?', [workshopId]);
+      const rows = await query('SELECT name, email, logo_url, settings FROM workshops WHERE id = ?', [workshopId]);
       if (rows.length > 0) {
         let settings = {};
         try {
@@ -183,7 +186,7 @@ async function getWorkshopBranding(workshopId) {
             ? (typeof rows[0].settings === 'string' ? JSON.parse(rows[0].settings) : rows[0].settings)
             : {};
         } catch (e) { /* ignore */ }
-        const name = settings.company_name || rows[0].name || 'Pioneer Solutions';
+        const name = settings.company_name || rows[0].name || BRAND.name;
 
         // Only use workshop logo if it's a non-empty string
         const rawLogo = rows[0].logo_url;
@@ -191,11 +194,11 @@ async function getWorkshopBranding(workshopId) {
         const logoUrl = hasLogo ? (absoluteLogoUrl(rawLogo) || defaultLogo) : defaultLogo;
         const isSystem = !hasLogo;
 
-        return { name, logoUrl, isSystem };
+        return { name, logoUrl, isSystem, email: rows[0].email || BRAND.email, website: settings.website || BRAND.website };
       }
     } catch (e) { /* ignore */ }
   }
-  return { name: 'Pioneer Solutions', logoUrl: defaultLogo, isSystem: true };
+  return { name: BRAND.name, logoUrl: defaultLogo, isSystem: true, email: BRAND.email, website: BRAND.website };
 }
 
 /**
@@ -226,11 +229,13 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
   const {
     logoUrl  = branding.logoUrl  || cidLogo.src,
     logoAlt  = branding.name     || 'Pioneer',
-    accentColor = '#f97316',
-    title, subtitle,
+    accentColor = BRAND.accent,
+    title, subtitle, preheader,
     bodyHtml = opts.body || '',
     ctaText, ctaUrl, copyLink, expiryNote,
-    footerName = branding.name || 'Pioneer Solutions',
+    footerName = branding.name || BRAND.name,
+    footerEmail = branding.email || BRAND.email,
+    footerWebsite = branding.website || BRAND.website,
     isSystem   = branding.isSystem !== undefined ? branding.isSystem : true,
   } = opts;
   // Use CID for the system logo (when branding has no custom logo)
@@ -240,7 +245,7 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
       <tr>
         <td style="background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;
                    box-shadow:0 2px 12px rgba(0,0,0,0.08);padding:14px 28px;text-align:center;">
-          <img src="${effectiveLogoUrl}" alt="${logoAlt}" height="44"
+          <img src="${effectiveLogoUrl}" alt="${esc(logoAlt)}" height="44"
                style="display:block;height:44px;width:auto;max-width:220px;" />
         </td>
       </tr>
@@ -258,7 +263,7 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
                           text-decoration:none;
                           font-size:15px;font-weight:700;letter-spacing:0.02em;
                           font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
-                  &#8594;&nbsp; ${ctaText}
+                  ${ctaText}&nbsp; &#8594;
                 </a>
               </td>
             </tr>
@@ -288,14 +293,22 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
       </tr>
     </table>` : '';
 
-  const footerHtml = isSystem
-    ? `Pioneer Solutions &nbsp;&bull;&nbsp; <a href="https://pioneercarservice.com" style="color:#f97316;text-decoration:none;font-weight:500;">pioneercarservice.com</a>`
-    : `${footerName} &nbsp;&bull;&nbsp; Powered by <a href="https://pioneercarservice.com" style="color:#f97316;text-decoration:none;font-weight:500;">Pioneer Solutions</a>`;
+  const site = String(footerWebsite || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const link = 'color:' + BRAND.navy + ';text-decoration:none;font-weight:600;';
+  const footerHtml = `<strong style="color:#374151;">${esc(footerName)}</strong>`
+    + (site ? ` &nbsp;&bull;&nbsp; <a href="https://${esc(site)}" style="${link}">${esc(site)}</a>` : '')
+    + (footerEmail ? ` &nbsp;&bull;&nbsp; <a href="mailto:${esc(footerEmail)}" style="${link}">${esc(footerEmail)}</a>` : '')
+    + `<br><span style="font-size:11px;color:#9ca3af;">This is an automated message. To reach us, reply to this e-mail or write to ${esc(footerEmail || BRAND.email)}.</span>`;
+  // The line inbox lists show next to the subject (hidden in the e-mail itself).
+  const pre = String(preheader || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const preheaderBlock = pre ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">${esc(pre)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(title || '')}</title></head>
 <body style="margin:0;padding:0;background:#f4f6f9;font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
+  ${preheaderBlock}
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9;padding:40px 16px;">
     <tr><td align="center">
       <table width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;">
@@ -309,9 +322,9 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
             <table width="100%" cellpadding="0" cellspacing="0">
               <tr>
                 <td style="padding:40px 40px 32px;">
-                  <h1 style="margin:0 0 ${subtitle ? '8' : '28'}px;font-size:22px;font-weight:700;color:#111827;">${title}</h1>
+                  <h1 style="margin:0 0 ${subtitle ? '8' : '20'}px;font-size:22px;font-weight:700;color:${BRAND.navy};">${title}</h1>
                   ${subtitle ? `<p style="margin:0 0 28px;font-size:14px;color:#6b7280;">${subtitle}</p>` : ''}
-                  <div style="font-size:14px;color:#6b7280;line-height:1.75;">${bodyHtml}</div>
+                  <div style="font-size:15px;color:#374151;line-height:1.7;">${bodyHtml}</div>
                   ${ctaBlock}
                   ${copyLinkBlock}
                   ${expiryBlock}
@@ -347,7 +360,27 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
  * @param {Array}   [opts.attachments] – Nodemailer attachment array
  * @returns {Promise<{success: boolean, messageId?: string, error?: string}>}
  */
-export async function sendEmail({ to, subject, html, text, tenantId, fromName, attachments }) {
+/**
+ * The plain-text part of an HTML e-mail: what text-only clients show and what
+ * spam filters compare with the HTML. Line breaks kept, links as "text (url)".
+ */
+export function htmlToText(html) {
+  return String(html || '')
+    .replace(/<(head|style|script)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<div style="display:none[^"]*"[^>]*>[\s\S]*?<\/div>/i, '')
+    .replace(/<a [^>]*href="(?!mailto:)([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, url, label) => {
+      const l = label.replace(/<[^>]*>/g, '').replace(/&#8594;|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+      return l && l !== url && !url.replace(/^https?:\/\//, '').startsWith(l) ? `${l}: ${url}` : url;
+    })
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|tr|li|table)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&bull;/g, '·').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#\d+;/g, '')
+    .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export async function sendEmail({ to, subject, html, text, tenantId, fromName, attachments, replyTo }) {
   const transport = getTransporter();
   if (!transport) {
     console.log(`📧 EMAIL (not configured — dev mode):\n   To: ${to}\n   Subject: ${subject}\n`);
@@ -372,7 +405,9 @@ export async function sendEmail({ to, subject, html, text, tenantId, fromName, a
       to,
       subject,
       html,
-      text: text || html.replace(/<[^>]*>/g, ''),
+      text: text || htmlToText(html),
+      // noreply@ cannot take answers: replies go to the workshop (SMTP_REPLY_TO overrides).
+      ...((config.smtp.replyTo || replyTo) ? { replyTo: config.smtp.replyTo || replyTo } : {}),
       attachments: allAttachments.length > 0 ? allAttachments : undefined,
     });
     console.log(`✅ Email sent to ${to} (messageId: ${info.messageId})`);
@@ -393,14 +428,16 @@ export async function sendNotificationEmail({ to, subject, title, body, ctaText,
   const html = buildEmailTemplate({
     logoUrl: branding.isSystem ? cidLogo.src : branding.logoUrl,
     logoAlt: branding.name,
-    accentColor: '#f97316',
     title: title || subject,
-    bodyHtml: `<div style="color:#6b7280;line-height:1.75;">${body}</div>`,
+    bodyHtml: body,
+    preheader: body,
     ctaText,
     ctaUrl,
     copyLink,
     expiryNote,
     footerName: branding.name,
+    footerEmail: branding.email,
+    footerWebsite: branding.website,
     isSystem: branding.isSystem,
   });
 
@@ -408,7 +445,7 @@ export async function sendNotificationEmail({ to, subject, title, body, ctaText,
   const allAttachments = [...(Array.isArray(attachments) ? attachments : [])];
   if (branding.isSystem) allAttachments.push(cidLogo.attachment);
 
-  return sendEmail({ to, subject, html, tenantId, fromName: branding.name, attachments: allAttachments.length ? allAttachments : undefined });
+  return sendEmail({ to, subject, html, tenantId, fromName: branding.name, replyTo: branding.email, attachments: allAttachments.length ? allAttachments : undefined });
 }
 
 /** HTML-escape a value for an email body (customer names, notes, numbers). */
