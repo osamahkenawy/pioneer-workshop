@@ -110,7 +110,7 @@ export const config = {
   mechanicEarningRate: parseFloat(process.env.MECHANIC_EARNING_RATE) || 0,
   mechanicEarningCashPct: parseFloat(process.env.MECHANIC_EARNING_CASH_PCT) || 0,
 
-  logOtpToConsole: bool(process.env.LOG_OTP_SECRET, true),
+  logOtpToConsole: bool(process.env.LOG_OTP_SECRET, false),
 
   apiKeyPrefix: process.env.API_KEY_PREFIX || 'cw_',
 };

@@ -484,7 +484,7 @@ router.post('/preview-upgrade', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[Stripe] Preview upgrade error:', err.message);
-    return res.status(500).json({ success: false, message: 'Failed to preview upgrade: ' + err.message });
+    return res.status(500).json({ success: false, message: 'Failed to preview upgrade' });
   }
 });
 
@@ -695,7 +695,7 @@ router.post('/upgrade-subscription', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[Stripe] Upgrade subscription error:', err.message);
-    return res.status(500).json({ success: false, message: 'Failed to upgrade subscription: ' + err.message });
+    return res.status(500).json({ success: false, message: 'Failed to upgrade subscription' });
   }
 });
 
@@ -1131,7 +1131,7 @@ router.post('/verify-session', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[Stripe] Verify session error:', err.message);
-    return res.status(500).json({ success: false, message: 'Failed to verify session: ' + err.message });
+    return res.status(500).json({ success: false, message: 'Failed to verify session' });
   }
 });
 

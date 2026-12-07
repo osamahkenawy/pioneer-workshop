@@ -166,7 +166,7 @@ router.post('/mechanics/:id/photo', technicianOwnProfile, mechanicPhoto.single('
       [url, req.params.id, req.workshopId]);
     return res.json({ success: true, url, message: 'Mechanic photo uploaded' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Photo upload failed' });
+    return res.status(500).json({ success: false, message: 'Photo upload failed' });
   }
 });
 
@@ -228,7 +228,7 @@ router.post('/work-orders/:id/proof', technicianOwnWorkOrder, proofPhoto.single(
       [url, req.params.id, req.workshopId]);
     return res.json({ success: true, url, message: 'Proof of completion uploaded' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Proof upload failed' });
+    return res.status(500).json({ success: false, message: 'Proof upload failed' });
   }
 });
 
@@ -254,7 +254,7 @@ router.post('/stops/:stopId/proof', refuseTechnician, stopProofPhoto.single('fil
     await execute('UPDATE work_order_stops SET proof_photo_url = ? WHERE id = ?', [url, req.params.stopId]);
     return res.json({ success: true, url, message: 'Stop proof photo uploaded' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Stop proof upload failed' });
+    return res.status(500).json({ success: false, message: 'Stop proof upload failed' });
   }
 });
 
@@ -301,7 +301,7 @@ router.post('/work-orders/:id/signature', technicianOwnWorkOrder, signaturePhoto
     }
     return res.json({ success: true, url, message: 'Signature uploaded' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Signature upload failed' });
+    return res.status(500).json({ success: false, message: 'Signature upload failed' });
   }
 });
 

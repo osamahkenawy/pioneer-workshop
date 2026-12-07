@@ -1399,7 +1399,7 @@ router.post('/onboard-tenant', verifySuperAdmin, async (req, res) => {
     );
 
     // 3. Create admin user
-    const hash = await bcrypt.hash(admin_password, 10);
+    const hash = await bcrypt.hash(admin_password, 12);
     await execute(
       `INSERT INTO users (workshop_id, username, password, email, full_name, role, is_active, is_owner) VALUES (?, ?, ?, ?, ?, 'admin', 1, 1)`,
       [workshopId, admin_username, hash, admin_email, admin_full_name || admin_username]

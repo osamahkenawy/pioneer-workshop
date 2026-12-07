@@ -20,7 +20,9 @@
  * technician's to fix, so they are never told about those.
  *
  * Each work order is alerted once per kind, then again after 4 h, 12 h and
- * 24 h, then no more.
+ * 24 h, then no more. A late technician job climbs a tier each round
+ * (WS2 2B.5.3): 1st alert the technician and their Team Leader, 2nd adds the
+ * Supervisor, 3rd and 4th add the managers.
  */
 
 import cron from 'node-cron';
@@ -236,7 +238,7 @@ async function checkJobDelays() {
     }
 
     try {
-      await notifyDelay(order);
+      await notifyDelay(order, h.count);
       notifiedCount++;
     } catch (err) {
       console.error(`[DelayChecker] Failed to notify for work order ${order.work_order_number}:`, err.message);
@@ -258,9 +260,23 @@ async function managerIds(workshopId) {
 }
 
 /**
+ * The technician's Team Leader (mechanics.team_leader_id is a user id); when
+ * none is set, everyone in the Team Leader group.
+ */
+async function teamLeaderIds(workshopId, mechanicId) {
+  if (mechanicId) {
+    const [m] = await query(
+      `SELECT u.id FROM mechanics m JOIN users u ON u.id = m.team_leader_id AND u.is_active = 1
+        WHERE m.id = ? AND m.workshop_id = ?`, [mechanicId, workshopId]);
+    if (m) return [Number(m.id)];
+  }
+  return usersInGroups(workshopId, ['team_leader']);
+}
+
+/**
  * Send delay notifications for a single work order
  */
-async function notifyDelay(order) {
+async function notifyDelay(order, round = 0) {
   const { workshop_id: workshopId, mechanic_user_id: mechanicUserId, work_order_number: orderNumber, mechanic_name: mechanicName } = order;
   const plate = order.plate_number ? ` · ${order.plate_number}` : '';
   const vehicle = [order.plate_number, [order.make, order.model].filter(Boolean).join(' ')].filter(Boolean).join(' ');
@@ -298,10 +314,15 @@ async function notifyDelay(order) {
       }
     }
 
-    // ── Managers (in-app + push) ──
+    // ── Escalation by round: Team Leader → Supervisor → managers ──
     const adminTitle = notStarted ? `Job not started: ${orderNumber}${plate}` : `Job running late: ${orderNumber}${plate}`;
-    const adminBody = `${mechanicName || 'No technician'} — ${card}: ${order.detail}.`;
-    for (const userId of await managerIds(workshopId)) {
+    const escalated = round >= 1 ? ` Escalated: alert ${round + 1} of ${MAX_ALERTS_PER_ORDER}.` : '';
+    const adminBody = `${mechanicName || 'No technician'} — ${card}: ${order.detail}.${escalated}`;
+    const recipients = new Set(await teamLeaderIds(workshopId, order.mechanic_id));
+    if (round >= 1) for (const id of await usersInGroups(workshopId, ['supervisor'])) recipients.add(id);
+    if (round >= 2) for (const id of await managerIds(workshopId)) recipients.add(id);
+    recipients.delete(mechanicUserId);
+    for (const userId of recipients) {
       await createInAppNotification({
         workshopId, userId, title: adminTitle, body: adminBody,
         type: order.type, icon: 'clock', link, orderId: order.id,
@@ -318,6 +339,8 @@ async function notifyDelay(order) {
     io.to(`workshop:${workshopId}`).emit('work-order:job-delayed', {
       orderId: order.id,
       orderNumber,
+      kind: order.kind,
+      round: round + 1,
       mechanicName: mechanicName || null,
       reason: order.reason,
       detail: order.detail,

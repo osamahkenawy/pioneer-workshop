@@ -109,7 +109,7 @@ router.get('/', async (req, res) => {
     res.json({ success: true, data: rows });
   } catch (err) {
     console.error('[MechanicDocs] list error:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 
@@ -151,7 +151,7 @@ router.post('/', docUpload.single('file'), validateUpload(DOC_KINDS), async (req
   } catch (err) {
     if (req.file) fs.unlink(req.file.path, () => {});
     console.error('[MechanicDocs] upload error:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 
@@ -185,7 +185,7 @@ router.patch('/:id', async (req, res) => {
     res.json({ success: true, data: doc });
   } catch (err) {
     console.error('[MechanicDocs] patch error:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 
@@ -207,7 +207,7 @@ router.delete('/:id', async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('[MechanicDocs] delete error:', err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 

@@ -320,7 +320,7 @@ router.post('/push/subscribe', async (req, res) => {
     );
     return res.json({ success: true, message: 'Push subscription saved' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Failed to save subscription' });
+    return res.status(500).json({ success: false, message: 'Failed to save subscription' });
   }
 });
 
@@ -365,7 +365,7 @@ router.post('/subscribe', async (req, res) => {
     );
     return res.json({ success: true, message: 'Push subscription saved' });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Failed to save subscription' });
+    return res.status(500).json({ success: false, message: 'Failed to save subscription' });
   }
 });
 
@@ -391,7 +391,7 @@ router.post('/register-device', async (req, res) => {
     return res.json({ success: true, message: 'Device registered for push notifications' });
   } catch (err) {
     console.error('[FCM] Register device error:', err.message);
-    return res.status(500).json({ success: false, message: err.message || 'Failed to register device' });
+    return res.status(500).json({ success: false, message: 'Failed to register device' });
   }
 });
 

@@ -1274,7 +1274,7 @@ router.post('/workshops/:id/users', verifySuperAdmin, async (req, res) => {
       return res.status(409).json({ success: false, message: 'A user with this username or email already exists in this workshop' });
     }
 
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     const result = await execute(
       `INSERT INTO users (workshop_id, full_name, username, email, phone, password, role, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
       [workshopId, full_name, username, email, phone || null, hash, role || 'dispatcher']
@@ -1815,7 +1815,7 @@ router.post('/platform-users', verifySuperAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Username, email and password are required' });
     }
 
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     const result = await execute(
       'INSERT INTO super_admins (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, ?, ?, TRUE)',
       [username, email, hash, full_name || username, role]
@@ -1836,7 +1836,7 @@ router.put('/platform-users/:id', verifySuperAdmin, async (req, res) => {
     const { full_name, email, role, is_active, password } = req.body;
 
     if (password) {
-      const hash = await bcrypt.hash(password, 10);
+      const hash = await bcrypt.hash(password, 12);
       await execute(
         'UPDATE super_admins SET full_name = COALESCE(?, full_name), email = COALESCE(?, email), role = COALESCE(?, role), is_active = COALESCE(?, is_active), password = ? WHERE id = ?',
         [full_name, email, role, is_active, hash, req.params.id]

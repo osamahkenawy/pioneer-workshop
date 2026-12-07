@@ -23,6 +23,7 @@ import { initSocket } from './lib/socket.js';
 // ── Cron / background jobs ────────────────────────────────────────────────
 import { startAcceptanceTimeout } from './lib/acceptance-timeout.js';
 import { startJobDelayChecker } from './lib/job-delay-checker.js';
+import { startComplaintEscalation } from './lib/complaint-policy.js';
 import { startPartsEtaAlerts } from './lib/parts-eta-alerts.js';
 import { startDocExpiryCron } from './lib/doc-expiry-cron.js';
 import { startDataRetention } from './lib/data-retention.js';
@@ -414,6 +415,7 @@ initSocket(httpServer);
 // interval in try/catch so a DB hiccup doesn't crash the process.
 if (process.env.DISABLE_CRON_JOBS !== 'true') {
   try { startJobDelayChecker(); } catch (e) { console.error('startJobDelayChecker failed:', e.message); }
+  try { startComplaintEscalation(); } catch (e) { console.error('startComplaintEscalation failed:', e.message); }
   try { startPartsEtaAlerts(); } catch (e) { console.error('startPartsEtaAlerts failed:', e.message); }
   try { startDocExpiryCron(); } catch (e) { console.error('startDocExpiryCron failed:', e.message); }
   try { startScheduledReports(); } catch (e) { console.error('startScheduledReports failed:', e.message); }

@@ -220,6 +220,71 @@ router.get('/', authMiddleware, async (req, res) => {
 });
 
 // ── GET /api/reports/performance — server-side performance & SLA metrics ──
+/**
+ * GET /api/reports/adoption?months=6 — digital adoption per month (WS2 3B.4.1).
+ *
+ * Population: work orders that went through the job card process (at least one
+ * job card), by the month the work order was opened. For each month: how many
+ * had a digital vehicle inspection, a technical report, an estimate approved by
+ * the customer on the link, an invoice approved by the customer digitally,
+ * technician time booked, and a gate release recorded; the average turnaround of
+ * the completed ones; and the active staff per role (anyone with an audited
+ * action that month). Counts are computed from the live tables, so history is
+ * there from the first job card onward.
+ */
+router.get('/adoption', authMiddleware, async (req, res) => {
+  try {
+    const W = req.workshopId;
+    const months = Math.min(24, Math.max(1, Number(req.query.months) || 6));
+    const rows = await query(
+      `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month,
+              COUNT(*) AS jobs,
+              SUM(EXISTS (SELECT 1 FROM vehicle_inspections vi WHERE vi.work_order_id = o.id AND vi.workshop_id = o.workshop_id
+                           AND (vi.completed_at IS NOT NULL OR vi.status = 'completed'))) AS digital_inspection,
+              SUM(EXISTS (SELECT 1 FROM technical_inspections ti WHERE ti.work_order_id = o.id AND ti.workshop_id = o.workshop_id
+                           AND (ti.completed_at IS NOT NULL OR ti.status = 'completed'))) AS technical_report,
+              SUM(EXISTS (SELECT 1 FROM estimate_consents ec JOIN service_estimates e ON e.id = ec.estimate_id
+                           WHERE ec.workshop_id = o.workshop_id AND ec.channel = 'link'
+                             AND (e.work_order_id = o.id OR e.intake_work_order_id = o.id))) AS digital_estimate_approval,
+              SUM(EXISTS (SELECT 1 FROM invoices i WHERE i.work_order_id = o.id AND i.workshop_id = o.workshop_id
+                           AND i.customer_approved_at IS NOT NULL AND COALESCE(i.customer_approval_channel, '') <> 'in_person')) AS digital_invoice_approval,
+              SUM(EXISTS (SELECT 1 FROM technician_time_logs t JOIN job_cards j2 ON j2.id = t.job_card_id
+                           WHERE j2.work_order_id = o.id)) AS time_booked,
+              SUM(EXISTS (SELECT 1 FROM gate_passes g WHERE g.work_order_id = o.id AND g.workshop_id = o.workshop_id
+                           AND g.released_at IS NOT NULL)) AS gate_release,
+              SUM(o.status = 'completed') AS completed,
+              ROUND(AVG(CASE WHEN o.status = 'completed' AND o.completed_at IS NOT NULL
+                             THEN TIMESTAMPDIFF(MINUTE, o.created_at, o.completed_at) END) / 60, 1) AS avg_turnaround_hours
+         FROM work_orders o
+        WHERE o.workshop_id = ?
+          AND o.created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL ? MONTH)
+          AND EXISTS (SELECT 1 FROM job_cards jc WHERE jc.work_order_id = o.id AND jc.workshop_id = o.workshop_id)
+        GROUP BY month ORDER BY month`, [W, months - 1]);
+    const users = await query(
+      `SELECT DATE_FORMAT(a.created_at, '%Y-%m') AS month, COALESCE(r.slug, u.role) AS role, COUNT(DISTINCT a.user_id) AS active_users
+         FROM audit_logs a JOIN users u ON u.id = a.user_id AND u.workshop_id = a.workshop_id
+         LEFT JOIN roles r ON r.id = u.role_id
+        WHERE a.workshop_id = ? AND a.created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL ? MONTH)
+        GROUP BY DATE_FORMAT(a.created_at, '%Y-%m'), COALESCE(r.slug, u.role) ORDER BY month, role`, [W, months - 1]);
+    const KEYS = ['digital_inspection', 'technical_report', 'digital_estimate_approval', 'digital_invoice_approval', 'time_booked', 'gate_release'];
+    const data = rows.map(r => {
+      const jobs = Number(r.jobs) || 0;
+      const out = { month: r.month, jobs, completed: Number(r.completed) || 0,
+        avg_turnaround_hours: r.avg_turnaround_hours == null ? null : Number(r.avg_turnaround_hours) };
+      for (const k of KEYS) {
+        out[k] = Number(r[k]) || 0;
+        out[`${k}_pct`] = jobs ? Math.round((out[k] / jobs) * 1000) / 10 : null;
+      }
+      out.active_users = Object.fromEntries(users.filter(u => u.month === r.month).map(u => [u.role, Number(u.active_users)]));
+      return out;
+    });
+    res.json({ success: true, data: { workshop_id: W, months, rows: data, measures: KEYS } });
+  } catch (err) {
+    console.error('GET /reports/adoption error:', err);
+    res.status(500).json({ success: false, message: 'Failed to build the adoption report' });
+  }
+});
+
 router.get('/performance', authMiddleware, async (req, res) => {
   try {
     const { period = 'month', date_from, date_to } = req.query;

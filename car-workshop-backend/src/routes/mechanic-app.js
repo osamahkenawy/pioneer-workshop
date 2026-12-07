@@ -1319,7 +1319,7 @@ router.post('/pickups/:workOrderId/proof-photo', proofUpload.single('file'), val
     return res.json({ success: true, url, message: 'Vehicle pickup proof photo uploaded' });
   } catch (err) {
     console.error('[MechanicApp] pickup proof-photo upload error:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Photo upload failed' });
+    return res.status(500).json({ success: false, message: 'Photo upload failed' });
   }
 });
 
@@ -1353,7 +1353,7 @@ router.post('/pickups/:workOrderId/signature', signatureUpload.single('file'), v
     return res.json({ success: true, url, message: 'Vehicle pickup signature uploaded' });
   } catch (err) {
     console.error('[MechanicApp] pickup signature upload error:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Signature upload failed' });
+    return res.status(500).json({ success: false, message: 'Signature upload failed' });
   }
 });
 
@@ -1653,7 +1653,7 @@ router.post('/orders/:workOrderId/proof-photo', proofUpload.single('file'), vali
     return res.json({ success: true, url, photos, limit: photoLimit, count: photos.length, message: 'Proof photo uploaded' });
   } catch (err) {
     console.error('[MechanicApp] proof-photo upload error:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Photo upload failed' });
+    return res.status(500).json({ success: false, message: 'Photo upload failed' });
   }
 });
 
@@ -1701,7 +1701,7 @@ router.post('/orders/:workOrderId/signature', signatureUpload.single('file'), va
     return res.json({ success: true, url, message: 'Signature uploaded' });
   } catch (err) {
     console.error('[MechanicApp] order signature upload error:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Signature upload failed' });
+    return res.status(500).json({ success: false, message: 'Signature upload failed' });
   }
 });
 
@@ -3106,7 +3106,7 @@ router.post('/logout', async (req, res) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 
@@ -3168,7 +3168,7 @@ router.post('/verify-phone/send', mechanicOtpLimiter, async (req, res) => {
     // TODO: wire SMS provider; until then return 200 with a hint flag for dev
     res.json({ success: true, sent: true, ...(process.env.LOG_OTP_SECRET === 'true' ? { _dev_otp: code } : {}) });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 router.post('/verify-phone/check', async (req, res) => {
@@ -3186,7 +3186,7 @@ router.post('/verify-phone/check', async (req, res) => {
     phoneVerifyOtps.delete(Number(mechanic_id));
     res.json({ success: true, verified: true });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 
@@ -3235,7 +3235,7 @@ router.get('/config', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: 'Request failed' });
   }
 });
 

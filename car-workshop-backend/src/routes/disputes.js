@@ -47,6 +47,8 @@ import { query, execute } from '../lib/database.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { clampText } from '../lib/sanitize.js';
 import { logAudit } from '../lib/audit.js';
+import { getPolicy, savePolicy, parsePolicy, addWorkingDays as addPolicyWorkingDays } from '../lib/complaint-policy.js';
+import { isManagerRole } from '../lib/roles.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -113,18 +115,7 @@ function parseWhen(v) {
   return mysqlDate(new Date(v));
 }
 
-// Adds N working days to a date, skipping Fridays — an approximation (the
-// real workshop roster isn't a fixed weekly day off, see the KPI import
-// script's notes on this), close enough for a target-date estimate.
-function addWorkingDays(date, days) {
-  const d = new Date(date);
-  let remaining = days;
-  while (remaining > 0) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 5) remaining--;
-  }
-  return d;
-}
+// Working days now come from the workshop's complaint policy (lib/complaint-policy.js).
 
 /* ═══════════════════════════════════════════════════════════
    GET / — list, filterable
@@ -292,6 +283,33 @@ router.get('/stats', async (req, res) => {
 /* ═══════════════════════════════════════════════════════════
    GET /:id — detail
    ═══════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   GET /policy, PUT /policy — SLA targets, weekend days, public holidays and
+   escalation interval (WS2 2B.4.1). Anyone can read; managers change it.
+   ═══════════════════════════════════════════════════════════ */
+router.get('/policy', async (req, res) => {
+  try {
+    return res.json({ success: true, data: await getPolicy(req.workshopId) });
+  } catch (err) {
+    console.error('[disputes] policy error:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to load the complaint policy' });
+  }
+});
+router.put('/policy', async (req, res) => {
+  try {
+    if (!isManagerRole(req.user)) return res.status(403).json({ success: false, message: 'Only a manager can change the complaint policy.' });
+    const before = await getPolicy(req.workshopId);
+    const parsed = parsePolicy(req.body || {}, before);
+    if (parsed.error) return res.status(400).json({ success: false, code: 'INVALID_POLICY', message: parsed.error });
+    await savePolicy(req.workshopId, parsed.value);
+    audit(req, 'policy_updated', 0, before, parsed.value);
+    return res.json({ success: true, data: { ...parsed.value, configured: true }, message: 'Complaint policy saved. New cases use it; existing due dates are unchanged.' });
+  } catch (err) {
+    console.error('[disputes] policy save error:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to save the complaint policy' });
+  }
+});
+
 router.get('/:id', async (req, res) => {
   try {
     const [row] = await query(
@@ -348,7 +366,11 @@ router.post('/', async (req, res) => {
     }
 
     const meta = SEVERITY_META[severity];
-    const responseDueAt = b.response_due_at ? parseWhen(b.response_due_at) : mysqlDate(addWorkingDays(new Date(), meta.resolveDays));
+    // Working-day target from the workshop's complaint policy: weekend days and
+    // UAE public holidays do not count (lib/complaint-policy.js).
+    const policy = await getPolicy(req.workshopId);
+    const responseDueAt = b.response_due_at ? parseWhen(b.response_due_at)
+      : mysqlDate(addPolicyWorkingDays(new Date(), policy.sla_days[severity] ?? meta.resolveDays, policy));
     const authorityLevel = AUTHORITY_LEVELS.includes(b.authority_level) ? b.authority_level : meta.defaultTier;
 
     const caseNumber = genCaseNumber();

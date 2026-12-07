@@ -286,7 +286,7 @@ router.post('/:id/test', async (req, res) => {
     const result = await deliverWebhook({ endpoint, event: 'webhook.test', payload, workshopId: req.workshopId });
     return res.json({ success: true, result });
   } catch (err) {
-    return res.status(500).json({ success: false, message: 'Test delivery failed: ' + err.message });
+    return res.status(500).json({ success: false, message: 'Test delivery failed' });
   }
 });
 
@@ -317,7 +317,7 @@ router.post('/retry/:deliveryId', async (req, res) => {
     });
     return res.json({ success: true, result });
   } catch (err) {
-    return res.status(500).json({ success: false, message: 'Retry failed: ' + err.message });
+    return res.status(500).json({ success: false, message: 'Retry failed' });
   }
 });
 
@@ -332,7 +332,9 @@ router.post('/retry/:deliveryId', async (req, res) => {
  */
 export async function deliverWebhook({ endpoint, event, payload, workshopId, deliveryId, isRetry = false }) {
   const body = JSON.stringify(payload);
-  const sig  = crypto.createHmac('sha256', endpoint.secret || '').update(body).digest('hex');
+  // Never sign with an empty key: the receiver could not tell a forged request apart.
+  if (!endpoint.secret) throw new Error('Webhook endpoint has no signing secret');
+  const sig  = crypto.createHmac('sha256', endpoint.secret).update(body).digest('hex');
 
   const headers = {
     'Content-Type': 'application/json',

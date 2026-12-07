@@ -360,6 +360,7 @@ function toItem(row, ctx) {
     badges: placed.badges,
     waiting_on: placed.waiting_on,
     technician: techId ? { id: techId, name: tech?.name || null } : null,
+    bay: placed.phase === 'work' || placed.phase === 'qc' ? (tech?.bay || null) : null,
     clock: clock === 'running' ? { state: 'running', since: at(row.running_ago) }
       : clock === 'paused' ? { state: 'paused', since: at(row.last_out_ago), reason: flags.pauseReason } : null,
     phase_since: at(since),
@@ -408,7 +409,10 @@ router.get('/', async (req, res) => {
     const withPauseReason = await hasPauseReason();
     const [rows, mechanics, teamLeaders, [live]] = await Promise.all([
       query(boardSql(withPauseReason), [W, W, W, W]),
-      query('SELECT id, full_name, team_leader_id FROM mechanics WHERE workshop_id = ?', [W]),
+      // The technician's bay is where the car is being worked on (WS2 2B.5.3).
+      query(`SELECT m.id, m.full_name, m.team_leader_id, b.id AS bay_id, b.name AS bay_name, b.bay_number, b.bay_type
+               FROM mechanics m LEFT JOIN service_bays b ON b.id = m.service_bay_id AND b.workshop_id = m.workshop_id
+              WHERE m.workshop_id = ?`, [W]),
       showTeams ? query(
         `SELECT u.id, u.full_name FROM users u LEFT JOIN roles r ON r.id = u.role_id
           WHERE u.workshop_id = ? AND u.is_active = 1
@@ -420,7 +424,10 @@ router.get('/', async (req, res) => {
     const ctx = {
       now: Date.now(),
       liveAgo: live?.live_ago ?? null,
-      mechanics: new Map(mechanics.map(m => [Number(m.id), { name: m.full_name, teamLeaderId: m.team_leader_id ? Number(m.team_leader_id) : null }])),
+      mechanics: new Map(mechanics.map(m => [Number(m.id), {
+        name: m.full_name, teamLeaderId: m.team_leader_id ? Number(m.team_leader_id) : null,
+        bay: m.bay_id ? { id: Number(m.bay_id), name: m.bay_name || null, number: m.bay_number || null, type: m.bay_type || null } : null,
+      }])),
     };
 
     let all = rows.map(r => toItem(r, ctx));

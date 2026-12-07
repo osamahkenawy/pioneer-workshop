@@ -63,7 +63,7 @@ router.post('/register', publicSignupGate, async (req, res) => {
     );
 
     // Create admin user
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, 12);
     const username = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
 
     const userResult = await execute(
@@ -560,7 +560,7 @@ router.post('/licenses/activate', publicSignupGate, async (req, res) => {
     );
 
     // Create admin user
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, 12);
     const username = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
 
     const userResult = await execute(

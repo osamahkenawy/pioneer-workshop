@@ -905,7 +905,7 @@ router.patch('/:id/signature', recordGuard, async (req, res) => {
     return res.json({ success: true, url, data: parseMarks(updated), job_card: jobCard });
   } catch (err) {
     console.error('[VehicleInspections] Signature error:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Failed to save signature' });
+    return res.status(500).json({ success: false, message: 'Failed to save signature' });
   }
 });
 

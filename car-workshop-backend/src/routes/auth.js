@@ -414,7 +414,7 @@ router.post('/register-workshop', registrationLimiter, async (req, res) => {
     );
     const token = generateToken(newUser);
 
-    res.cookie('auth_token', token, { httpOnly: true, sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie('auth_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000 });
     const { password: _p, ...safe } = newUser;
     return res.status(201).json({ success: true, data: { ...safe, token } });
   } catch (err) {

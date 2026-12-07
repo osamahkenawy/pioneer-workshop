@@ -498,7 +498,7 @@ router.post('/signup', publicSignupGate, registrationLimiter, async (req, res) =
     const workshopId = workshopResult.insertId;
 
     // ── 2. Create Admin User (email NOT verified) ──
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(password, 12);
     const verificationToken = crypto.randomBytes(32).toString('hex');
     const tokenExpiry = new Date(now.getTime() + 24 * 60 * 60 * 1000); // 24 hours
 
