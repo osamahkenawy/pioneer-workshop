@@ -63,6 +63,24 @@ const ENQ_FIELDS = `ANY_VALUE(le.id) AS enquiry_id, ANY_VALUE(le.enquiry_number)
               ANY_VALUE(le.converted_work_order_id) AS enquiry_converted_work_order_id,
               (SELECT COUNT(*) FROM enquiries oe WHERE oe.customer_id = c.id AND oe.workshop_id = c.workshop_id AND oe.status IN ${OPEN_ENQ}) AS open_enquiries`;
 
+/*
+ * Active / inactive (client request, 8 Dec 2026): a customer is active while
+ * they have a Main job card open, inactive otherwise. Derived, never stored.
+ * "Main" is the work order's job card (job_cards.main_for_work_order) once
+ * the Inspection job card has been converted (converted_at set). "Open" is
+ * any status but billed or cancelled, on a work order that is not completed
+ * or cancelled either, so a card left behind on a closed job does not count.
+ * An EXISTS, not a JOIN: the list is GROUP BY c.id over a work_orders join,
+ * and a join here would inflate its totals. This is not c.is_active, which
+ * stays the manual "deactivate this account" switch.
+ */
+const HAS_OPEN_MAIN_JC = `EXISTS (SELECT 1 FROM job_cards ajc
+    JOIN work_orders awo ON awo.id = ajc.main_for_work_order
+   WHERE awo.customer_id = c.id AND ajc.workshop_id = c.workshop_id
+     AND ajc.converted_at IS NOT NULL
+     AND ajc.status NOT IN ('billed','cancelled')
+     AND awo.status NOT IN ('completed','cancelled'))`;
+
 /** A sent entity_id: undefined when not sent, null when cleared, an id, or false when invalid. */
 function parseEntityId(v) {
   if (v === undefined) return undefined;
@@ -221,7 +239,7 @@ router.get('/', async (req, res) => {
   try {
     const {
       search, type, emirate, page = 1, limit = 50, sort,
-      customer_class, customer_subcategory, active_only, include_inactive, entity_id, stage,
+      customer_class, customer_subcategory, active_only, include_inactive, entity_id, stage, job_status,
     } = req.query;
     const pg = parseInt(page, 10) || 1;
     const lim = parseInt(limit, 10) || 50;
@@ -262,6 +280,11 @@ router.get('/', async (req, res) => {
     if (stage) {
       if (!['enquiry', 'due', 'customer'].includes(stage)) return res.status(400).json({ success: false, message: 'stage must be enquiry, due or customer' });
       where += stage === 'enquiry' ? ` AND ${HAS_OPEN_ENQ}` : stage === 'due' ? ` AND ${ENQ_DUE}` : ` AND NOT ${HAS_OPEN_ENQ}`;
+    }
+    // Active = a Main job card open (HAS_OPEN_MAIN_JC), inactive = none.
+    if (job_status) {
+      if (!['active', 'inactive'].includes(job_status)) return res.status(400).json({ success: false, message: 'job_status must be active or inactive' });
+      where += job_status === 'active' ? ` AND ${HAS_OPEN_MAIN_JC}` : ` AND NOT ${HAS_OPEN_MAIN_JC}`;
     }
     // The wizard must not offer a deactivated account to raise a job card
     // against; the Customers screen still wants to list them. A search
@@ -329,6 +352,7 @@ router.get('/', async (req, res) => {
     const [{ total }] = await query(`SELECT COUNT(*) as total FROM customers c ${where}`, params);
     const customers = await query(
       `SELECT c.*, ${ENTITY_NAME_SQL}, ${ENQ_FIELDS},
+              ${HAS_OPEN_MAIN_JC} AS has_open_job_card,
               COUNT(o.id) as total_work_orders,
               SUM(CASE WHEN o.status = 'completed' THEN 1 ELSE 0 END) as completed_work_orders,
               MAX(o.completed_at) AS last_visit_at,
@@ -407,13 +431,14 @@ router.get('/stats', async (req, res) => {
     const [counts] = await query(
       `SELECT
          COUNT(*) as total,
-         SUM(is_active = 1) as active,
-         SUM(is_active = 0) as inactive,
-         SUM(type = 'individual') as individual,
-         SUM(type = 'business')   as business,
-         SUM(type = 'fleet')      as fleet,
-         SUM(type = 'other')      as other
-       FROM customers WHERE workshop_id = ?`,
+         SUM(${HAS_OPEN_MAIN_JC}) as active,
+         SUM(NOT ${HAS_OPEN_MAIN_JC}) as inactive,
+         SUM(c.is_active = 0) as deactivated,
+         SUM(c.type = 'individual') as individual,
+         SUM(c.type = 'business')   as business,
+         SUM(c.type = 'fleet')      as fleet,
+         SUM(c.type = 'other')      as other
+       FROM customers c WHERE c.workshop_id = ?`,
       [req.workshopId]
     );
     const [workOrderStats] = await query(
@@ -750,7 +775,7 @@ router.post('/:id/portal-access', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const [customer] = await query(
-      `SELECT c.*, ${ENTITY_NAME_SQL} FROM customers c
+      `SELECT c.*, ${ENTITY_NAME_SQL}, ${HAS_OPEN_MAIN_JC} AS has_open_job_card FROM customers c
        WHERE c.id = ? AND c.workshop_id = ?`,
       [req.params.id, req.workshopId]
     );
@@ -760,10 +785,26 @@ router.get('/:id', async (req, res) => {
       `SELECT COUNT(*) as total_work_orders,
               SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) as completed_work_orders,
               SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) as failed_work_orders,
+              SUM(CASE WHEN status NOT IN ('completed','cancelled') THEN 1 ELSE 0 END) as open_work_orders,
+              MAX(completed_at) AS last_visit_at,
+              -- Same rule as the list's lifetime_value.
+              COALESCE(SUM(CASE WHEN status = 'completed'
+                    THEN COALESCE(NULLIF(total_amount, 0), service_fee, 0) ELSE 0 END), 0) AS lifetime_value,
               SUM(CASE WHEN payment_method='cash' AND status='completed' THEN COALESCE(cash_amount,0) ELSE 0 END) as credit_used
        FROM work_orders WHERE customer_id = ?`,
       [req.params.id]
     );
+    // The customer's vehicles for the drawer, each with how many jobs it has
+    // had (under any customer: a fleet car's jobs can be booked under another
+    // account) and its last visit. Never fails the customer itself.
+    const vehicles = await query(
+      `SELECT v.id, v.plate_code, v.plate_number, v.make, v.model, v.year, v.color,
+              (SELECT COUNT(*) FROM work_orders o WHERE o.vehicle_id = v.id AND o.workshop_id = v.workshop_id) AS jobs,
+              (SELECT MAX(o.created_at) FROM work_orders o WHERE o.vehicle_id = v.id AND o.workshop_id = v.workshop_id) AS last_job_at
+         FROM vehicles v WHERE v.customer_id = ? AND v.workshop_id = ?
+        ORDER BY v.created_at DESC LIMIT 20`,
+      [req.params.id, req.workshopId]
+    ).catch(() => []);
     const workOrders = await query(
       `SELECT id, work_order_number, status, customer_approved_at, service_fee, total_amount, cash_amount, payment_method, created_at
        FROM work_orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 20`,
@@ -777,7 +818,7 @@ router.get('/:id', async (req, res) => {
        FROM enquiries WHERE customer_id = ? AND workshop_id = ? ORDER BY created_at DESC LIMIT 10`,
       [req.params.id, req.workshopId]
     ).catch(() => []);
-    return res.json({ success: true, data: { ...withoutSecrets(customer), ...workOrderStats, work_orders: workOrders, enquiries } });
+    return res.json({ success: true, data: { ...withoutSecrets(customer), ...workOrderStats, work_orders: workOrders, vehicles, enquiries } });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Failed to fetch customer' });
   }

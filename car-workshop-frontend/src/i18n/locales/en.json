@@ -577,7 +577,12 @@
       "external_sub_title": "External Subcategory",
       "sub_fleet": "Fleet",
       "sub_insurance": "Insurance",
-      "sub_walkin": "Walk-in"
+      "sub_walkin": "Walk-in",
+      "new_customer_desc": "Not in the system yet — a retail walk-in customer",
+      "new_is_walkin": "New customers are added as External · Walk-in. Fleet, insurance and group accounts come from ORBIT — pick them under Existing Customer.",
+      "internal_empty_orbit": "No internal {{sub}} accounts yet — they are added automatically from ORBIT.",
+      "classify_walkin_msg": "Classify this customer as Walk-in.",
+      "classify_walkin_hint": "This customer has no subcategory yet. Confirm Walk-in — it is saved onto the customer and recorded on this job card. Fleet and insurance accounts come from ORBIT."
     },
     "mode": {
       "single": "Single Delivery",
@@ -839,7 +844,32 @@
       "total_orders": "Total Work Orders",
       "delivered": "Completed",
       "credit_limit": "Credit Limit",
-      "no_limit": "No Limit"
+      "no_limit": "No Limit",
+      "work_orders": "Work orders",
+      "open_jobs": "Open jobs",
+      "last_visit": "Last visit",
+      "total_spent": "Total spent",
+      "vehicles": "Vehicles",
+      "vehicle": "Vehicle",
+      "no_vehicles": "No vehicles registered yet.",
+      "vehicle_jobs": "{{count}} jobs · last {{date}}",
+      "vehicle_no_jobs": "No jobs yet",
+      "recent_work_orders": "Recent work orders",
+      "showing_of": "{{shown}} of {{total}}",
+      "no_work_orders": "No work orders yet.",
+      "open_work_order": "Open the work order",
+      "profile_details": "Profile details",
+      "no_details": "No contact details on file.",
+      "imported": "Imported",
+      "imported_hint": "Brought over from the old system",
+      "call": "Call",
+      "whatsapp": "WhatsApp",
+      "email": "Email",
+      "edit": "Edit",
+      "new_work_order": "New work order",
+      "more": "More",
+      "full_profile": "Open full profile",
+      "confirm_deactivate": "Deactivate {{name}}? They will not be offered for new work orders until activated again."
     },
     "form": {
       "edit_title": "Edit Customer",
@@ -921,7 +951,10 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive",
-      "no_limit": "No limit"
+      "no_limit": "No limit",
+      "deactivated": "Deactivated",
+      "active_hint": "A Main job card is open",
+      "inactive_hint": "No Main job card open"
     },
     "modal": {
       "edit_title": "Edit Customer",
@@ -976,6 +1009,10 @@
       "section": "Classification",
       "subcategory": "Subcategory",
       "walkin": "Walk-in"
+    },
+    "create": {
+      "retail_badge": "Retail · Walk-in",
+      "b2b_from_orbit": "Business customers (corporate, fleet, insurance and group accounts) are added automatically from ORBIT."
     }
   },
   "mechanics": {

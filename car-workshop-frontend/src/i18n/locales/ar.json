@@ -584,7 +584,12 @@
       "external_sub_title": "الفئة الفرعية الخارجية",
       "sub_fleet": "أسطول",
       "sub_insurance": "تأمين",
-      "sub_walkin": "عميل مباشر"
+      "sub_walkin": "عميل مباشر",
+      "new_customer_desc": "غير مسجل في النظام بعد — عميل أفراد مباشر",
+      "new_is_walkin": "يُضاف العملاء الجدد كعملاء خارجيين مباشرين. حسابات الأساطيل والتأمين والمجموعة تأتي من نظام ORBIT — اخترها من العملاء الحاليين.",
+      "internal_empty_orbit": "لا توجد حسابات داخلية ({{sub}}) بعد — تُضاف تلقائياً من نظام ORBIT.",
+      "classify_walkin_msg": "صنّف هذا العميل كعميل مباشر.",
+      "classify_walkin_hint": "هذا العميل بلا فئة فرعية بعد. أكّد \"عميل مباشر\" — يُحفظ على العميل ويُسجَّل في بطاقة العمل هذه. حسابات الأساطيل والتأمين تأتي من نظام ORBIT."
     },
     "mode": {
       "single": "توصيل واحد",
@@ -903,7 +908,38 @@
       "delivered": "مكتملة",
       "credit_limit": "حد الائتمان",
       "no_limit": "بلا حد",
-      "recent_orders": "الطلبات الأخيرة"
+      "recent_orders": "الطلبات الأخيرة",
+      "work_orders": "أوامر العمل",
+      "open_jobs": "أعمال مفتوحة",
+      "last_visit": "آخر زيارة",
+      "total_spent": "إجمالي الإنفاق",
+      "vehicles": "المركبات",
+      "vehicle": "مركبة",
+      "no_vehicles": "لا توجد مركبات مسجلة بعد.",
+      "vehicle_jobs": "{{count}} أعمال · آخرها {{date}}",
+      "vehicle_no_jobs": "لا توجد أعمال بعد",
+      "recent_work_orders": "أحدث أوامر العمل",
+      "showing_of": "{{shown}} من {{total}}",
+      "no_work_orders": "لا توجد أوامر عمل بعد.",
+      "open_work_order": "فتح أمر العمل",
+      "profile_details": "تفاصيل الملف",
+      "no_details": "لا توجد بيانات اتصال مسجلة.",
+      "imported": "مستورد",
+      "imported_hint": "منقول من النظام القديم",
+      "call": "اتصال",
+      "whatsapp": "واتساب",
+      "email": "بريد إلكتروني",
+      "edit": "تعديل",
+      "new_work_order": "أمر عمل جديد",
+      "more": "المزيد",
+      "full_profile": "فتح الملف الكامل",
+      "confirm_deactivate": "تعطيل {{name}}؟ لن يظهر في أوامر العمل الجديدة حتى يتم تفعيله مرة أخرى.",
+      "enquiries": "الاستفسارات",
+      "new_enquiry": "استفسار جديد",
+      "no_enquiries": "لا توجد استفسارات بعد.",
+      "open_enquiry": "فتح الاستفسار",
+      "book": "حجز",
+      "convert": "تحويل"
     },
     "profile": {
       "phone": "الهاتف",
@@ -941,7 +977,10 @@
     "status": {
       "no_limit": "بلا حد",
       "active": "نشط",
-      "inactive": "غير نشط"
+      "inactive": "غير نشط",
+      "deactivated": "معطّل",
+      "active_hint": "توجد بطاقة عمل رئيسية مفتوحة",
+      "inactive_hint": "لا توجد بطاقة عمل رئيسية مفتوحة"
     },
     "no_results": "لا توجد عملاء تطابق الفلاتر",
     "button_labels": {
@@ -983,6 +1022,10 @@
       "section": "التصنيف",
       "subcategory": "الفئة الفرعية",
       "walkin": "عميل مباشر"
+    },
+    "create": {
+      "retail_badge": "أفراد · عميل مباشر",
+      "b2b_from_orbit": "عملاء الشركات (الشركات والأساطيل والتأمين وحسابات المجموعة) تُضاف تلقائياً من نظام ORBIT."
     }
   },
   "mechanics": {
