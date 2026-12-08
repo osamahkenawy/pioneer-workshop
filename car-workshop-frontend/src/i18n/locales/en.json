@@ -5926,6 +5926,16 @@
     "status_in_progress": "In the workshop",
     "status_completed": "Completed",
     "status_cancelled": "Cancelled",
-    "status_no_show": "No-show"
+    "status_no_show": "No-show",
+    "updated": "Live · updated {{time}}",
+    "auto_refresh": "Checks for new bookings every minute",
+    "tile_to_confirm_hint": "Call and confirm",
+    "tile_all_clear": "All clear",
+    "clear_search": "Clear search",
+    "see_all": "See all {{n}} bookings",
+    "one_booking": "1 booking",
+    "n_bookings": "{{n}} bookings",
+    "new": "New",
+    "n_min": "{{n}} min"
   }
 }

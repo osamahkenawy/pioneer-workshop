@@ -5787,6 +5787,16 @@
     "status_in_progress": "في الورشة",
     "status_completed": "مكتمل",
     "status_cancelled": "ملغى",
-    "status_no_show": "لم يحضر"
+    "status_no_show": "لم يحضر",
+    "updated": "مباشر · آخر تحديث {{time}}",
+    "auto_refresh": "يتحقق من الحجوزات الجديدة كل دقيقة",
+    "tile_to_confirm_hint": "اتصل وأكّد",
+    "tile_all_clear": "لا يوجد شيء معلّق",
+    "clear_search": "مسح البحث",
+    "see_all": "عرض كل الحجوزات ({{n}})",
+    "one_booking": "حجز واحد",
+    "n_bookings": "{{n}} حجوزات",
+    "new": "جديد",
+    "n_min": "{{n}} دقيقة"
   }
 }

@@ -16,7 +16,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Globe, Calendar, Phone, Car, Check, Xmark, Refresh, Search, MapPin, Clock, OpenNewWindow,
-  User, Whatsapp, DeliveryTruck, Shop, Hourglass, WarningCircle, LogIn, Garage,
+  User, Whatsapp, DeliveryTruck, Shop, Hourglass, WarningCircle, LogIn, CheckCircle, Sparks,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
@@ -62,14 +62,15 @@ export default function WebsiteBookings() {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [cancelFor, setCancelFor] = useState(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState(null); // { text, tone }
+  const [updatedAt, setUpdatedAt] = useState(null);
   const reqRef = useRef(0);
   const toastTimer = useRef(null);
 
-  const flash = useCallback((m) => {
-    setToast(m);
+  const flash = useCallback((text, tone = 'ok') => {
+    setToast({ text, tone });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 3800);
+    toastTimer.current = setTimeout(() => setToast(null), 3800);
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
@@ -96,6 +97,7 @@ export default function WebsiteBookings() {
       if (req !== reqRef.current) return;
       if (!r?.success) { setError(r?.message || t('website_bookings.err_load', 'Could not load the website bookings.')); return; }
       setData({ counts: r.counts || {}, bookings: r.bookings || [], today: r.today || '' });
+      setUpdatedAt(new Date());
     } catch {
       if (req === reqRef.current) setError(t('website_bookings.err_load', 'Could not load the website bookings.'));
     } finally {
@@ -114,14 +116,14 @@ export default function WebsiteBookings() {
     setBusyId(b.id);
     try {
       const r = await api.patch(`/appointments/${b.id}/status`, { status, ...(reason ? { cancelled_reason: reason } : {}) });
-      if (!r?.success) { flash(r?.message || t('website_bookings.err_save', 'Could not update the booking.')); return false; }
+      if (!r?.success) { flash(r?.message || t('website_bookings.err_save', 'Could not update the booking.'), 'err'); return false; }
       flash(status === 'confirmed'
         ? t('website_bookings.confirmed_toast', '{{n}} confirmed. The customer and the website are told.', { n: b.booking_number })
         : t('website_bookings.cancelled_toast', '{{n}} cancelled.', { n: b.booking_number }));
       load();
       return true;
     } catch {
-      flash(t('website_bookings.err_save', 'Could not update the booking.'));
+      flash(t('website_bookings.err_save', 'Could not update the booking.'), 'err');
       return false;
     } finally {
       setBusyId(null);
@@ -162,18 +164,40 @@ export default function WebsiteBookings() {
   }, [locale, t]);
 
   const tiles = useMemo(() => [
-    { key: 'to_confirm', tab: 'to_confirm', Icon: Hourglass, tone: 'warn', value: c.to_confirm, label: t('website_bookings.tile_to_confirm', 'Waiting to confirm') },
+    { key: 'to_confirm', tab: 'to_confirm', Icon: Hourglass, tone: 'warn', value: c.to_confirm, label: t('website_bookings.tile_to_confirm', 'Waiting to confirm'),
+      hint: c.to_confirm > 0 ? t('website_bookings.tile_to_confirm_hint', 'Call and confirm') : t('website_bookings.tile_all_clear', 'All clear') },
     { key: 'today', tab: 'upcoming', Icon: Calendar, tone: 'navy', value: c.today, label: t('website_bookings.tile_today', 'Booked for today') },
     { key: 'next_7_days', tab: 'upcoming', Icon: Clock, tone: 'navy', value: c.next_7_days, label: t('website_bookings.tile_week', 'Next 7 days') },
     { key: 'pickups_ahead', tab: 'upcoming', Icon: DeliveryTruck, tone: 'teal', value: c.pickups_ahead, label: t('website_bookings.tile_pickups', 'Cars to collect') },
     { key: 'received_this_month', tab: 'all', Icon: Globe, tone: 'brand', value: c.received_this_month, label: t('website_bookings.tile_month', 'Received this month') },
   ], [c, t]);
 
+  // The list under day headings ("Today · Tuesday 8 December · 2 bookings").
+  const groups = useMemo(() => {
+    const out = [];
+    for (const b of data.bookings) {
+      const d = ymdOf(b.appointment_date);
+      if (!out.length || out[out.length - 1].date !== d) out.push({ date: d, items: [] });
+      out[out.length - 1].items.push(b);
+    }
+    return out;
+  }, [data.bookings]);
+
+  const isNew = (b) => b.status === 'pending' && b.created_at && (Date.now() - new Date(b.created_at).getTime()) < 2 * 3600 * 1000;
+  const updatedLabel = updatedAt ? updatedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '';
+
   return (
     <div className="wb-wrap">
       <header className="wb-hero">
         <div className="wb-heroText">
-          <span className="wb-kicker"><Globe width={14} height={14} /> pioneeruae.com</span>
+          <div className="wb-kickers">
+            <span className="wb-kicker"><Globe width={14} height={14} /> pioneeruae.com</span>
+            {updatedLabel && (
+              <span className="wb-live" title={t('website_bookings.auto_refresh', 'Checks for new bookings every minute')}>
+                <span className="wb-liveDot" /> {t('website_bookings.updated', 'Live · updated {{time}}', { time: updatedLabel })}
+              </span>
+            )}
+          </div>
           <h1 className="wb-title">{t('website_bookings.title', 'Website bookings')}</h1>
           <p className="wb-sub">
             {t('website_bookings.subtitle', 'Bookings customers made on the website. Confirm each one: the customer and the website are told. When the car arrives, check it in on Appointments.')}
@@ -188,12 +212,13 @@ export default function WebsiteBookings() {
       </header>
 
       <section className="wb-tiles">
-        {tiles.map(({ key, tab: to, Icon, tone, value, label }) => (
-          <button key={key} type="button" className={`wb-tile wb-tone-${tone}${key === 'to_confirm' && value > 0 ? ' is-alert' : ''}`}
+        {tiles.map(({ key, tab: to, Icon, tone, value, label, hint }) => (
+          <button key={key} type="button" className={`wb-tile wb-tone-${tone}${key === 'to_confirm' && value > 0 ? ' is-alert' : ''}${tab === to && key === 'to_confirm' ? ' is-current' : ''}`}
             onClick={() => setParam('tab', to === 'to_confirm' ? '' : to)}>
             <span className="wb-tileIcon"><Icon width={20} height={20} /></span>
             <span className="wb-tileNum">{value ?? '–'}</span>
             <span className="wb-tileLabel">{label}</span>
+            {hint && <span className="wb-tileHint">{hint}</span>}
           </button>
         ))}
       </section>
@@ -221,6 +246,9 @@ export default function WebsiteBookings() {
         <div className="wb-empty">
           <span className="wb-emptyIcon"><Globe width={30} height={30} /></span>
           <p>{query ? t('website_bookings.no_match', 'No website booking matches "{{q}}".', { q: query }) : t(`website_bookings.empty_${tab}`, EMPTY_DEFAULT[tab])}</p>
+          {query
+            ? <button type="button" className="wb-btn wb-btnGhost" onClick={() => setSearch('')}>{t('website_bookings.clear_search', 'Clear search')}</button>
+            : tab !== 'all' && c.all > 0 && <button type="button" className="wb-btn wb-btnGhost" onClick={() => setParam('tab', 'all')}>{t('website_bookings.see_all', 'See all {{n}} bookings', { n: c.all })}</button>}
         </div>
       )}
 
@@ -229,13 +257,28 @@ export default function WebsiteBookings() {
       )}
 
       {data.bookings.length > 0 && (
-        <div className={`wb-list${loading ? ' is-loading' : ''}`}>
-          {data.bookings.map(b => (
-            <BookingCard key={b.id} b={b} t={t} isAr={isAr} mayAct={mayAct} busy={busyId === b.id}
-              day={fmtDay(ymdOf(b.appointment_date))} when={whenLabel(ymdOf(b.appointment_date))}
-              isToday={ymdOf(b.appointment_date) === data.today} received={received(b.created_at)}
-              onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} />
-          ))}
+        <div className={`wb-groups${loading ? ' is-loading' : ''}`}>
+          {groups.map(g => {
+            const day = fmtDay(g.date);
+            const when = whenLabel(g.date);
+            const isToday = g.date === data.today;
+            return (
+              <section key={g.date} className="wb-group">
+                <h2 className={`wb-dayHead${isToday ? ' is-today' : ''}`}>
+                  {when && <span className="wb-dayWhen">{when}</span>}
+                  <span className="wb-dayLong">{day.long}</span>
+                  <span className="wb-dayCount">{g.items.length === 1 ? t('website_bookings.one_booking', '1 booking') : t('website_bookings.n_bookings', '{{n}} bookings', { n: g.items.length })}</span>
+                </h2>
+                <div className="wb-list">
+                  {g.items.map(b => (
+                    <BookingCard key={b.id} b={b} t={t} isAr={isAr} mayAct={mayAct} busy={busyId === b.id}
+                      day={day} when={when} isToday={isToday} isNew={isNew(b)} received={received(b.created_at)}
+                      onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 
@@ -244,12 +287,16 @@ export default function WebsiteBookings() {
           onCancel={async (reason) => { if (await setStatus(cancelFor, 'cancelled', reason)) setCancelFor(null); }} />
       )}
 
-      {toast && <div className="wb-toast" role="status">{toast}</div>}
+      {toast && (
+        <div className={`wb-toast wb-toast-${toast.tone}`} role="status">
+          {toast.tone === 'err' ? <WarningCircle width={18} height={18} /> : <CheckCircle width={18} height={18} />} {toast.text}
+        </div>
+      )}
     </div>
   );
 }
 
-function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, onConfirm, onCancel }) {
+function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, received, onConfirm, onCancel }) {
   const name = b.customer_full_name || b.customer_name || t('website_bookings.no_name', 'No name');
   const phone = b.customer_phone || (b.customer_phone_db && b.customer_phone_db !== '-' ? b.customer_phone_db : '');
   const vehicle = [b.make, b.model, b.vehicle_year].filter(Boolean).join(' ');
@@ -263,13 +310,11 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, o
   const status = t(`website_bookings.status_${b.status}`, STATUS_DEFAULT[b.status] || b.status);
 
   return (
-    <article className={`wb-card wb-st-${b.status}`}>
+    <article className={`wb-card wb-st-${b.status}${isNew ? ' is-new' : ''}`}>
       <div className="wb-date">
-        <span className="wb-dateWeek">{day.weekday}</span>
-        <span className="wb-dateDay">{day.day}</span>
-        <span className="wb-dateMonth">{day.month}</span>
-        <span className="wb-dateTime" dir="ltr"><Clock width={13} height={13} /> {time}</span>
-        {when && <span className={`wb-when${isToday ? ' is-today' : ''}`}>{when}</span>}
+        <span className="wb-time" dir="ltr">{time}</span>
+        <span className="wb-dur"><Clock width={12} height={12} /> {t('website_bookings.n_min', '{{n}} min', { n: b.slot_duration_min || 60 })}</span>
+        <span className="wb-dateSmall">{day.weekday} {day.day} {day.month}</span>
       </div>
 
       <div className="wb-body">
@@ -278,6 +323,7 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, o
           <div className="wb-who">
             <div className="wb-name">
               {b.customer_id ? <Link to={`/crm/customers/${b.customer_id}`}>{name}</Link> : name}
+              {isNew && <span className="wb-new"><Sparks width={12} height={12} /> {t('website_bookings.new', 'New')}</span>}
             </div>
             <div className="wb-meta">
               <span className="wb-bk" dir="ltr">{b.booking_number}</span>
@@ -304,7 +350,6 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, o
             {pickup ? <DeliveryTruck width={15} height={15} /> : <Shop width={15} height={15} />}
             {pickup ? t('website_bookings.mode_pickup', 'We collect the car') : (branch || t('website_bookings.mode_branch', 'At the branch'))}
           </span>
-          <span className="wb-fact"><Garage width={15} height={15} /> {t('website_bookings.n_min', '{{n}} min', { n: b.slot_duration_min || 60 })}</span>
         </div>
 
         {pickup && b.pickup_address && (
@@ -335,7 +380,7 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, o
             <div className="wb-actions">
               {b.status === 'pending' && (
                 <button type="button" className="wb-btn wb-btnOk" onClick={onConfirm} disabled={busy}>
-                  <Check width={16} height={16} /> {t('website_bookings.confirm', 'Confirm')}
+                  {busy ? <Refresh width={16} height={16} className="wb-spin" /> : <Check width={16} height={16} />} {t('website_bookings.confirm', 'Confirm')}
                 </button>
               )}
               {isToday && (
