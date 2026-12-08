@@ -2,9 +2,9 @@
 
 These are instructions for the assistant that runs the deployment. The machine
 should run the **30 Nov update** (commit `73a88bf`, "Deploy guide (30 Nov)…")
-on branch `fix/job-card-leaks`. This update moves the server to a **new
-branch**, `feature/customers-orbit-website-booking`, which is the 30 Nov code
-plus:
+on branch `fix/job-card-leaks`. The server **stays on `fix/job-card-leaks`**:
+the branch now also carries this update (fast-forwarded from
+`feature/customers-orbit-website-booking`). The update is the 30 Nov code plus:
 
 - **Customers:** a customer is Active when they have an open Main job card; a
   redesigned customer drawer; the new-customer form is retail only.
@@ -21,9 +21,9 @@ required settings.**
 | | |
 |---|---|
 | Repository | https://github.com/osamahkenawy/pioneer-workshop (private) |
-| Branch | **`feature/customers-orbit-website-booking`** (new; not `main`, not `fix/job-card-leaks`) |
-| New commits | the seven after `73a88bf`, the newest being **"Deploy guide (8 Dec)"** |
-| Previous commit (for a rollback) | `73a88bf` on `fix/job-card-leaks` |
+| Branch | `fix/job-card-leaks` — **not** `main` (same as before) |
+| New commits | the eight after `73a88bf`, the newest being **"Deploy guide (8 Dec): server stays on fix/job-card-leaks"** |
+| Previous commit (for a rollback) | `73a88bf` |
 | Database migrations | 1 new file: `20261208_website_bookings.sql` (safe to run twice) |
 | New packages / required settings | none |
 | Previous deploy guide | `docs/DEPLOY_UPDATE_2026-11-30.md` |
@@ -74,26 +74,25 @@ user its name and size.
 ## 2. Get the new code
 
 ```bash
-git fetch origin && git checkout -b feature/customers-orbit-website-booking origin/feature/customers-orbit-website-booking
+git fetch origin && git checkout fix/job-card-leaks && git pull --ff-only
 ```
 
-(If the branch already exists locally: `git checkout feature/customers-orbit-website-booking && git pull --ff-only`.)
-
 ```bash
-git log --oneline -8
+git log --oneline -9
 ```
 
 From the top, the lines must start with:
-1. **"Deploy guide (8 Dec)"** (this guide)
-2. "Docs: website booking API hand-over file…"
-3. "Website bookings in the staff app…"
-4. "Website booking API for pioneeruae.com (backend)"
-5. "Docs: ORBIT B2B customer sync fields…"
-6. "No B2B customers created outside ORBIT…"
-7. "Customers: active = open Main job card…"
-8. "Deploy guide (30 Nov)…" — the commit the server ran before.
+1. **"Deploy guide (8 Dec): server stays on fix/job-card-leaks"** (this guide)
+2. "Deploy guide (8 Dec): move the server to…" (the first draft of this guide)
+3. "Docs: website booking API hand-over file…"
+4. "Website bookings in the staff app…"
+5. "Website booking API for pioneeruae.com (backend)"
+6. "Docs: ORBIT B2B customer sync fields…"
+7. "No B2B customers created outside ORBIT…"
+8. "Customers: active = open Main job card…"
+9. "Deploy guide (30 Nov)…" (`73a88bf`), the commit the server ran before.
 
-If not, stop and tell the user.
+If `git pull --ff-only` refuses, or the lines differ, stop and tell the user.
 
 ## 3. Run the migration (ask the user first)
 
@@ -177,11 +176,17 @@ quick-test results.
 
 ## 8. Rollback (if something goes wrong)
 
+Put the old code back by checking out the previous commit (this leaves the
+clone "detached" at `73a88bf`; that is fine for a rollback), rebuild and restart:
+
 ```bash
-git checkout fix/job-card-leaks   # at 73a88bf
+git checkout 73a88bf
 cd car-workshop-frontend && npm run build && sudo cp -r dist/. /var/www/car-workshop/frontend/ && cd ..
 pm2 restart car-workshop-backend
 ```
+
+To return to the update later: `git checkout fix/job-card-leaks`, rebuild and
+restart the same way. Don't reset or force-push the branch on the server.
 
 The migration only adds an enum value, columns and a key that the previous
 version ignores — leave it.
