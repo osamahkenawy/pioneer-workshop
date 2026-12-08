@@ -2,7 +2,7 @@
    Estimates / Store: white cards, navy #244066, orange #b9381f primary.
    Logical properties throughout so the page mirrors in RTL. */
 
-.bk-wrap { padding: 22px 26px 60px; max-width: 1100px; box-sizing: border-box; }
+.bk-wrap { padding: 22px 26px 60px; width: 100%; max-width: none; box-sizing: border-box; }
 
 .bk-head {
   display: flex; justify-content: space-between; align-items: flex-start;
