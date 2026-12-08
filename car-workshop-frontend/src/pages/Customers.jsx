@@ -4,7 +4,7 @@ import {
   Group, User, Search, EditPencil, Trash, Plus,
   Mail, Phone, Building, MapPin, Download, NavArrowRight, NavArrowLeft,
   WarningTriangle, Xmark, CheckCircle, Package, Car, PasteClipboard,
-  StatsUpSquare, Wallet, Filter, Eye, Clock, Megaphone,
+  StatsUpSquare, Filter, Clock, Megaphone, MoreHoriz, OpenNewWindow, Prohibition,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { MakeSelect, ModelSelect } from '../components/MakeModelSelect';
@@ -135,10 +135,29 @@ function KPICard({ label, value, sub, color }) {
 const woCount = c => parseInt(c?.total_work_orders ?? c?.total_orders) || 0;
 const woDone  = c => parseInt(c?.completed_work_orders ?? c?.delivered_orders) || 0;
 
+/*
+ * Active = the customer has a Main job card open; inactive = none (client
+ * request, 8 Dec 2026). Worked out by the server (has_open_job_card), not the
+ * account's is_active switch, which shows as "Deactivated" beside it.
+ */
+const isJobActive = c => Number(c?.has_open_job_card) === 1;
+
+function DeactivatedPill() {
+  const { t } = useTranslation();
+  return (
+    <span style={{ display:'inline-flex', alignItems:'center', background:'#f1f5f9', color:'#64748b',
+      padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
+      {t('customers.status.deactivated', 'Deactivated')}
+    </span>
+  );
+}
+
 function StatusPill({ active }) {
   const { t } = useTranslation();
   return (
-    <span style={{ display:'inline-flex', alignItems:'center', gap:5,
+    <span title={active ? t('customers.status.active_hint', 'A Main job card is open')
+                        : t('customers.status.inactive_hint', 'No Main job card open')}
+      style={{ display:'inline-flex', alignItems:'center', gap:5,
       background:active?'#dcfce7':'#fee2e2', color:active?'#16a34a':'#dc2626',
       padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
       <span style={{ width:7, height:7, borderRadius:'50%', background:active?'#16a34a':'#dc2626', display:'inline-block' }} />
@@ -395,6 +414,386 @@ function StageCell({ c, t, mayEnquiries }) {
   );
 }
 
+/* ── Customer drawer (redesign, client feedback 8 Dec 2026) ──────────────
+ * One clear header (who, status, how to reach them, one main action), a
+ * slim summary row, then Vehicles, Recent work orders, Enquiries and Profile.
+ * Rarely used actions (portal access, deactivate) sit in the "More" menu.
+ */
+const D_INK = '#1e293b', D_MUTED = '#64748b', D_FAINT = '#94a3b8', D_LINE = '#eef2f6', D_BRAND = '#cf3f26';
+
+/** A date as "8 Dec 2026" in the UI language (MySQL "YYYY-MM-DD hh:mm:ss" too). */
+function fmtDay(d, lang) {
+  if (!d) return '';
+  const x = new Date(String(d).replace(' ', 'T'));
+  if (Number.isNaN(x.getTime())) return '';
+  return x.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** wa.me wants international digits: 050… → 97150…, 00971… → 971…. */
+function waNumber(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) d = `971${d.slice(1)}`;
+  return d.length >= 8 ? d : '';
+}
+
+/*
+ * Notes as a person wrote them. Customers imported from the old Oracle system
+ * carry their import record as JSON ({"src":"oracle",…,"prior_note":…}); that
+ * is shown as an "Imported" tag plus any real note, never as raw JSON.
+ */
+const LEGACY_DEFAULT_NOTE = 'Imported from legacy system';
+function readNotes(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return { text: '', imported: false };
+  if (s.startsWith('{')) {
+    try {
+      const j = JSON.parse(s);
+      if (j && typeof j === 'object') {
+        const prior = String(j.prior_note || j.note || '').trim();
+        return { text: prior === LEGACY_DEFAULT_NOTE ? '' : prior, imported: !!j.src };
+      }
+    } catch { /* not JSON: a note that starts with a brace */ }
+  }
+  return { text: s, imported: false };
+}
+
+function DrawerSection({ icon: Icon, title, count, action, children }) {
+  return (
+    <section style={{ background:'#fff', border:`1px solid ${D_LINE}`, borderRadius:12, padding:'14px 16px', marginBottom:12 }}>
+      <header style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, marginBottom:8 }}>
+        <h4 style={{ margin:0, fontSize:13, fontWeight:700, color:D_INK, display:'flex', alignItems:'center', gap:7 }}>
+          <Icon width={15} height={15} color={D_BRAND} /> {title}
+          {count != null && <span style={{ color:D_FAINT, fontWeight:600 }}>({count})</span>}
+        </h4>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+const DrawerEmpty = ({ children }) => (
+  <div style={{ fontSize:12.5, color:D_FAINT, padding:'6px 0 2px' }}>{children}</div>
+);
+
+const ROW_BTN = { display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, width:'100%',
+  padding:'9px 0', border:0, borderTop:`1px solid ${D_LINE}`, background:'none', cursor:'pointer', textAlign:'inherit', font:'inherit' };
+
+function CustomerDrawer({
+  customer: c, workOrders, loading, cur, isRTL,
+  mayEdit, mayInvite, mayEnquiries, portalBusy,
+  onClose, onEdit, onToggle, onPortal, onNewWorkOrder, onOpenWorkOrder,
+  onNewEnquiry, onOpenEnquiry, onBookEnquiry, onConvertEnquiry, onOpenProfile,
+}) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); }, [c?.id]);
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') { if (moreOpen) setMoreOpen(false); else onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreOpen, onClose]);
+
+  const notes = readNotes(c.notes);
+  // Imports left placeholders such as "-" in the phone; only real numbers count.
+  const realPhone = v => (String(v || '').replace(/\D/g, '').length >= 6 ? v : '');
+  const phone = realPhone(c.phone);
+  const wa = waNumber(phone);
+  const total = woCount(c);
+  const open = Number(c.open_work_orders) || 0;
+  const spent = parseFloat(c.lifetime_value) || 0;
+  const credit = parseFloat(c.credit_limit) || 0;
+  const vehicles = c.vehicles || [];
+  const enquiries = c.enquiries || [];
+  const recent = (workOrders || []).slice(0, 5);
+  // The old drawer showed Dubai as Abu Dhabi (the workshop's only city); kept.
+  const location = [...new Set([c.area, c.city, c.emirate].filter(Boolean).map(p => (p === 'Dubai' ? 'Abu Dhabi' : p)))].join(', ');
+  const money = v => `${cur} ${Number(v).toLocaleString('en-AE', { maximumFractionDigits: 0 })}`;
+
+  const iconBtn = { width:34, height:34, borderRadius:9, border:`1px solid ${D_LINE}`, background:'#fff', color:D_MUTED,
+    display:'inline-flex', alignItems:'center', justifyContent:'center', cursor:'pointer', textDecoration:'none', flexShrink:0 };
+  const menuItem = { display:'flex', alignItems:'center', gap:9, width:'100%', padding:'9px 12px', border:0, background:'none',
+    cursor:'pointer', fontSize:13, fontWeight:600, color:D_INK, textAlign:'inherit', borderRadius:8, font:'inherit' };
+
+  const confirmToggle = () => {
+    setMoreOpen(false);
+    if (c.is_active && !window.confirm(t('customers.drawer.confirm_deactivate',
+      { name: c.full_name, defaultValue: 'Deactivate {{name}}? They will not be offered for new work orders until activated again.' }))) return;
+    onToggle(c);
+  };
+
+  const summary = [
+    { label: t('customers.drawer.work_orders', 'Work orders'), value: total.toLocaleString('en-AE') },
+    { label: t('customers.drawer.open_jobs', 'Open jobs'), value: open, tone: open ? '#16a34a' : undefined },
+    { label: t('customers.drawer.last_visit', 'Last visit'), value: fmtDay(c.last_visit_at, lang) || '—', small: true },
+    { label: t('customers.drawer.total_spent', 'Total spent'), value: spent ? money(spent) : '—', small: true },
+  ];
+
+  const profile = [
+    { label: t('customers.profile.phone'), value: phone, dir: 'ltr' },
+    { label: t('customers.profile.alt_phone'), value: realPhone(c.phone_alt), dir: 'ltr' },
+    { label: t('customers.profile.email'), value: c.email },
+    { label: t('customers.profile.address'), value: [c.address_line1, location].filter(Boolean).join(', ') },
+    { label: t('customers.profile.bay'), value: c.zone_name },
+    { label: t('customers.drawer.credit_limit'), value: credit > 0 ? money(credit) : '' },
+    { label: t('customers.profile.joined'), value: fmtDay(c.created_at, lang) },
+    { label: t('customers.profile.notes'), value: notes.text, wrap: true },
+  ].filter(r => r.value);
+
+  return (
+    <>
+      <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(15,23,42,0.35)', zIndex:9990 }} />
+      <aside role="dialog" aria-label={c.full_name}
+        style={{ position:'fixed', top:0, [isRTL?'left':'right']:0, bottom:0, width:480, maxWidth:'100vw',
+          background:'#f8fafc', zIndex:9991, display:'flex', flexDirection:'column',
+          boxShadow: isRTL ? '8px 0 40px rgba(0,0,0,0.14)' : '-8px 0 40px rgba(0,0,0,0.14)' }}>
+
+        {/* Header */}
+        <div style={{ background:'#fff', borderBottom:`1px solid ${D_LINE}`, padding:'18px 20px 16px', flexShrink:0 }}>
+          <div style={{ display:'flex', alignItems:'flex-start', gap:12 }}>
+            <Avatar name={c.full_name} size={46} />
+            <div style={{ flex:1, minWidth:0 }}>
+              <div style={{ fontWeight:800, fontSize:17, color:D_INK, lineHeight:1.25, overflowWrap:'anywhere' }}>{c.full_name}</div>
+              {c.company_name && c.company_name !== c.full_name && (
+                <div style={{ color:D_MUTED, fontSize:12.5, marginTop:2, display:'flex', alignItems:'center', gap:5 }}>
+                  <Building width={12} height={12} /> {c.company_name}
+                </div>
+              )}
+              <div style={{ marginTop:8, display:'flex', gap:6, flexWrap:'wrap' }}>
+                <StatusPill active={isJobActive(c)} />
+                {!c.is_active && <DeactivatedPill />}
+                {c.customer_class && <ClassBadge cls={c.customer_class} sub={c.customer_subcategory} />}
+                {!c.customer_class && !entityOf(c) && TYPE_META[c.type] && (
+                  <span style={{ background:TYPE_META[c.type].bg, color:TYPE_META[c.type].color, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
+                    {TYPE_META[c.type].label}
+                  </span>
+                )}
+                {entityOf(c) && (
+                  <span style={{ background:CLASS_META.internal.bg, color:CLASS_META.internal.color, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
+                    {entityOf(c)}
+                  </span>
+                )}
+                {notes.imported && (
+                  <span title={t('customers.drawer.imported_hint', 'Brought over from the old system')}
+                    style={{ background:'#f1f5f9', color:D_MUTED, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:600 }}>
+                    {t('customers.drawer.imported', 'Imported')}
+                  </span>
+                )}
+              </div>
+            </div>
+            <button type="button" onClick={onClose} aria-label={t('common.close', 'Close')}
+              style={{ ...iconBtn, border:0, background:'#f1f5f9', borderRadius:'50%', width:30, height:30 }}>
+              <Xmark width={15} height={15} />
+            </button>
+          </div>
+
+          {/* Actions: reach the customer, start a job, edit, more */}
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginTop:14 }}>
+            {phone && (
+              <a href={`tel:${String(phone).replace(/\s/g, '')}`} style={iconBtn} title={`${t('customers.drawer.call', 'Call')} ${phone}`}>
+                <Phone width={16} height={16} />
+              </a>
+            )}
+            {wa && (
+              <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" style={{ ...iconBtn, color:'#16a34a' }}
+                title={t('customers.drawer.whatsapp', 'WhatsApp')}>
+                <WhatsAppIcon width={16} height={16} />
+              </a>
+            )}
+            {c.email && (
+              <a href={`mailto:${c.email}`} style={iconBtn} title={`${t('customers.drawer.email', 'Email')} ${c.email}`}>
+                <Mail width={16} height={16} />
+              </a>
+            )}
+            <div style={{ flex:1 }} />
+            {mayEdit && (
+              <button type="button" onClick={e => onEdit(c, e)}
+                style={{ height:34, padding:'0 12px', borderRadius:9, border:`1px solid #e2e8f0`, background:'#fff', color:D_INK,
+                  cursor:'pointer', fontWeight:600, fontSize:13, display:'inline-flex', alignItems:'center', gap:6, whiteSpace:'nowrap' }}>
+                <EditPencil width={14} height={14} /> {t('customers.drawer.edit', 'Edit')}
+              </button>
+            )}
+            {mayEdit && !!c.is_active && (
+              <button type="button" onClick={() => onNewWorkOrder(c)}
+                style={{ height:34, padding:'0 14px', borderRadius:9, border:0, background:D_BRAND, color:'#fff',
+                  cursor:'pointer', fontWeight:700, fontSize:13, display:'inline-flex', alignItems:'center', gap:6, whiteSpace:'nowrap' }}>
+                <Plus width={14} height={14} /> {t('customers.drawer.new_work_order', 'New work order')}
+              </button>
+            )}
+            <div style={{ position:'relative' }}>
+              <button type="button" onClick={() => setMoreOpen(o => !o)} aria-haspopup="menu" aria-expanded={moreOpen}
+                aria-label={t('customers.drawer.more', 'More')} title={t('customers.drawer.more', 'More')} style={iconBtn}>
+                <MoreHoriz width={16} height={16} />
+              </button>
+              {moreOpen && (
+                <>
+                  <div onClick={() => setMoreOpen(false)} style={{ position:'fixed', inset:0, zIndex:1 }} />
+                  <div role="menu" style={{ position:'absolute', top:40, [isRTL?'left':'right']:0, zIndex:2, minWidth:240,
+                    background:'#fff', border:`1px solid ${D_LINE}`, borderRadius:12, padding:6, boxShadow:'0 12px 32px rgba(15,23,42,0.16)' }}>
+                    <button type="button" role="menuitem" style={menuItem} onClick={() => { setMoreOpen(false); onOpenProfile(c); }}>
+                      <OpenNewWindow width={15} height={15} color={D_MUTED} /> {t('customers.drawer.full_profile', 'Open full profile')}
+                    </button>
+                    {mayInvite && (
+                      <button type="button" role="menuitem" style={menuItem} disabled={portalBusy}
+                        title={t('portal.access.whatsapp_hint', 'Sends the customer a link to set their portal password (works for 7 days).')}
+                        onClick={() => { setMoreOpen(false); onPortal(c); }}>
+                        <WhatsAppIcon width={15} height={15} color="#16a34a" />
+                        {portalBusy ? t('portal.access.sending', 'Sending…') : t('whatsapp.share_portal_access', 'Share Portal Access via WhatsApp')}
+                      </button>
+                    )}
+                    {mayEdit && (
+                      <button type="button" role="menuitem" onClick={confirmToggle}
+                        style={{ ...menuItem, color: c.is_active ? '#dc2626' : '#16a34a', borderTop:`1px solid ${D_LINE}`, borderRadius:0, marginTop:4, paddingTop:11 }}>
+                        {c.is_active ? <Prohibition width={15} height={15} /> : <CheckCircle width={15} height={15} />}
+                        {c.is_active ? t('customers.button.deactivate') : t('customers.button.activate')}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div style={{ flex:1, overflowY:'auto', padding:16 }}>
+          {loading ? (
+            <div style={{ textAlign:'center', padding:50, color:D_FAINT }}>{t('customers.loading_details')}</div>
+          ) : (
+            <>
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(4, minmax(0, 1fr))', background:'#fff',
+                border:`1px solid ${D_LINE}`, borderRadius:12, marginBottom:12 }}>
+                {summary.map((s, i) => (
+                  <div key={s.label} style={{ padding:'11px 12px', minWidth:0,
+                    [isRTL?'borderRight':'borderLeft']: i ? `1px solid ${D_LINE}` : 0 }}>
+                    <div style={{ fontSize:s.small ? 13 : 18, fontWeight:800, color:s.tone || D_INK, minHeight:22,
+                      lineHeight: s.small ? '17px' : '22px', overflowWrap:'anywhere' }}>{s.value}</div>
+                    <div style={{ fontSize:11, color:D_FAINT, fontWeight:600, marginTop:2 }}>{s.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              <DrawerSection icon={Car} title={t('customers.drawer.vehicles', 'Vehicles')} count={vehicles.length || null}>
+                {!vehicles.length && <DrawerEmpty>{t('customers.drawer.no_vehicles', 'No vehicles registered yet.')}</DrawerEmpty>}
+                {vehicles.map(v => (
+                  <div key={v.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, padding:'9px 0', borderTop:`1px solid ${D_LINE}` }}>
+                    <div style={{ minWidth:0 }}>
+                      <div style={{ fontWeight:700, fontSize:13, color:D_INK }}>
+                        {[v.make, v.model].filter(Boolean).join(' ') || t('customers.drawer.vehicle', 'Vehicle')}
+                        {v.year ? <span style={{ color:D_FAINT, fontWeight:500 }}> · {v.year}</span> : null}
+                      </div>
+                      <div style={{ fontSize:11.5, color:D_FAINT, marginTop:1 }}>
+                        {Number(v.jobs)
+                          ? t('customers.drawer.vehicle_jobs', { count: Number(v.jobs), date: fmtDay(v.last_job_at, lang), defaultValue: '{{count}} jobs · last {{date}}' })
+                          : t('customers.drawer.vehicle_no_jobs', 'No jobs yet')}
+                      </div>
+                    </div>
+                    {(v.plate_number || v.plate_code) && (
+                      <span dir="ltr" style={{ fontFamily:'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize:12, fontWeight:700,
+                        color:D_INK, border:'1.5px solid #cbd5e1', borderRadius:6, padding:'2px 8px', whiteSpace:'nowrap', flexShrink:0 }}>
+                        {[v.plate_code, v.plate_number].filter(Boolean).join(' ')}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </DrawerSection>
+
+              <DrawerSection icon={PasteClipboard} title={t('customers.drawer.recent_work_orders', 'Recent work orders')}
+                action={total > recent.length && recent.length ? (
+                  <span style={{ fontSize:12, color:D_FAINT }}>{t('customers.drawer.showing_of', { shown: recent.length, total, defaultValue: '{{shown}} of {{total}}' })}</span>
+                ) : null}>
+                {!recent.length && <DrawerEmpty>{t('customers.drawer.no_work_orders', 'No work orders yet.')}</DrawerEmpty>}
+                {recent.map(o => {
+                  const sc = woTone(o);
+                  const amount = parseFloat(o.total_amount) || 0;
+                  return (
+                    <button key={o.id} type="button" style={ROW_BTN} onClick={() => onOpenWorkOrder(o)}
+                      title={t('customers.drawer.open_work_order', 'Open the work order')}>
+                      <div style={{ minWidth:0 }}>
+                        <div style={{ fontWeight:700, fontSize:13, color:D_INK }}>{o.work_order_number}</div>
+                        <div style={{ fontSize:11.5, color:D_FAINT, marginTop:1 }}>
+                          {[fmtDay(o.created_at, lang), amount ? money(amount) : ''].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                      <span style={{ display:'flex', alignItems:'center', gap:6, flexShrink:0 }}>
+                        <span style={{ background:sc.bg, color:sc.color, padding:'3px 9px', borderRadius:20, fontSize:11, fontWeight:700 }}>
+                          {woLabel(t, o)}
+                        </span>
+                        {isRTL ? <NavArrowLeft width={14} height={14} color={D_FAINT} /> : <NavArrowRight width={14} height={14} color={D_FAINT} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </DrawerSection>
+
+              {/* Their enquiries — one module with customers (client point 12). */}
+              {mayEnquiries && (
+                <DrawerSection icon={Megaphone} title={t('customers.drawer.enquiries', 'Enquiries')} count={enquiries.length || null}
+                  action={mayEdit ? (
+                    <button type="button" onClick={() => onNewEnquiry(c)}
+                      style={{ padding:'4px 10px', borderRadius:8, border:'1px solid #fac8bf', background:'#fef4f1', color:'#a3311b',
+                        cursor:'pointer', fontSize:12, fontWeight:700, display:'flex', alignItems:'center', gap:4 }}>
+                      <Plus width={13} height={13} /> {t('customers.drawer.new_enquiry', 'New enquiry')}
+                    </button>
+                  ) : null}>
+                  {!enquiries.length && <DrawerEmpty>{t('customers.drawer.no_enquiries', 'No enquiries yet.')}</DrawerEmpty>}
+                  {enquiries.map(e => {
+                    const sm = ENQUIRY_STATUS[e.status] || ENQUIRY_STATUS.new;
+                    const isOpen = ['new', 'quoted', 'nurture'].includes(e.status);
+                    return (
+                      <div key={e.id} style={{ borderTop:`1px solid ${D_LINE}` }}>
+                        <button type="button" onClick={() => onOpenEnquiry(e.id)} style={{ ...ROW_BTN, borderTop:0 }}
+                          title={t('customers.drawer.open_enquiry', 'Open the enquiry')}>
+                          <div style={{ minWidth:0 }}>
+                            <div style={{ fontWeight:700, fontSize:13, color:D_INK }}>{e.enquiry_number}</div>
+                            <div style={{ fontSize:11.5, color:D_FAINT, marginTop:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                              {[fmtDay(e.created_at, lang), e.vehicle_description].filter(Boolean).join(' · ')}
+                            </div>
+                          </div>
+                          <span style={{ background:sm.bg, color:sm.color, padding:'3px 9px', borderRadius:20, fontSize:11, fontWeight:700, flexShrink:0 }}>
+                            {t(`customers.enquiry_status.${e.status}`, sm.label)}
+                          </span>
+                        </button>
+                        {isOpen && mayEdit && (
+                          <div style={{ display:'flex', gap:6, paddingBottom:9 }}>
+                            <button type="button" onClick={() => onBookEnquiry(e)}
+                              style={{ padding:'4px 9px', borderRadius:7, border:'1px solid #bfdbfe', background:'#eff6ff', color:'#1d4ed8', cursor:'pointer', fontSize:11.5, fontWeight:700 }}>
+                              {t('customers.drawer.book', 'Book')}
+                            </button>
+                            <button type="button" onClick={() => onConvertEnquiry(e)}
+                              style={{ padding:'4px 9px', borderRadius:7, border:'1px solid #bbf7d0', background:'#f0fdf4', color:'#16a34a', cursor:'pointer', fontSize:11.5, fontWeight:700 }}>
+                              {t('customers.drawer.convert', 'Convert')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </DrawerSection>
+              )}
+
+              <DrawerSection icon={User} title={t('customers.drawer.profile_details', 'Profile details')}>
+                {!profile.length && <DrawerEmpty>{t('customers.drawer.no_details', 'No contact details on file.')}</DrawerEmpty>}
+                <dl style={{ margin:0 }}>
+                  {profile.map(r => (
+                    <div key={r.label} style={{ display:'grid', gridTemplateColumns:'110px minmax(0,1fr)', gap:10, padding:'8px 0', borderTop:`1px solid ${D_LINE}`, fontSize:13 }}>
+                      <dt style={{ color:D_FAINT, fontSize:12, fontWeight:600 }}>{r.label}</dt>
+                      <dd dir={r.dir} style={{ margin:0, color:D_INK, fontWeight:500, overflowWrap:'anywhere', whiteSpace: r.wrap ? 'pre-wrap' : 'normal',
+                        textAlign: r.dir === 'ltr' && isRTL ? 'right' : undefined }}>{r.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </DrawerSection>
+            </>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}
+
 export default function Customers() {
   const { t, i18n } = useTranslation();
   const isRTL = i18n.language === 'ar';
@@ -499,20 +898,23 @@ export default function Customers() {
   };
 
   /* ── Steps ── */
-  // Vehicle step only makes sense on creation — editing an existing customer
-  // already has vehicles managed from the Vehicles page / a work order.
-  const STEPS_BASE = selected ? [
-    { num:1, title: 'Basic Info',     desc: 'Name & contact details' },
-    { num:2, title: 'Business Info',  desc: 'Customer type & account details' },
-    { num:3, title: 'Address & Limit',desc: 'Location, credit limit & notes' },
+  // Client feedback, 8 Dec 2026: a customer added by hand is a retail
+  // (External · Walk-in) customer. Business customers — corporate, fleet,
+  // insurance and the group's internal accounts — come from ORBIT, so the
+  // create form no longer offers them, nor the service category, address,
+  // credit limit and notes. Editing an existing customer keeps every step.
+  // The vehicle and enquiry steps are creation-only (one form for a customer
+  // and their enquiry: client feedback 18 Nov, point 2).
+  const STEPS = selected ? [
+    { num:1, key:'basic',    title: 'Basic Info',      desc: 'Name & contact details' },
+    { num:2, key:'business', title: 'Business Info',   desc: 'Customer type & account details' },
+    { num:3, key:'address',  title: 'Address & Limit', desc: 'Location, credit limit & notes' },
   ] : [
-    { num:1, title: 'Basic Info',     desc: 'Name & contact details' },
-    { num:2, title: 'Business Info',  desc: 'Customer type & account details' },
-    { num:3, title: 'Address & Limit',desc: 'Location, credit limit & notes' },
-    { num:4, title: 'Vehicle',        desc: 'Optional — add their vehicle now' },
+    { num:1, key:'basic',    title: 'Basic Info',      desc: 'Name & contact details' },
+    { num:2, key:'vehicle',  title: 'Vehicle',         desc: 'Optional — add their vehicle now' },
+    { num:3, key:'enquiry',  title: 'Enquiry',         desc: 'Optional — what they are asking for' },
   ];
-  // One form for a customer and their enquiry (client feedback 18 Nov, point 2).
-  const STEPS = selected ? STEPS_BASE : [...STEPS_BASE, { num:5, title: 'Enquiry', desc: 'Optional — what they are asking for' }];
+  const stepKey = STEPS[step - 1]?.key;
 
   /* ── ServiceBays ── */
   const [service_bays, setServiceBays] = useState([]);
@@ -557,11 +959,10 @@ export default function Customers() {
     if (subFilter)     params.set('customer_subcategory', subFilter);
     if (entityFilter)  params.set('entity_id', entityFilter);
     if (stageFilter)   params.set('stage', stageFilter);
+    if (statusFilter)  params.set('job_status', statusFilter);
     const res = await api.get(`/customers?${params}`);
     if (res.success) {
-      let data = res.data || [];
-      if (statusFilter === 'active')   data = data.filter(c => !!c.is_active);
-      if (statusFilter === 'inactive') data = data.filter(c => !c.is_active);
+      const data = res.data || [];
       setCustomers(data);
       setTotal(res.pagination?.total || data.length);
     }
@@ -570,6 +971,7 @@ export default function Customers() {
 
   useEffect(() => { fetchCustomers(); }, [fetchCustomers]);
 
+  const closeDrawer = useCallback(() => setDrawer(null), []);
   const openDrawer = async (customer) => {
     setDrawer(customer);
     setDrawerLoading(true);
@@ -668,21 +1070,21 @@ export default function Customers() {
 
   /* validate current step before going next */
   const validateStep = () => {
-    if (step === 5) {
+    if (stepKey === 'enquiry') {
       const pr = enquiryStepProblem();
       if (pr) { setEnqPrefTouched(true); setFormError(pr); return false; }
     }
-    if (step === 1) {
+    if (stepKey === 'basic') {
       if (!form.full_name.trim()) { setFormError(t('customers.validation.full_name_required')); return false; }
       if (!form.phone.trim())     { setFormError(t('customers.validation.phone_required')); return false; }
     }
-    if (step === 2 && form.customer_class === 'internal' && !form.customer_subcategory) {
+    if (stepKey === 'business' && form.customer_class === 'internal' && !form.customer_subcategory) {
       // An internal account with no subcategory never shows up in the job
       // card wizard, which lists internal accounts by Fleet/Insurance/Asset/Staff.
       setFormError(t('customers.validation.internal_sub_pick', 'Choose Fleet, Insurance, Asset or Staff for an internal customer.'));
       return false;
     }
-    if (step === 2 && form.customer_class === 'internal' && entities.length && !form.entity_id) {
+    if (stepKey === 'business' && form.customer_class === 'internal' && entities.length && !form.entity_id) {
       setFormError(t('customers.validation.entity_pick', 'Choose the entity this internal customer belongs to.'));
       return false;
     }
@@ -710,6 +1112,14 @@ export default function Customers() {
       entity_id: (form.customer_class || 'external') === 'internal' && form.entity_id ? Number(form.entity_id) : null,
     };
     delete payload.entity_name;
+    if (!selected) {
+      // Retail customers only (see STEPS): exactly the fields the create form
+      // asks for; the server fills in the rest (no address, no credit limit).
+      for (const k of Object.keys(payload)) {
+        if (!['full_name', 'phone', 'phone_alt', 'email'].includes(k)) delete payload[k];
+      }
+      Object.assign(payload, { type: 'individual', customer_class: 'external', customer_subcategory: 'walkin' });
+    }
     // The optional vehicle: once started, the details the client requires
     // (2 Nov 2026) — VIN, plate number, emirate and model year — must be there.
     const v = vehicleForm;
@@ -820,20 +1230,18 @@ export default function Customers() {
     if (subFilter)     params.set('customer_subcategory', subFilter);
     if (entityFilter)  params.set('entity_id', entityFilter);
     if (stageFilter)   params.set('stage', stageFilter);
+    if (statusFilter)  params.set('job_status', statusFilter);
     const res = await api.get(`/customers?${params}`);
     setExporting(false);
     if (!res.success) { showToast(t('customers.toast.export_failed'), 'error'); return; }
-    const data = res.data || [];
-    let filtered = data;
-    if (statusFilter === 'active')   filtered = filtered.filter(c => !!c.is_active);
-    if (statusFilter === 'inactive') filtered = filtered.filter(c => !c.is_active);
+    const filtered = res.data || [];
     const headers = ['ID','Name','Company','Type','Class','Subcategory','Phone','Email','City','WorkOrders','Completed','Credit Limit','Status'];
     const rows = filtered.map(c => [
       c.id, c.full_name, c.company_name||'', entityOf(c) || TYPE_META[c.type]?.label || c.type,
       c.customer_class||'', c.customer_subcategory||'',
       c.phone, c.email||'', c.city||'',
       woCount(c), woDone(c), c.credit_limit||0,
-      c.is_active?'Active':'Inactive',
+      (isJobActive(c) ? 'Active' : 'Inactive') + (c.is_active ? '' : ' (deactivated)'),
     ]);
     // SR-15 — quoting was correct but a leading = + @ was still a formula.
     const csv = toCsv(headers, rows);
@@ -855,7 +1263,7 @@ export default function Customers() {
     // drop it if not (asset and staff are internal-only, walk-in external-only).
     customer_subcategory: SUBS_BY_CLASS[cls].includes(p.customer_subcategory) ? p.customer_subcategory : '',
   }));
-  const activeCount  = customers.filter(c => !!c.is_active).length;
+  const activeCount  = customers.filter(isJobActive).length;
   const totalWorkOrders  = customers.reduce((s,c) => s + woCount(c), 0);
 
   /* ── Render ── */
@@ -992,7 +1400,7 @@ export default function Customers() {
           </select>
         )}
 
-        <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}
+        <select value={statusFilter} onChange={e=>{ setStatusFilter(e.target.value); setPage(1); }}
           style={{ ...INPUT, width:128 }}>
           <option value="">{t("common.all_status")}</option>
           <option value="active">{t('customers.status.active')}</option>
@@ -1063,7 +1471,7 @@ export default function Customers() {
                     const creditL  = parseFloat(customer.credit_limit) || 0;
                     const creditU  = parseFloat(customer.credit_used   || 0);
                     const creditPct= creditL > 0 ? Math.min(100,(creditU/creditL)*100) : 0;
-                    const isActive = !!customer.is_active;
+                    const isActive = isJobActive(customer);
                     return (
                       <tr key={customer.id} onClick={() => openDrawer(customer)}
                         style={{ borderBottom:'1px solid #f8fafc', cursor:'pointer', transition:'background 0.15s' }}
@@ -1132,7 +1540,12 @@ export default function Customers() {
                             </>
                           ) : <span style={{ color:'#cbd5e1', fontSize:13 }}>{t('customers.status.no_limit')}</span>}
                         </td>
-                        <td style={{ padding:'13px 16px' }}><StatusPill active={isActive} /></td>
+                        <td style={{ padding:'13px 16px' }}>
+                          <div style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
+                            <StatusPill active={isActive} />
+                            {!customer.is_active && <DeactivatedPill />}
+                          </div>
+                        </td>
                         <td style={{ padding:'13px 16px' }} onClick={e=>e.stopPropagation()}>
                           {mayEdit && <div style={{ display:'flex', gap:6 }}>
                             <button onClick={e=>openEdit(customer,e)}
@@ -1213,240 +1626,21 @@ export default function Customers() {
 
       {/* ── Customer Detail Drawer ── */}
       {drawer && (
-        <>
-          <div onClick={() => setDrawer(null)}
-            style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.35)', zIndex:9990 }} />
-          <div style={{ position:'fixed', top:0, [isRTL?'left':'right']:0, bottom:0, width:510, maxWidth:'96vw',
-            background:'#f8fafc', zIndex:9991, overflowY:'auto',
-            boxShadow: isRTL?'8px 0 40px rgba(0,0,0,0.14)':'-8px 0 40px rgba(0,0,0,0.14)', display:'flex', flexDirection:'column' }}>
-
-            <div style={{ background:'linear-gradient(135deg,#1e293b,#334155)', padding:'26px 26px 22px', position:'relative' }}>
-              <button onClick={() => setDrawer(null)}
-                style={{ position:'absolute', top:14, [i18n.language === 'ar' ? 'left' : 'right']:14, background:'rgba(255,255,255,0.1)',
-                  border:'none', color:'#fff', width:30, height:30, borderRadius:'50%',
-                  cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>
-                <Xmark width={15} height={15} />
-              </button>
-              <div style={{ display:'flex', alignItems:'center', gap:15, marginBottom:16 }}>
-                <Avatar name={drawer.full_name} size={60} />
-                <div>
-                  <div style={{ color:'#fff', fontWeight:800, fontSize:20, lineHeight:1.2 }}>{drawer.full_name}</div>
-                  {drawer.company_name && (
-                    <div style={{ color:'#94a3b8', fontSize:13, marginTop:3, display:'flex', alignItems:'center', gap:5 }}>
-                      <Building width={12} height={12} /> {drawer.company_name}
-                    </div>
-                  )}
-                  <div style={{ marginTop:8, display:'flex', gap:8, flexWrap:'wrap' }}>
-                    <StatusPill active={!!drawer.is_active} />
-                    {drawer.customer_class && <ClassBadge cls={drawer.customer_class} sub={drawer.customer_subcategory} />}
-                    {entityOf(drawer) ? (
-                      <span title={t('customers.class.entity', 'Customer type: the entity')}
-                        style={{ background:CLASS_META.internal.bg, color:CLASS_META.internal.color,
-                          padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
-                        {entityOf(drawer)}
-                      </span>
-                    ) : drawer.type && (
-                      <span style={{ background:TYPE_META[drawer.type]?.bg, color:TYPE_META[drawer.type]?.color,
-                        padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700 }}>
-                        {TYPE_META[drawer.type]?.label}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div style={{ display:'flex', gap:10 }}>
-                {mayEdit && <button onClick={e=>openEdit(drawer,e)}
-                  style={{ flex:1, padding:'10px', borderRadius:10, border:'none',
-                    background:'#cf3f26', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:14,
-                    display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
-                  <EditPencil width={15} height={15} /> {t('customers.button.edit_customer')}
-                </button>}
-                {/* Opens the job card wizard with this customer (any customer —
-                    the wizard loads it by id). Active customers only. */}
-                {mayEdit && !!drawer.is_active && <button onClick={() => navigate(`/work-orders?customer_id=${drawer.id}`)}
-                  style={{ flex:1, padding:'10px', borderRadius:10, border:'none',
-                    background:'#16a34a', color:'#fff', cursor:'pointer', fontWeight:700, fontSize:14,
-                    display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
-                  <Package width={15} height={15} /> {t('customers.button.new_order')}
-                </button>}
-                {mayEdit && <button onClick={e=>handleToggle(drawer,e)}
-                  style={{ flex:1, padding:'10px', borderRadius:10, border:'1px solid rgba(255,255,255,0.2)',
-                    background:'rgba(255,255,255,0.08)', color:'#fff', cursor:'pointer', fontWeight:600, fontSize:14,
-                    display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
-                  {!!drawer.is_active ? <Xmark width={14} height={14} /> : <CheckCircle width={14} height={14} />}
-                  {!!drawer.is_active ? t('customers.button.deactivate') : t('customers.button.activate')}
-                </button>}
-              </div>
-              {mayInvite && (
-                <div style={{ marginTop:10 }}>
-                  <button type="button" onClick={() => sendPortalAccess(drawer)} disabled={portalBusy}
-                    className="wa-share-btn wa-share-btn-full"
-                    title={t('portal.access.whatsapp_hint', 'Sends the customer a link to set their portal password (works for 7 days).')}>
-                    <WhatsAppIcon width={15} height={15} color="#fff" /> {portalBusy
-                      ? t('portal.access.sending', 'Sending…')
-                      : t('whatsapp.share_portal_access', 'Share Portal Access via WhatsApp')}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div style={{ padding:22, flex:1 }}>
-              {drawerLoading ? (
-                <div style={{ textAlign:'center', padding:50, color:'#94a3b8' }}>{t("customers.loading_details")}</div>
-              ) : (
-                <>
-                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:20 }}>
-                    {(() => {
-                      const creditVal = parseFloat(drawer.credit_limit) || 0;
-                      const drawerKpiStats = [
-                        { label: t('customers.drawer.total_orders'), Icon: Package, value: woCount(drawer), color: '#3b82f6' },
-                        { label: t('customers.drawer.delivered'), Icon: CheckCircle, value: woDone(drawer), color: '#16a34a' },
-                        { label: t('customers.drawer.credit_limit'), Icon: Wallet, value: creditVal > 0 ? `${cur} ${creditVal.toFixed(0)}` : t('customers.drawer.no_limit'), color: '#8b5cf6' },
-                        { label: t('customers.profile.location'), Icon: MapPin, value: (() => { const parts = [drawer.city, drawer.area, drawer.emirate].filter(Boolean).map(p => p === 'Dubai' ? 'Abu Dhabi' : p); return parts.length ? [...new Set(parts)].join(', ') : t('customers.default_location', 'Abu Dhabi'); })(), color: '#cf3f26' },
-                      ];
-                      return drawerKpiStats.map(s => (
-                        <div key={s.label} style={{ background:'#fff', borderRadius:12, padding:'13px 15px',
-                          [isRTL?'borderRight':'borderLeft']:`4px solid ${s.color}`, boxShadow:'0 1px 3px rgba(0,0,0,0.07)' }}>
-                          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                            <s.Icon width={22} height={22} color={s.color} />
-                            <div>
-                              <div style={{ fontWeight:800, fontSize:17, color:'#1e293b' }}>{s.value}</div>
-                              <div style={{ fontSize:11, color:'#94a3b8', fontWeight:600, marginTop:1 }}>{s.label}</div>
-                            </div>
-                          </div>
-                        </div>
-                      ));
-                    })()}
-                  </div>
-
-                  <div style={{ background:'#fff', borderRadius:14, padding:18,
-                    boxShadow:'0 1px 3px rgba(0,0,0,0.07)', marginBottom:16 }}>
-                    <div style={{ fontWeight:700, fontSize:13, marginBottom:13, color:'#374151',
-                      display:'flex', alignItems:'center', gap:7, textTransform:'uppercase', letterSpacing:'0.05em' }}>
-                      <User width={15} height={15} color="#cf3f26" /> {t('customers.drawer.profile_information')}
-                    </div>
-                    {(() => {
-                      const profileLabels = [
-                        { label: t('customers.profile.phone'),    Icon: Phone,   value: drawer.phone},
-                        { label: t('customers.profile.alt_phone'), Icon: Phone,   value: drawer.phone_alt},
-                        { label: t('customers.profile.email'),    Icon: Mail,    value: drawer.email},
-                        { label: t('customers.profile.bay'),     Icon: MapPin,  value: drawer.zone_name},
-                        { label: t('customers.profile.address'),  Icon: MapPin,  value: [drawer.address_line1, drawer.area, drawer.city].filter(Boolean).join(', ')},
-                        { label: t('customers.profile.notes'),    Icon: Eye,     value: drawer.notes},
-                        { label: t('customers.profile.joined'),   Icon: StatsUpSquare, value: drawer.created_at ? new Date(drawer.created_at).toLocaleDateString() : null},
-                      ];
-                      return profileLabels.filter(r => r.value).map(row => (
-                        <div key={row.label} style={{ display:'flex', alignItems:'flex-start', padding:'8px 0', borderBottom:'1px solid #f8fafc', fontSize:13 }}>
-                          <div style={{ width:105, display:'flex', alignItems:'center', gap:5, color:'#94a3b8', fontSize:11, fontWeight:700, flexShrink:0, paddingTop:2 }}>
-                            <row.Icon width={12} height={12} /> {row.label}
-                          </div>
-                          <span style={{ color:'#1e293b', fontWeight:500, flex:1 }}>{row.value}</span>
-                        </div>
-                      ));
-                    })()}
-                  </div>
-
-                  {drawerWorkOrders.length > 0 && (
-                    <div style={{ background:'#fff', borderRadius:14, padding:18,
-                      boxShadow:'0 1px 3px rgba(0,0,0,0.07)' }}>
-                      <div style={{ fontWeight:700, fontSize:13, marginBottom:13, color:'#374151',
-                        display:'flex', justifyContent:'space-between', alignItems:'center',
-                        textTransform:'uppercase', letterSpacing:'0.05em' }}>
-                        <span style={{ display:'flex', alignItems:'center', gap:7 }}>
-                          <PasteClipboard width={15} height={15} color="#cf3f26" /> {t('customers.drawer.recent_orders')}
-                        </span>
-                        <span style={{ color:'#94a3b8', fontSize:12, fontWeight:400, textTransform:'none' }}>{drawerWorkOrders.length} {t('customers.total_label')}</span>
-                      </div>
-                      {drawerWorkOrders.slice(0,8).map(o => {
-                        // Workshop words and colours from the shared helper (the
-                        // old map was keyed on courier statuses, so every chip was grey).
-                        const sc = woTone(o);
-                        return (
-                          <div key={o.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
-                            padding:'9px 0', borderBottom:'1px solid #f8fafc' }}>
-                            <div>
-                              <div style={{ fontWeight:700, fontSize:13, color:'#1e293b' }}>#{o.work_order_number}</div>
-                              <div style={{ fontSize:11, color:'#94a3b8', marginTop:1 }}>{new Date(o.created_at).toLocaleDateString()}</div>
-                            </div>
-                            <div style={{ textAlign: isRTL ? 'left' : 'right' }}>
-                              <span style={{ background:sc.bg, color:sc.color, padding:'3px 9px',
-                                borderRadius:20, fontSize:11, fontWeight:700 }}>
-                                {woLabel(t, o)}
-                              </span>
-                              {o.total_amount && (
-                                <div style={{ fontSize:12, color:'#64748b', marginTop:3, fontWeight:600 }}>
-                                  {cur} {parseFloat(o.total_amount).toFixed(2)}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Their enquiries — the Enquiries tab, one module with this one (client point 12). */}
-                  {mayEnquiries && (
-                    <div style={{ background:'#fff', borderRadius:14, padding:18, marginTop:16,
-                      boxShadow:'0 1px 3px rgba(0,0,0,0.07)' }}>
-                      <div style={{ fontWeight:700, fontSize:13, marginBottom:13, color:'#374151',
-                        display:'flex', justifyContent:'space-between', alignItems:'center',
-                        textTransform:'uppercase', letterSpacing:'0.05em' }}>
-                        <span style={{ display:'flex', alignItems:'center', gap:7 }}>
-                          <Megaphone width={15} height={15} color="#cf3f26" /> {t('customers.drawer.enquiries', 'Enquiries')}
-                        </span>
-                        {mayEdit && (
-                          <button type="button" onClick={() => setEnqDialog({ customer: drawer })}
-                            style={{ padding:'5px 10px', borderRadius:8, border:'1px solid #fac8bf', background:'#fef4f1', color:'#a3311b',
-                              cursor:'pointer', fontSize:12, fontWeight:700, textTransform:'none', letterSpacing:0, display:'flex', alignItems:'center', gap:4 }}>
-                            <Plus width={13} height={13} /> {t('customers.drawer.new_enquiry', 'New enquiry')}
-                          </button>
-                        )}
-                      </div>
-                      {!(drawer.enquiries || []).length && (
-                        <div style={{ fontSize:12.5, color:'#94a3b8' }}>{t('customers.drawer.no_enquiries', 'No enquiries yet.')}</div>
-                      )}
-                      {(drawer.enquiries || []).map(e => {
-                        const sm = ENQUIRY_STATUS[e.status] || ENQUIRY_STATUS.new;
-                        const open = ['new', 'quoted', 'nurture'].includes(e.status);
-                        return (
-                          <div key={e.id} style={{ borderBottom:'1px solid #f8fafc', padding:'9px 0' }}>
-                          <button type="button" onClick={() => openEnquiry(e.id)}
-                            title={t('customers.drawer.open_enquiry', 'Open the enquiry')}
-                            style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, width:'100%',
-                              padding:0, border:0, background:'none', cursor:'pointer', textAlign:'inherit' }}>
-                            <div style={{ minWidth:0 }}>
-                              <div style={{ fontWeight:700, fontSize:13, color:'#1e293b' }}>{e.enquiry_number}</div>
-                              <div style={{ fontSize:11, color:'#94a3b8', marginTop:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                                {[e.created_at && new Date(String(e.created_at).replace(' ', 'T')).toLocaleDateString(), e.vehicle_description].filter(Boolean).join(' · ')}
-                              </div>
-                            </div>
-                            <span style={{ background:sm.bg, color:sm.color, padding:'3px 9px', borderRadius:20, fontSize:11, fontWeight:700, flexShrink:0 }}>
-                              {t(`customers.enquiry_status.${e.status}`, sm.label)}
-                            </span>
-                          </button>
-                          {open && mayEdit && (
-                            <div style={{ display:'flex', gap:6, marginTop:6 }}>
-                              <button type="button" onClick={() => navigate(`/appointments?new=1&enquiry=${e.id}`)}
-                                style={{ padding:'4px 9px', borderRadius:7, border:'1px solid #bfdbfe', background:'#eff6ff', color:'#1d4ed8', cursor:'pointer', fontSize:11.5, fontWeight:700 }}>
-                                {t('customers.drawer.book', 'Book')}
-                              </button>
-                              <button type="button" onClick={async () => { const r = await api.get(`/enquiries/${e.id}`).catch(() => null); if (r?.success) setConvertFor(r.data); }}
-                                style={{ padding:'4px 9px', borderRadius:7, border:'1px solid #bbf7d0', background:'#f0fdf4', color:'#16a34a', cursor:'pointer', fontSize:11.5, fontWeight:700 }}>
-                                {t('customers.drawer.convert', 'Convert')}
-                              </button>
-                            </div>
-                          )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </>
+        <CustomerDrawer
+          customer={drawer} workOrders={drawerWorkOrders} loading={drawerLoading} cur={cur} isRTL={isRTL}
+          mayEdit={mayEdit} mayInvite={mayInvite} mayEnquiries={mayEnquiries} portalBusy={portalBusy}
+          onClose={closeDrawer}
+          onEdit={openEdit}
+          onToggle={handleToggle}
+          onPortal={sendPortalAccess}
+          onNewWorkOrder={cu => navigate(`/work-orders?customer_id=${cu.id}`)}
+          onOpenWorkOrder={o => navigate(`/work-orders/${o.id}`)}
+          onOpenProfile={cu => navigate(`/crm/customers/${cu.id}`)}
+          onNewEnquiry={cu => setEnqDialog({ customer: cu })}
+          onOpenEnquiry={openEnquiry}
+          onBookEnquiry={e => navigate(`/appointments?new=1&enquiry=${e.id}`)}
+          onConvertEnquiry={async e => { const r = await api.get(`/enquiries/${e.id}`).catch(() => null); if (r?.success) setConvertFor(r.data); }}
+        />
       )}
 
       {/* ── Multi-Step Form Modal ── */}
@@ -1531,8 +1725,20 @@ export default function Customers() {
                 )}
 
                 {/* ── Step 1: Basic Info ── */}
-                {step === 1 && (
+                {stepKey === 'basic' && (
                   <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
+
+                    {/* New customers are retail; business accounts come from ORBIT. */}
+                    {!selected && (
+                      <div style={{ gridColumn:'1/-1', display:'flex', gap:10, alignItems:'flex-start', padding:'10px 14px',
+                        background:'#f8fafc', border:'1px solid #e2e8f0', borderRadius:10, fontSize:12.5, color:'#475569', lineHeight:1.5 }}>
+                        <span style={{ background:SUB_META.walkin.bg, color:SUB_META.walkin.color, padding:'2px 9px', borderRadius:20,
+                          fontSize:11.5, fontWeight:700, whiteSpace:'nowrap', flexShrink:0 }}>
+                          {t('customers.create.retail_badge', 'Retail · Walk-in')}
+                        </span>
+                        <span>{t('customers.create.b2b_from_orbit', 'Business customers (corporate, fleet, insurance and group accounts) are added automatically from ORBIT.')}</span>
+                      </div>
+                    )}
 
                     {/* Section label */}
                     <div style={{ gridColumn:'1/-1', display:'flex', alignItems:'center', gap:8, marginBottom:2 }}>
@@ -1589,7 +1795,7 @@ export default function Customers() {
                 )}
 
                 {/* ── Step 2: Business Info ── */}
-                {step === 2 && (
+                {stepKey === 'business' && (
                   <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
 
                     {/* Step 1 classification: Internal / External, then the subcategory.
@@ -1845,7 +2051,7 @@ export default function Customers() {
                 )}
 
                 {/* ── Step 3: Address & Settings ── */}
-                {step === 3 && (() => {
+                {stepKey === 'address' && (() => {
                   const zoneData = form.service_bay_id ? service_bays.find(z => String(z.id) === String(form.service_bay_id)) : null;
                   return (
                     <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
@@ -1985,7 +2191,7 @@ export default function Customers() {
                 })()}
 
                 {/* ── Step 4: Vehicle (optional, creation only) ── */}
-                {step === 4 && !selected && (
+                {stepKey === 'vehicle' && (
                   <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
                     <div style={{ gridColumn:'1/-1', display:'flex', alignItems:'center', gap:8, marginBottom:2 }}>
                       <div style={{ width:3, height:18, borderRadius:4, background:'#cf3f26' }} />
@@ -2052,7 +2258,7 @@ export default function Customers() {
                     </div>
                   </div>
                 )}
-                {step === 5 && !selected && (
+                {stepKey === 'enquiry' && (
                   <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
                     <label style={{ display:'flex', gap:10, alignItems:'flex-start', padding:'12px 14px', borderRadius:12,
                       border:`1.5px solid ${enqOn ? '#cf3f26' : '#e2e8f0'}`, background: enqOn ? '#fef4f1' : '#fff', cursor:'pointer' }}>

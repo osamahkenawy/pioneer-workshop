@@ -448,17 +448,16 @@ export async function customerForEnquiry(enq, { conn = null } = {}) {
   let id = await findCustomerByContact(
     { workshopId: enq.workshop_id, phone: enq.contact_phone, email: enq.contact_email, name: enq.contact_name }, { conn });
   if (!id) {
-    // An outside company paying (corporate / fleet account) is a fleet
-    // customer; a private owner — paying themselves or through their insurer —
-    // is a walk-in. An insurer-paid repair keeps the person a walk-in; the
-    // job card carries payer 'insurance' from the enquiry's payer route.
-    const company = ['corporate', 'fleet'].includes(enq.payer_type);
-    const sub = company ? 'fleet' : 'walkin';
+    // A new record is always an External · Walk-in individual (client
+    // feedback, 8 Dec 2026): business customers — corporate and fleet
+    // accounts — come from ORBIT and are never created from an enquiry, even
+    // when its payer is a company. The payer itself is not lost: the job card
+    // takes payer_type from the enquiry (workOrderForEnquiry).
     const r = await q(
       `INSERT INTO customers (workshop_id, full_name, phone, email, emirate, type, customer_class, customer_subcategory, notes)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,'individual','external','walkin',?)`,
       [enq.workshop_id, enq.contact_name || 'Customer', enq.contact_phone || '', enq.contact_email || null, enq.emirate || null,
-       company ? enq.payer_type : 'individual', 'external', sub, `From enquiry ${enq.enquiry_number}`]);
+       `From enquiry ${enq.enquiry_number}`]);
     id = r.insertId;
   } else {
     await fillCustomerEmirate({ workshopId: enq.workshop_id, customerId: id, emirate: enq.emirate, conn });

@@ -512,9 +512,19 @@ export default function Customer360() {
           <div className="c360-name-row">
             <h2 className="c360-name">{c.full_name}</h2>
             {stats.is_repeat && <span className="c360-pill">Repeat customer</span>}
+            {/* Active = a Main job card open (client request, 8 Dec 2026). */}
+            {Number(c.has_open_job_card) === 1 ? (
+              <span className="c360-pill" style={{ background: '#dcfce7', color: '#16a34a' }}>
+                {t('customers.status.active', 'Active')}
+              </span>
+            ) : (
+              <span className="c360-pill" style={{ background: '#fee2e2', color: '#dc2626' }}>
+                {t('customers.status.inactive', 'Inactive')}
+              </span>
+            )}
             {Number(c.is_active) === 0 && (
               <span className="c360-pill" style={{ background: 'var(--c360-rule-soft)', color: 'var(--c360-ink-faint)' }}>
-                Inactive
+                {t('customers.status.deactivated', 'Deactivated')}
               </span>
             )}
           </div>

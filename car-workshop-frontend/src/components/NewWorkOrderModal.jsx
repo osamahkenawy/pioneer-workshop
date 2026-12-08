@@ -334,9 +334,11 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
   // a classification. Most external customers on file have no subcategory,
   // and filtering on one would hide them.
   const [externalSub, setExternalSub] = useState('');
-  // The classification of a NEW external customer (Walk-in, or an outside
-  // fleet / insurer registered at the counter).
-  const [newExternalSub, setNewExternalSub] = useState('walkin');
+  // A NEW customer made here is always External · Walk-in (client feedback,
+  // 8 Dec 2026): business accounts — outside fleets and insurers, and the
+  // group's internal accounts — come from ORBIT, not from the counter.
+  // Existing B2B customers are still picked and classified as before.
+  const newExternalSub = 'walkin';
   // An existing external customer with no subcategory gets one here; the
   // document's Step 1 is main category AND subcategory, and without it the
   // job card sits at Step 1 forever. Saved onto the customer on submit.
@@ -369,11 +371,8 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
 
-  // "Add internal account" (managers only, D7)
-  const [internalForm, setInternalForm] = useState(null); // null = closed
   // The group's entities an internal account belongs to (client point 12).
   const [entities, setEntities] = useState([]);
-  const [savingInternal, setSavingInternal] = useState(false);
 
   const editMode = !!editOrder;
   // A job card from before every intake created a customer row: its name and
@@ -451,12 +450,11 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
     setStep(1); setSubmitting(false); submittingRef.current = false;
     setError(''); setInvalid([]); setNotice(null);
     setCustomerClass('external'); setInternalSub(''); setInternalEntity(''); setExternalOpt('existing'); setExternalSub('');
-    setNewExternalSub('walkin'); setClassifySub('');
+    setClassifySub('');
     setCustomerId(''); setSelectedCustomer(null); setCustomerSearch('');
     setCustomers([]); setCustomersTotal(0); setDupMatches([]);
     setCustomerName(''); setCustomerPhone(''); setCustomerEmail('');
     setContactPhone(''); setContactEmail('');
-    setInternalForm(null); setSavingInternal(false);
     setVehicles([]); setVehiclesTotal(0); setVehiclesOnFile(0); setVehiclePage(1);
     setPickedVehicle(null); setAddingVehicle(false); setNewVehicle({ ...EMPTY_VEHICLE });
     setVehicleSearch(''); setVehicleQuery(''); setCarFix(NO_FIX);
@@ -1015,7 +1013,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
           const none = !customersLoading && customers.length === 0 && !customerSearch.trim();
           return {
             msg: none
-              ? `No internal ${subLabel(internalSub).toLowerCase()} accounts are set up yet. ${manager ? 'Add one below.' : 'Ask the Workshop Manager to add one.'}`
+              ? `No internal ${subLabel(internalSub).toLowerCase()} accounts are set up yet. They are added automatically from ORBIT.`
               : `Select an internal ${subLabel(internalSub).toLowerCase()} account from the list.`,
             fields: ['customer'],
           };
@@ -1026,7 +1024,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
         return { msg: 'This customer account is deactivated. Ask a manager to reactivate it on the Customers page.', fields: ['customer'] };
       }
       if (selectedCustomer && selectedCustomer.customer_class !== 'internal' && !selectedCustomer.customer_subcategory && !classifySub) {
-        return { msg: 'Classify this customer — Fleet, Insurance or Walk-in.', fields: ['classifySub'] };
+        return { msg: t('orders.form.classify_walkin_msg', 'Classify this customer as Walk-in.'), fields: ['classifySub'] };
       }
       if (needsContact && contactPhone.trim() && !phoneOk(contactPhone)) {
         return { msg: 'Enter a valid contact number for this job — digits only, e.g. +971 50 123 4567 — or leave it empty.', fields: ['contactPhone'] };
@@ -1146,36 +1144,6 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
     return () => { live = false; };
   }, [open, customerClass]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ── Add internal account (managers) ── */
-  const saveInternalAccount = async () => {
-    const f = internalForm || {};
-    if (!String(f.full_name || '').trim() || /[<>]/.test(f.full_name)) { showError('Enter the account name (no < or >).', ['intName']); return; }
-    if (entities.length && !f.entity_id) { showError('Choose the entity this account belongs to.', ['intEntity']); return; }
-    if (!phoneOk(f.phone || '')) { showError('Enter a valid contact number for the account, e.g. +971 4 123 4567.', ['intPhone']); return; }
-    if (f.email && !EMAIL_RE.test(f.email.trim())) { showError('Enter a valid e-mail address, or leave it empty.', ['intEmail']); return; }
-    setSavingInternal(true);
-    try {
-      const res = await api.post('/customers', {
-        full_name: f.full_name.trim(), phone: f.phone.trim(), email: f.email?.trim() || undefined,
-        code: f.code?.trim() || undefined, customer_class: 'internal', customer_subcategory: internalSub,
-        entity_id: f.entity_id ? Number(f.entity_id) : undefined,
-      });
-      if (!res.success) {
-        showError(res.code === 'DUPLICATE_PHONE' && res.existing
-          ? `That number is already on file for ${res.existing.full_name} (${classLabel(res.existing.customer_class, res.existing.customer_subcategory)}).`
-          : (res.message || 'Could not add the account.'), ['intPhone']);
-        return;
-      }
-      setInternalForm(null);
-      setCustomers([res.data]); setCustomersTotal(1);
-      selectCustomer(res.data);
-    } catch {
-      showError('Network error — please try again.');
-    } finally {
-      setSavingInternal(false);
-    }
-  };
-
   /* ── submit ── */
   const submit = async () => {
     if (submittingRef.current) return;
@@ -1207,8 +1175,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
         const res = await api.post('/customers', {
           full_name: customerName.trim(), phone: customerPhone.trim(),
           email: customerEmail.trim() || undefined,
-          customer_class: 'external', customer_subcategory: newExternalSub,
-          ...(newExternalSub !== 'walkin' ? { type: 'business', company_name: customerName.trim() } : {}),
+          customer_class: 'external', customer_subcategory: newExternalSub, type: 'individual',
         });
         if (!res.success) {
           if (res.status === 409) {
@@ -1451,7 +1418,6 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
   const cur = pages[pageIdx];
   const locked = !!editInfo?.locked;
   const closedJob = !!editInfo?.closed;
-  const internalEmpty = customerClass === 'internal' && internalSub && !customersLoading && customers.length === 0 && !customerSearch.trim();
   const needsClassify = customerMode === 'existing' && selectedCustomer && selectedCustomer.customer_class !== 'internal' && !selectedCustomer.customer_subcategory;
   const custPhoneShown = customerMode === 'existing'
     ? (real(selectedCustomer?.phone) || (needsContact ? contactPhone.trim() : '')) : customerPhone.trim();
@@ -1604,7 +1570,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                           if (customerClass === 'internal') return;
                           parkCustomer();
                           setCustomerClass('internal'); setExternalOpt('existing'); setExternalSub('');
-                          clearCustomer(); setCustomerSearch(''); setInternalForm(null);
+                          clearCustomer(); setCustomerSearch('');
                           unparkCustomer('internal');
                         }}
                       />
@@ -1616,7 +1582,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                           if (customerClass === 'external') return;
                           parkCustomer();
                           setCustomerClass('external'); setInternalSub(''); setExternalSub('');
-                          clearCustomer(); setCustomerSearch(''); setInternalForm(null);
+                          clearCustomer(); setCustomerSearch('');
                           unparkCustomer('external');
                         }}
                       />
@@ -1629,7 +1595,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                         <PillGroup label="Internal subcategory" field="internalSub" invalid={bad('internalSub')}
                           value={internalSub}
                           onChange={(v) => {
-                            parkCustomer(); setInternalSub(v); clearCustomer(); setCustomerSearch(''); setInternalForm(null);
+                            parkCustomer(); setInternalSub(v); clearCustomer(); setCustomerSearch('');
                             unparkCustomer('internal', c => c.customer_subcategory === v);
                           }}
                           options={[
@@ -1669,7 +1635,7 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                           />
                           <ChoiceCard
                             icon={UserPlus} title="New Customer"
-                            desc="Not in the system yet — a walk-in, or an outside fleet or insurer"
+                            desc={t('orders.form.new_customer_desc', 'Not in the system yet — a retail walk-in customer')}
                             selected={externalOpt === 'new'}
                             onClick={() => { if (externalOpt === 'new') return; parkCustomer(); setExternalOpt('new'); clearCustomer(); }}
                           />
@@ -1729,7 +1695,10 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                                   {customerSearch.trim()
                                     ? 'No customers match.'
                                     : customerClass === 'internal'
-                                      ? `No internal ${subLabel(internalSub).toLowerCase()} accounts are set up yet.${manager ? '' : ' Ask the Workshop Manager to add one.'}`
+                                      ? t('orders.form.internal_empty_orbit', {
+                                          sub: subLabel(internalSub).toLowerCase(),
+                                          defaultValue: 'No internal {{sub}} accounts yet — they are added automatically from ORBIT.',
+                                        })
                                       : externalSub
                                         ? t('orders.form.external_sub_empty', {
                                             sub: subLabel(externalSub),
@@ -1762,55 +1731,8 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                               )}
                             </div>
 
-                            {/* D7: an internal account takes its customer's estimates
-                                out of the Supervisor/WM approval, so only a manager
-                                creates one. */}
-                            {internalEmpty && manager && !internalForm && (
-                              <button type="button" style={st.addVehicleBtn} onClick={() => setInternalForm({ full_name: '', phone: '', email: '', code: '', entity_id: '' })}>
-                                <Plus width={16} height={16} /> Add internal account
-                              </button>
-                            )}
-                            {internalForm && (
-                              <div style={st.inlineForm}>
-                                <div style={st.blockLabel}>New internal {subLabel(internalSub).toLowerCase()} account</div>
-                                <div style={st.blockHint}>Internal accounts skip the Supervisor / Workshop Manager estimate approval.</div>
-                                <div className="nwo-grid2">
-                                  <Field label="Account name" required>
-                                    <input style={st.input} className={badCls('intName')} data-field="intName" maxLength={255}
-                                      value={internalForm.full_name} onChange={e => setInternalForm(f => ({ ...f, full_name: e.target.value }))} />
-                                  </Field>
-                                  <Field label="Contact number" required>
-                                    <input style={st.input} className={badCls('intPhone')} data-field="intPhone" maxLength={25}
-                                      dir="ltr" type="tel" inputMode="tel"
-                                      value={internalForm.phone} onChange={e => setInternalForm(f => ({ ...f, phone: e.target.value }))} />
-                                  </Field>
-                                  <Field label="E-mail">
-                                    <input style={st.input} className={badCls('intEmail')} data-field="intEmail" maxLength={255}
-                                      dir="ltr" type="email" inputMode="email"
-                                      value={internalForm.email} onChange={e => setInternalForm(f => ({ ...f, email: e.target.value }))} />
-                                  </Field>
-                                  <Field label="Account code">
-                                    <input style={st.input} maxLength={50} placeholder="FLT-006"
-                                      value={internalForm.code} onChange={e => setInternalForm(f => ({ ...f, code: e.target.value }))} />
-                                  </Field>
-                                  {entities.length > 0 && (
-                                    <Field label="Entity" required>
-                                      <select style={st.input} className={badCls('intEntity')} data-field="intEntity"
-                                        value={internalForm.entity_id} onChange={e => setInternalForm(f => ({ ...f, entity_id: e.target.value }))}>
-                                        <option value="">Choose the group company…</option>
-                                        {entities.map(en => <option key={en.id} value={en.id}>{en.name}</option>)}
-                                      </select>
-                                    </Field>
-                                  )}
-                                </div>
-                                <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-                                  <button type="button" style={st.primaryBtnSm} disabled={savingInternal} onClick={saveInternalAccount}>
-                                    {savingInternal ? 'Saving…' : 'Add account'}
-                                  </button>
-                                  <button type="button" style={st.ghostBtnSm} onClick={() => setInternalForm(null)}>Cancel</button>
-                                </div>
-                              </div>
-                            )}
+                            {/* Internal accounts are no longer added here: they come from ORBIT (8 Dec 2026);
+                                the empty list above says so. */}
                           </>
                         )}
 
@@ -1844,22 +1766,17 @@ export default function NewWorkOrderModal({ open, presetCustomerId = null, prese
                       </>
                     ) : (
                       <>
-                        <div style={st.blockLabel}>Customer type <span style={st.req}>*</span></div>
-                        <div style={st.blockHint}>How this new external customer is classified (process step 1).</div>
-                        <PillGroup label="New customer type" value={newExternalSub} onChange={setNewExternalSub}
-                          options={[
-                            { v: 'walkin', label: t('orders.form.sub_walkin', 'Walk-in'), Icon: UserPlus },
-                            { v: 'fleet', label: 'Fleet (company)', Icon: Truck },
-                            { v: 'insurance', label: 'Insurance (company)', Icon: ShieldCheck },
-                          ]} />
+                        <div style={st.blockHint}>
+                          {t('orders.form.new_is_walkin', 'New customers are added as External · Walk-in. Fleet, insurance and group accounts come from ORBIT — pick them under Existing Customer.')}
+                        </div>
                         <div style={st.blockLabel}>Customer information</div>
                         <div style={st.blockHint}>This creates a new customer record you will find under Customers.</div>
                         <div className="nwo-grid2">
-                          <Field label={newExternalSub === 'walkin' ? 'Customer name' : 'Company name'} required>
+                          <Field label="Customer name" required>
                             <input style={st.input} className={badCls('customerName')} data-field="customerName" maxLength={255}
                               aria-invalid={bad('customerName') || undefined} autoComplete="off"
                               value={customerName} onChange={e => setCustomerName(e.target.value)}
-                              placeholder={newExternalSub === 'walkin' ? 'Ahmed Al Mansoori' : 'Company LLC'} />
+                              placeholder="Ahmed Al Mansoori" />
                           </Field>
                           <Field label="Mobile number" required>
                             <input style={st.input} className={badCls('customerPhone')} data-field="customerPhone" maxLength={25}
@@ -2427,18 +2344,19 @@ function linesSig(list) {
   ]));
 }
 
-/* The required subcategory for an existing external customer who has none. */
+/* The required subcategory for an existing external customer who has none.
+ * Walk-in only (client feedback, 8 Dec 2026): a customer becomes Fleet or
+ * Insurance through ORBIT, never at the counter. Still an explicit choice, so
+ * nothing is saved onto the customer without the advisor confirming it. */
 function ClassifyBlock({ value, onChange, invalid, t }) {
   return (
     <div style={st.classifyBox}>
       <div style={st.blockLabel}>Classify this customer <span style={st.req}>*</span></div>
       <div style={st.blockHint}>
-        This customer has no subcategory yet. Choose one — it is saved onto the customer and recorded on this job card.
+        {t('orders.form.classify_walkin_hint', 'This customer has no subcategory yet. Confirm Walk-in — it is saved onto the customer and recorded on this job card. Fleet and insurance accounts come from ORBIT.')}
       </div>
       <PillGroup label="Customer subcategory" field="classifySub" invalid={invalid} value={value} onChange={onChange}
         options={[
-          { v: 'fleet', label: t('orders.form.sub_fleet', 'Fleet'), Icon: Truck },
-          { v: 'insurance', label: t('orders.form.sub_insurance', 'Insurance'), Icon: ShieldCheck },
           { v: 'walkin', label: t('orders.form.sub_walkin', 'Walk-in'), Icon: UserPlus },
         ]} />
     </div>

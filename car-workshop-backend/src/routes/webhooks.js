@@ -46,6 +46,11 @@ export const WEBHOOK_EVENTS = [
   'warranty_claim.approved',
   'warranty_claim.completed',
   'warranty_claim.refunded',
+  // Bookings (website booking API, 8 Dec 2026 — lib/website-bookings.js)
+  'appointment.confirmed',
+  'appointment.rescheduled',
+  'appointment.cancelled',
+  'appointment.checked_in',
 ];
 
 // ── Auto-create tables if they don't exist (called once at startup) ────

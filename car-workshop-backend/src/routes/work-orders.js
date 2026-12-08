@@ -1775,6 +1775,11 @@ export async function applyStatusChange({ workOrderId, workshopId, userId, statu
     // Fire outbound webhooks (non-blocking)
     const webhookEvent = workOrderStatusToEvent(status);
     if (webhookEvent) {
+      // A website booking's reference, so pioneeruae.com can match the job to its booking.
+      const [bk] = await query(
+        'SELECT external_reference FROM appointments WHERE work_order_id = ? AND workshop_id = ? AND external_reference IS NOT NULL ORDER BY id DESC LIMIT 1',
+        [workOrder.id, workshopId]).catch(() => []);
+      if (bk?.external_reference) enrichedOrder.booking_reference = bk.external_reference;
       dispatchWebhook({ tenantId: workshopId, event: webhookEvent, data: enrichedOrder });
     }
 

@@ -151,12 +151,14 @@ router.post('/', async (req, res) => {
       // Create new customer
       // customers has full_name/type — name, customer_type and created_by do
       // not exist, so creating a customer at the receiving desk always failed.
-      const CUSTOMER_TYPES = ['individual', 'business', 'corporate', 'insurance', 'fleet', 'other'];
+      // A customer created here is always an External · Walk-in individual
+      // (client feedback, 8 Dec 2026): business customers come from ORBIT.
+      // customer_type is the billing route (retail_cash / credit), checked
+      // below; it no longer decides the customer's type.
       const custResult = await execute(
-        `INSERT INTO customers (workshop_id, full_name, phone, email, type)
-         VALUES (?, ?, ?, ?, ?)`,
-        [req.workshopId, customer_name, customer_phone || null,
-         customer_email || null, CUSTOMER_TYPES.includes(customer_type) ? customer_type : 'individual']
+        `INSERT INTO customers (workshop_id, full_name, phone, email, type, customer_class, customer_subcategory)
+         VALUES (?, ?, ?, ?, 'individual', 'external', 'walkin')`,
+        [req.workshopId, customer_name, customer_phone || null, customer_email || null]
       );
       customerId = custResult.insertId;
     }

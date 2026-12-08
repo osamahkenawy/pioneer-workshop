@@ -51,7 +51,14 @@ router.get('/:id', async (req, res) => {
               address_line1, address_line2, area, city, emirate,
               type, client_category, credit_limit, notes, is_active,
               marketing_consent, marketing_consent_at, preferred_channel,
-              created_at
+              created_at,
+              -- Active = a Main job card open (same rule as HAS_OPEN_MAIN_JC in customers.js).
+              EXISTS (SELECT 1 FROM job_cards ajc
+                  JOIN work_orders awo ON awo.id = ajc.main_for_work_order
+                 WHERE awo.customer_id = customers.id AND ajc.workshop_id = customers.workshop_id
+                   AND ajc.converted_at IS NOT NULL
+                   AND ajc.status NOT IN ('billed','cancelled')
+                   AND awo.status NOT IN ('completed','cancelled')) AS has_open_job_card
          FROM customers WHERE id = ? AND workshop_id = ?`,
       [customerId, req.workshopId]
     );
