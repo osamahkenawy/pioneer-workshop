@@ -30,7 +30,108 @@ components:
       bearerFormat: JWT
       description: Customer-portal JWT
 
+  responses:
+    V1Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean, example: false }
+              code: { type: string, example: SLOT_UNAVAILABLE }
+              message: { type: string }
+              errors:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field: { type: string }
+                    message: { type: string }
+              reason: { type: string, description: 'SLOT_UNAVAILABLE only: BAY_FULL, OVER_CAPACITY, NO_TECHNICIAN_FREE, WORKSHOP_CLOSED, OUTSIDE_OPENING_HOURS' }
+              next_available:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    date: { type: string, format: date }
+                    time: { type: string }
+
   schemas:
+    V1BookingRequest:
+      type: object
+      required: [reference, customer, vehicle, mode, date, time, consent]
+      properties:
+        reference: { type: string, maxLength: 100, description: 'Your unique id for this booking (letters, digits, . _ : -)' }
+        customer:
+          type: object
+          required: [name, phone]
+          properties:
+            name: { type: string, maxLength: 200 }
+            phone: { type: string, example: '+971501234567' }
+            email: { type: string }
+            language: { type: string, enum: [en, ar] }
+        vehicle:
+          type: object
+          required: [make, model]
+          properties:
+            make: { type: string }
+            model: { type: string }
+            year: { type: integer }
+            plate: { type: string, maxLength: 30 }
+            plate_emirate: { type: string }
+            fuel: { type: string, enum: [petrol, diesel, hybrid, plugin_hybrid, electric] }
+        services: { type: array, items: { type: string }, example: [periodic-services] }
+        packages: { type: array, items: { type: string } }
+        mode: { type: string, enum: [branch, pickup] }
+        branch: { type: string, example: abu-dhabi }
+        pickup:
+          type: object
+          properties:
+            emirate: { type: string }
+            address: { type: string, maxLength: 300 }
+        date: { type: string, format: date }
+        time: { type: string, example: '09:00' }
+        notes: { type: string, maxLength: 2000 }
+        parts_preference: { type: array, items: { type: string, enum: [genuine, after_market, used] } }
+        consent: { type: boolean, enum: [true] }
+        source: { type: string }
+    V1BookingResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        duplicate: { type: boolean }
+        data:
+          type: object
+          properties:
+            reference: { type: string }
+            booking_number: { type: string, example: BK-20261208-7019 }
+            status: { type: string, enum: [pending, confirmed, checked_in, in_progress, completed, cancelled, no_show] }
+            date: { type: string, format: date }
+            time: { type: string }
+            slot_min: { type: integer }
+            mode: { type: string, enum: [branch, pickup] }
+            branch: { type: string, nullable: true }
+            pickup:
+              type: object
+              nullable: true
+              properties:
+                emirate: { type: string }
+                address: { type: string }
+            booking_id: { type: integer }
+            services: { type: array, items: { type: string }, example: [periodic-services] }
+            packages: { type: array, items: { type: string } }
+            work_order:
+              type: object
+              nullable: true
+              properties:
+                number: { type: string }
+                status: { type: string }
+            work_order_number: { type: string, nullable: true }
+            status_url: { type: string, nullable: true }
+            cancel_reason: { type: string, nullable: true }
+            received_at: { type: string }
+            updated_at: { type: string }
     SuccessResponse:
       type: object
       properties:
@@ -277,6 +378,8 @@ tags:
     description: Platform owner administration
   - name: External API v1
     description: API-key authenticated external integration endpoints
+  - name: Website bookings (API v1)
+    description: pioneeruae.com online booking — services, availability, bookings (API key with bookings scopes)
 
 paths:
 
@@ -7181,11 +7284,269 @@ paths:
         '200':
           description: Webhooks list
 
+  /v1/services:
+    get:
+      tags: [Website bookings (API v1)]
+      summary: Bookable services
+      description: Codes are fixed; show `name.en` or `name.ar`. `bookable:false` services (SOS) must be phoned in.
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Services
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, example: periodic-services }
+                        name:
+                          type: object
+                          properties:
+                            en: { type: string, example: Periodic Services }
+                            ar: { type: string }
+                        slot_min: { type: integer, example: 60 }
+                        bookable: { type: boolean }
+                        note: { type: string, nullable: true }
+
+  /v1/branches:
+    get:
+      tags: [Website bookings (API v1)]
+      summary: Branches and whether each can be booked online
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Branches
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, example: abu-dhabi }
+                        name:
+                          type: object
+                          properties:
+                            en: { type: string }
+                            ar: { type: string }
+                        emirate: { type: string }
+                        bookable: { type: boolean }
+                        pickup: { type: boolean, description: 'Pick-up bookings accepted' }
+                        note: { type: string, nullable: true }
+
+  /v1/availability:
+    get:
+      tags: [Website bookings (API v1)]
+      summary: Free times for a day
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { in: query, name: date, required: true, schema: { type: string, format: date }, description: 'YYYY-MM-DD (Asia/Dubai)' }
+        - { in: query, name: service, required: true, schema: { type: string }, description: 'One or more service codes, comma-separated' }
+        - { in: query, name: branch, schema: { type: string }, description: 'Branch code (or pickup=true)' }
+        - { in: query, name: pickup, schema: { type: boolean }, description: 'true for pick-up bookings' }
+      responses:
+        '200':
+          description: Slots
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      date: { type: string, format: date }
+                      branch: { type: string, nullable: true }
+                      pickup: { type: boolean }
+                      closed: { type: boolean }
+                      open: { type: string, nullable: true, example: '08:00' }
+                      close: { type: string, nullable: true, example: '20:00' }
+                      slot_min: { type: integer }
+                      slots:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            time: { type: string, example: '09:00' }
+                            available: { type: boolean }
+        '422': { $ref: '#/components/responses/V1Error' }
+
+  /v1/bookings:
+    post:
+      tags: [Website bookings (API v1)]
+      summary: Book a slot (idempotent on reference)
+      description: |
+        Returns 201 with the booking. The same `reference` again returns 200 with `duplicate: true`.
+        A taken slot returns 409 `SLOT_UNAVAILABLE` with `next_available`. Limited to 30 a minute per key.
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/V1BookingRequest'
+      responses:
+        '201':
+          description: Booked (status pending)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/V1BookingResponse' }
+        '200':
+          description: Duplicate reference — the existing booking
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/V1BookingResponse' }
+        '409': { $ref: '#/components/responses/V1Error' }
+        '422': { $ref: '#/components/responses/V1Error' }
+        '429': { $ref: '#/components/responses/V1Error' }
+
+  /v1/bookings/{reference}:
+    get:
+      tags: [Website bookings (API v1)]
+      summary: A booking and its status
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { in: path, name: reference, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Booking
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/V1BookingResponse' }
+        '404': { $ref: '#/components/responses/V1Error' }
+
+  /v1/bookings/{reference}/reschedule:
+    post:
+      tags: [Website bookings (API v1)]
+      summary: Move a booking (it goes back to pending)
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { in: path, name: reference, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, time]
+              properties:
+                date: { type: string, format: date }
+                time: { type: string, example: '10:30' }
+                mode: { type: string, enum: [branch, pickup] }
+                branch: { type: string }
+                pickup:
+                  type: object
+                  properties:
+                    emirate: { type: string }
+                    address: { type: string }
+      responses:
+        '200':
+          description: Moved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/V1BookingResponse' }
+        '404': { $ref: '#/components/responses/V1Error' }
+        '409': { $ref: '#/components/responses/V1Error' }
+        '422': { $ref: '#/components/responses/V1Error' }
+
+  /v1/bookings/{reference}/cancel:
+    post:
+      tags: [Website bookings (API v1)]
+      summary: Cancel a booking (repeat-safe)
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { in: path, name: reference, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/V1BookingResponse' }
+        '404': { $ref: '#/components/responses/V1Error' }
+        '409': { $ref: '#/components/responses/V1Error' }
+
+  /v1/enquiries:
+    post:
+      tags: [External API v1]
+      summary: Push a website enquiry (idempotent on reference)
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer]
+              properties:
+                reference: { type: string }
+                branch: { type: string }
+                service: { type: string }
+                customer:
+                  type: object
+                  required: [name, phone]
+                  properties:
+                    name: { type: string }
+                    phone: { type: string }
+                    email: { type: string }
+                vehicle:
+                  type: object
+                  properties:
+                    make: { type: string }
+                    model: { type: string }
+                    year: { type: integer }
+                    plateNumber: { type: string }
+                preferredDate: { type: string, format: date }
+                notes: { type: string }
+                source: { type: string }
+      responses:
+        '201': { description: Enquiry received }
+        '200': { description: Duplicate reference — the existing enquiry }
+        '422': { description: Validation failed }
+
+  /v1/enquiries/{reference}:
+    get:
+      tags: [External API v1]
+      summary: Look up a pushed enquiry
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { in: path, name: reference, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Enquiry }
+        '404': { description: Not found }
+
   /v1/docs:
     get:
       tags: [External API v1]
-      summary: External API documentation page
+      summary: Endpoint list, permissions and error codes (JSON)
       security: []
       responses:
         '200':
-          description: API docs HTML page
+          description: JSON description of the API
