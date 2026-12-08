@@ -44,6 +44,12 @@ const EMPTY_DEFAULT = {
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 const waNumber = (phone) => String(phone || '').replace(/[^\d]/g, '');
 const dayDiff = (a, b) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+// The server sends DATETIMEs as 'YYYY-MM-DD HH:MM:SS' in UTC, without a zone;
+// read without one, the browser takes them as local time (4 h off in Dubai).
+const serverTime = (v) => {
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return new Date(`${v.replace(' ', 'T')}Z`);
+  return new Date(v);
+};
 const ymdOf = (v) => (typeof v === 'string' ? v.slice(0, 10) : v ? new Date(v).toISOString().slice(0, 10) : '');
 
 export default function WebsiteBookings() {
@@ -154,13 +160,14 @@ export default function WebsiteBookings() {
 
   const received = useCallback((v) => {
     if (!v) return '';
-    const ms = Date.now() - new Date(v).getTime();
+    const at = serverTime(v);
+    const ms = Date.now() - at.getTime();
     const min = Math.round(ms / 60000);
     if (min < 1) return t('website_bookings.just_now', 'just now');
     if (min < 60) return t('website_bookings.min_ago', '{{n}} min ago', { n: min });
     const h = Math.round(min / 60);
     if (h < 24) return t('website_bookings.h_ago', '{{n}} h ago', { n: h });
-    return new Date(v).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
+    return at.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
   }, [locale, t]);
 
   const tiles = useMemo(() => [
@@ -183,7 +190,7 @@ export default function WebsiteBookings() {
     return out;
   }, [data.bookings]);
 
-  const isNew = (b) => b.status === 'pending' && b.created_at && (Date.now() - new Date(b.created_at).getTime()) < 2 * 3600 * 1000;
+  const isNew = (b) => b.status === 'pending' && b.created_at && (Date.now() - serverTime(b.created_at).getTime()) < 2 * 3600 * 1000;
   const updatedLabel = updatedAt ? updatedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '';
 
   return (
