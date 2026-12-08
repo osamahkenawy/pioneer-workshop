@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import {
   Key, Network, DataTransferBoth, Plus, Trash, RefreshDouble,
   Copy, Check, ArrowUpRight, Lock, CheckCircle, Clock, Book, Xmark,
-  Search, EditPencil, WarningTriangle, Shield, Eye, EyeClosed, Activity,
+  Search, EditPencil, WarningTriangle, Shield, Eye, EyeClosed, Activity, Globe,
 } from 'iconoir-react';
 import api from '../lib/api';
 import './Integrations.css';
@@ -27,16 +27,18 @@ function timeAgo(d) {
 }
 
 const PERM_META = {
-  read:  { label: 'integrations.read_only',   color: '#16a34a', bg: '#dcfce7', icon: Eye,    scopes: 'orders:read, tracking:read' },
-  write: { label: 'integrations.read_write',   color: '#2563eb', bg: '#dbeafe', icon: EditPencil, scopes: 'orders:read/write, tracking:read' },
-  full:  { label: 'integrations.full_access',  color: '#9333ea', bg: '#f3e8ff', icon: Shield, scopes: 'All permissions' },
+  read:    { label: 'integrations.read_only',        color: '#16a34a', bg: '#dcfce7', icon: Eye,        scopes: 'work_orders:read, service_status:read, enquiries:read' },
+  write:   { label: 'integrations.read_write',       color: '#2563eb', bg: '#dbeafe', icon: EditPencil, scopes: 'work_orders:read/write, service_status:read, enquiries:read/write' },
+  website: { label: 'integrations.website_bookings', color: '#b9381f', bg: '#fdf1ee', icon: Globe,      scopes: 'bookings:read/write, enquiries:read/write, service_status:read' },
+  full:    { label: 'integrations.full_access',      color: '#9333ea', bg: '#f3e8ff', icon: Shield,     scopes: 'All permissions' },
 };
 
+// The events the backend raises (routes/webhooks.js WEBHOOK_EVENTS). Endpoints
+// subscribed to an older name (order.created, …) keep receiving it as an alias.
 const EVENT_GROUPS = {
-  'WorkOrder Events':   ['order.created','order.confirmed','order.assigned','order.picked_up','order.in_transit','order.delivered','order.failed','order.returned','order.cancelled'],
-  'Return Events':  ['return.created','return.approved','return.picked_up','return.refunded'],
-  'Mechanic Events':  ['mechanic.assigned','mechanic.location'],
-  'Finance Events': ['cod.settled'],
+  'Booking Events':   ['appointment.confirmed','appointment.rescheduled','appointment.cancelled','appointment.checked_in'],
+  'WorkOrder Events': ['work_order.received','work_order.inspected','work_order.approved','work_order.assigned','work_order.in_progress','work_order.quality_check','work_order.ready_for_collection','work_order.closed','work_order.cancelled'],
+  'Warranty Events':  ['warranty_claim.created','warranty_claim.approved','warranty_claim.completed','warranty_claim.refunded'],
 };
 
 const STATUS_BADGE = {
@@ -140,9 +142,12 @@ function APIKeysTab() {
   const permLevel = (perms) => {
     if (!perms) return 'read';
     const raw = typeof perms === 'string' ? perms.replace(/[\[\]"]/g, '') : perms;
-    if (raw === 'full') return 'full';
-    if (raw === 'write') return 'write';
-    if (typeof raw === 'string' && raw.includes('write')) return 'write';
+    if (raw === 'full' || raw === 'website' || raw === 'write') return raw;
+    const list = Array.isArray(raw) ? raw.join(',') : String(raw);
+    // Website keys hold bookings:* without the customer scopes; full keys hold both.
+    if (list.includes('customers:write') || list.includes('webhooks:manage')) return 'full';
+    if (list.includes('bookings:write')) return 'website';
+    if (list.includes('write')) return 'write';
     return 'read';
   };
 
@@ -582,7 +587,7 @@ function WebhooksTab() {
                   {Object.entries(EVENT_GROUPS).map(([group, evts]) => (
                     <div key={group} className="intg-event-group">
                       <div className="intg-event-group-header" onClick={()=>toggleGroup(evts)}>
-                        <span className="intg-event-group-name">{t(`integrations.${group.toLowerCase().replace(/\s/g, '_')}`)}</span>
+                        <span className="intg-event-group-name">{t(`integrations.${group.toLowerCase().replace(/\s/g, '_')}`, group)}</span>
                         <span className="intg-event-group-sel">{evts.filter(e=>form.events.includes(e)).length}/{evts.length}</span>
                       </div>
                       <div className="intg-event-checkboxes">

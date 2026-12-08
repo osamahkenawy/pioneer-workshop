@@ -376,6 +376,10 @@ function BookingRow({ a, t, mayBook, busy, statusLabel, onConfirm, onCheckIn, on
   const service = categoryLabel(t, a.service_category);
   const open = ['pending', 'confirmed', 'no_show'].includes(a.status);
   const checkedIn = ARRIVED.includes(a.status) && a.work_order_id;
+  const fromWebsite = a.source === 'website';
+  const { i18n } = useTranslation();
+  const isAr = String(i18n.language || '').startsWith('ar');
+  const webServices = (a.website_services || []).map(s => (isAr ? s.ar : s.en)).filter(Boolean);
 
   return (
     <li className={`bk-row bk-row-${a.status}`}>
@@ -385,6 +389,7 @@ function BookingRow({ a, t, mayBook, busy, statusLabel, onConfirm, onCheckIn, on
             {a.customer_id
               ? <Link to={`/crm/customers/${a.customer_id}`} className="bk-nameLink">{name}</Link>
               : name}
+            {fromWebsite && <span className="bk-webBadge">{t('bookings.website_badge', 'Website')}</span>}
           </div>
           <div className="bk-meta">
             {phone && <a className="bk-phone" href={`tel:${phone.replace(/\s/g, '')}`} dir="ltr"><Phone width={13} height={13} /> {phone}</a>}
@@ -400,7 +405,22 @@ function BookingRow({ a, t, mayBook, busy, statusLabel, onConfirm, onCheckIn, on
         <span className="bk-fact"><b>{t('bookings.bay', 'Bay')}:</b> {a.bay_name || t('bookings.any_bay_short', 'Any')}</span>
         <span className="bk-fact"><b>{t('bookings.length', 'Length')}:</b> {t('bookings.n_minutes', '{{n}} min', { n: a.slot_duration_min || 60 })}</span>
         {a.source && <span className="bk-fact"><b>{t('bookings.source', 'Booked by')}:</b> {sourceLabel(t, a.source)}</span>}
+        {a.service_mode === 'pickup'
+          ? <span className="bk-fact"><b>{t('bookings.mode', 'Car')}:</b> {t('bookings.mode_pickup', 'We collect it')}</span>
+          : a.branch_label && <span className="bk-fact"><b>{t('bookings.branch', 'Branch')}:</b> {isAr ? a.branch_label.ar : a.branch_label.en}</span>}
       </div>
+
+      {a.service_mode === 'pickup' && a.pickup_address && (
+        <p className="bk-pickup">
+          <b>{t('bookings.pickup_from', 'Collect from')}:</b> {a.pickup_address}{a.pickup_emirate ? ` (${a.pickup_emirate})` : ''}
+        </p>
+      )}
+      {(webServices.length > 0 || (a.website_packages || []).length > 0) && (
+        <div className="bk-services">
+          {webServices.map(n => <span key={n} className="bk-svc">{n}</span>)}
+          {(a.website_packages || []).map(p => <span key={`p-${p}`} className="bk-svc bk-svcPkg">{p}</span>)}
+        </div>
+      )}
 
       {a.notes && <p className="bk-notes">{a.notes}</p>}
       {a.status === 'cancelled' && a.cancelled_reason && (

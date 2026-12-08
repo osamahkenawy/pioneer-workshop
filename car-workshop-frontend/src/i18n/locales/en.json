@@ -3229,7 +3229,11 @@
       "title": "API Documentation",
       "track_order": "Service Status",
       "track_order_desc": "Look up a work order by its service status token. Returns the current status and full status history."
-    }
+    },
+    "website_bookings": "Website bookings",
+    "booking_events": "Booking Events",
+    "workorder_events": "Work Order Events",
+    "warranty_events": "Warranty Events"
   },
   "resetPassword": {
     "title": "Set New Password",
@@ -5396,7 +5400,13 @@
     "status_no_show": "No-show",
     "status_pending": "Pending",
     "n_bookings_one": "{{count}} booking",
-    "n_bookings_other": "{{count}} bookings"
+    "n_bookings_other": "{{count}} bookings",
+    "website_badge": "Website",
+    "source_website": "Website (pioneeruae.com)",
+    "mode": "Car",
+    "mode_pickup": "We collect it",
+    "branch": "Branch",
+    "pickup_from": "Collect from"
   },
   "teamBoard": {
     "eyebrow": "Steps 6–7 · Floor",

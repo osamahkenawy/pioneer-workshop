@@ -147,6 +147,20 @@
   padding: 8px 10px; background: #f8fafc; border-radius: 9px; overflow-wrap: anywhere; white-space: pre-line;
 }
 .bk-reason { margin: 8px 0 0; font-size: 13px; color: #b2242b; overflow-wrap: anywhere; }
+.bk-webBadge {
+  display: inline-block; margin-inline-start: 8px; vertical-align: 2px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; background: #eaf2fd; color: #1d5bb8;
+  border-width: 1px; border-style: solid; border-color: #c9dcf7;
+}
+.bk-pickup { margin: 8px 0 0; font-size: 13px; color: #334155; overflow-wrap: anywhere; }
+.bk-pickup b { font-weight: 700; color: #94a3b8; }
+.bk-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bk-svc {
+  font-size: 12px; font-weight: 600; color: #244066; background: #f1f5fb;
+  padding: 3px 9px; border-radius: 7px;
+}
+.bk-svcPkg { color: #b9381f; background: #fdf1ee; }
 .bk-reason b { font-weight: 700; }
 
 .bk-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

@@ -57,6 +57,7 @@ const SOURCES = [
   ['self_service', 'Self-service'],
 ];
 export function sourceLabel(t, value) {
+  if (value === 'website') return t('bookings.source_website', 'Website (pioneeruae.com)');
   const hit = SOURCES.find(([k]) => k === value);
   return hit ? t(`bookings.source_${hit[0]}`, hit[1]) : (value || '');
 }

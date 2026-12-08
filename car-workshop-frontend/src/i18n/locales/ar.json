@@ -3265,7 +3265,11 @@
       "title": "توثيق API",
       "track_order": "حالة الخدمة",
       "track_order_desc": "ابحث عن أمر عمل بواسطة رمز حالة الخدمة. يُرجع الحالة الحالية وسجل الحالات الكامل."
-    }
+    },
+    "website_bookings": "حجوزات الموقع الإلكتروني",
+    "booking_events": "أحداث الحجوزات",
+    "workorder_events": "أحداث أوامر العمل",
+    "warranty_events": "أحداث الضمان"
   },
   "resetPassword": {
     "title": "تعيين كلمة مرور جديدة",
@@ -5436,7 +5440,13 @@
     "n_bookings_two": "{{count}} حجز",
     "n_bookings_few": "{{count}} حجوزات",
     "n_bookings_many": "{{count}} حجزًا",
-    "n_bookings_other": "{{count}} حجز"
+    "n_bookings_other": "{{count}} حجز",
+    "website_badge": "الموقع",
+    "source_website": "الموقع الإلكتروني (pioneeruae.com)",
+    "mode": "السيارة",
+    "mode_pickup": "نستلمها من العميل",
+    "branch": "الفرع",
+    "pickup_from": "الاستلام من"
   },
   "shell": {
     "jump": "الانتقال إلى صفحة",
