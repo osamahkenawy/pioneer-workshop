@@ -1,7 +1,7 @@
 /* Website bookings — same family as Appointments (navy #244066, orange
    #b9381f, white cards). Logical properties so the page mirrors in RTL. */
 
-.wb-wrap { padding: 22px 26px 60px; max-width: 1180px; box-sizing: border-box; container-type: inline-size; container-name: wb; }
+.wb-wrap { padding: 22px 26px 60px; width: 100%; max-width: none; box-sizing: border-box; container-type: inline-size; container-name: wb; }
 
 /* ── hero ── */
 .wb-hero {
