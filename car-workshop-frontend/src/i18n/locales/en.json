@@ -5936,6 +5936,26 @@
     "one_booking": "1 booking",
     "n_bookings": "{{n}} bookings",
     "new": "New",
-    "n_min": "{{n}} min"
+    "n_min": "{{n}} min",
+    "err_load": "Could not load the website bookings.",
+    "err_save": "Could not update the booking.",
+    "confirmed_toast": "{{n}} confirmed. The customer and the website are told.",
+    "cancelled_toast": "{{n}} cancelled.",
+    "just_now": "just now",
+    "min_ago": "{{n}} min ago",
+    "h_ago": "{{n}} h ago",
+    "no_match": "No website booking matches \"{{q}}\".",
+    "no_name": "No name",
+    "reason": "Reason",
+    "call": "Call",
+    "reason_customer": "Customer asked to cancel",
+    "reason_full": "Workshop fully booked",
+    "reason_duplicate": "Duplicate booking",
+    "reason_unreachable": "Could not reach the customer",
+    "cancel_title": "Cancel {{n}}?",
+    "cancel_sub": "The customer and the website are told, and the unstarted job is closed.",
+    "reason_ph": "Reason (the website can show it to the customer)",
+    "keep": "Keep the booking",
+    "cancel_booking": "Cancel booking"
   }
 }

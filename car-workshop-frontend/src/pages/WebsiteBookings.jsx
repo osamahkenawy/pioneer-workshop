@@ -378,6 +378,11 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, rece
 
           {mayAct && open && (
             <div className="wb-actions">
+              {phone && (
+                <a className="wb-btn wb-btnGhost wb-callBtn" href={`tel:${phone.replace(/\s/g, '')}`} aria-label={t('website_bookings.call', 'Call')}>
+                  <Phone width={16} height={16} /> <span>{t('website_bookings.call', 'Call')}</span>
+                </a>
+              )}
               {b.status === 'pending' && (
                 <button type="button" className="wb-btn wb-btnOk" onClick={onConfirm} disabled={busy}>
                   {busy ? <Refresh width={16} height={16} className="wb-spin" /> : <Check width={16} height={16} />} {t('website_bookings.confirm', 'Confirm')}
