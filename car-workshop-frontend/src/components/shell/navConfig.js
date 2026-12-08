@@ -82,6 +82,7 @@ export const SHELL_GROUPS = [
         { path: '/customers', module: 'customers' },
         // Customers and enquiries are one page (18 Nov 2026, point 2): its "Open enquiries" filter
         { path: '/customers', query: 'stage=enquiry', label: L('common.enquiries', 'Enquiries'), module: 'enquiries' },
+        '/website-bookings',
         '/crm/reminders', '/crm/tasks', '/complaints', '/customer-feedback', '/customer-experience',
       ] },
     ],

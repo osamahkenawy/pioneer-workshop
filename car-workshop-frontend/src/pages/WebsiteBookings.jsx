@@ -1,0 +1,393 @@
+/**
+ * Website bookings — the bookings customers make on pioneeruae.com
+ * (POST /api/v1/bookings, source = 'website'), under the Customers menu.
+ *
+ * A website booking arrives as "pending" with a customer, a vehicle, an
+ * enquiry and a work order. The front desk confirms it here (the website and
+ * the customer are told: appointment.confirmed), or cancels it with a reason.
+ * On the day, the car is checked in on Appointments as any other booking.
+ *
+ * Tabs: to confirm · upcoming · in the workshop · past · cancelled · all.
+ * Data: GET /appointments/website?tab=&search= (counts for the tiles + list).
+ * URLs: /website-bookings?tab=upcoming&q=BK-20261208-12
+ */
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  Globe, Calendar, Phone, Car, Check, Xmark, Refresh, Search, MapPin, Clock, OpenNewWindow,
+  User, Whatsapp, DeliveryTruck, Shop, Hourglass, WarningCircle, LogIn, Garage,
+} from 'iconoir-react';
+import api from '../lib/api';
+import { AuthContext } from '../context/AuthContext';
+import { canDo } from '../lib/permissions';
+import './WebsiteBookings.css';
+
+const TABS = ['to_confirm', 'upcoming', 'in_workshop', 'past', 'cancelled', 'all'];
+const TAB_DEFAULT = {
+  to_confirm: 'To confirm', upcoming: 'Upcoming', in_workshop: 'In the workshop',
+  past: 'Past', cancelled: 'Cancelled', all: 'All',
+};
+const STATUS_DEFAULT = {
+  pending: 'Waiting to confirm', confirmed: 'Confirmed', arrived: 'Arrived', in_progress: 'In the workshop',
+  completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show',
+};
+const EMPTY_DEFAULT = {
+  to_confirm: 'Nothing to confirm. New bookings from the website will appear here.',
+  upcoming: 'No confirmed bookings ahead.',
+  in_workshop: 'No website customer is in the workshop right now.',
+  past: 'No past website bookings yet.',
+  cancelled: 'No cancelled website bookings.',
+  all: 'No bookings have come from the website yet.',
+};
+
+const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+const waNumber = (phone) => String(phone || '').replace(/[^\d]/g, '');
+const dayDiff = (a, b) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+const ymdOf = (v) => (typeof v === 'string' ? v.slice(0, 10) : v ? new Date(v).toISOString().slice(0, 10) : '');
+
+export default function WebsiteBookings() {
+  const { t, i18n } = useTranslation();
+  const isAr = String(i18n.language || '').startsWith('ar');
+  const locale = isAr ? 'ar-AE' : 'en-GB';
+  const { user } = useContext(AuthContext) || {};
+  const mayAct = canDo(user, 'job.open');
+  const [params, setParams] = useSearchParams();
+
+  const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'to_confirm';
+  const [search, setSearch] = useState(params.get('q') || '');
+  const [query, setQuery] = useState(params.get('q') || '');
+  const [data, setData] = useState({ counts: {}, bookings: [], today: '' });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  const [cancelFor, setCancelFor] = useState(null);
+  const [toast, setToast] = useState('');
+  const reqRef = useRef(0);
+  const toastTimer = useRef(null);
+
+  const flash = useCallback((m) => {
+    setToast(m);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3800);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  // Search waits for a pause in typing.
+  useEffect(() => {
+    const h = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(h);
+  }, [search]);
+
+  const setParam = useCallback((key, value) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true });
+  }, [params, setParams]);
+
+  useEffect(() => { if ((params.get('q') || '') !== query) setParam('q', query); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const load = useCallback(async () => {
+    const req = ++reqRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const r = await api.get(`/appointments/website?tab=${tab}${query ? `&search=${encodeURIComponent(query)}` : ''}`);
+      if (req !== reqRef.current) return;
+      if (!r?.success) { setError(r?.message || t('website_bookings.err_load', 'Could not load the website bookings.')); return; }
+      setData({ counts: r.counts || {}, bookings: r.bookings || [], today: r.today || '' });
+    } catch {
+      if (req === reqRef.current) setError(t('website_bookings.err_load', 'Could not load the website bookings.'));
+    } finally {
+      if (req === reqRef.current) setLoading(false);
+    }
+  }, [tab, query, t]);
+
+  useEffect(() => { load(); }, [load]);
+  // New bookings arrive while the page is open: look again every minute.
+  useEffect(() => {
+    const h = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
+    return () => clearInterval(h);
+  }, [load]);
+
+  const setStatus = useCallback(async (b, status, reason) => {
+    setBusyId(b.id);
+    try {
+      const r = await api.patch(`/appointments/${b.id}/status`, { status, ...(reason ? { cancelled_reason: reason } : {}) });
+      if (!r?.success) { flash(r?.message || t('website_bookings.err_save', 'Could not update the booking.')); return false; }
+      flash(status === 'confirmed'
+        ? t('website_bookings.confirmed_toast', '{{n}} confirmed. The customer and the website are told.', { n: b.booking_number })
+        : t('website_bookings.cancelled_toast', '{{n}} cancelled.', { n: b.booking_number }));
+      load();
+      return true;
+    } catch {
+      flash(t('website_bookings.err_save', 'Could not update the booking.'));
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  }, [flash, load, t]);
+
+  const c = data.counts || {};
+  const fmtDay = useCallback((d) => {
+    if (!d) return {};
+    const dt = new Date(`${d}T12:00:00Z`);
+    return {
+      day: dt.toLocaleDateString(locale, { day: 'numeric', timeZone: 'UTC' }),
+      month: dt.toLocaleDateString(locale, { month: 'short', timeZone: 'UTC' }),
+      weekday: dt.toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' }),
+      long: dt.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }),
+    };
+  }, [locale]);
+
+  const whenLabel = useCallback((d) => {
+    if (!d || !data.today) return '';
+    const n = dayDiff(d, data.today);
+    if (n === 0) return t('website_bookings.today', 'Today');
+    if (n === 1) return t('website_bookings.tomorrow', 'Tomorrow');
+    if (n === -1) return t('website_bookings.yesterday', 'Yesterday');
+    if (n > 1 && n < 7) return t('website_bookings.in_days', 'In {{n}} days', { n });
+    return '';
+  }, [data.today, t]);
+
+  const received = useCallback((v) => {
+    if (!v) return '';
+    const ms = Date.now() - new Date(v).getTime();
+    const min = Math.round(ms / 60000);
+    if (min < 1) return t('website_bookings.just_now', 'just now');
+    if (min < 60) return t('website_bookings.min_ago', '{{n}} min ago', { n: min });
+    const h = Math.round(min / 60);
+    if (h < 24) return t('website_bookings.h_ago', '{{n}} h ago', { n: h });
+    return new Date(v).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
+  }, [locale, t]);
+
+  const tiles = useMemo(() => [
+    { key: 'to_confirm', tab: 'to_confirm', Icon: Hourglass, tone: 'warn', value: c.to_confirm, label: t('website_bookings.tile_to_confirm', 'Waiting to confirm') },
+    { key: 'today', tab: 'upcoming', Icon: Calendar, tone: 'navy', value: c.today, label: t('website_bookings.tile_today', 'Booked for today') },
+    { key: 'next_7_days', tab: 'upcoming', Icon: Clock, tone: 'navy', value: c.next_7_days, label: t('website_bookings.tile_week', 'Next 7 days') },
+    { key: 'pickups_ahead', tab: 'upcoming', Icon: DeliveryTruck, tone: 'teal', value: c.pickups_ahead, label: t('website_bookings.tile_pickups', 'Cars to collect') },
+    { key: 'received_this_month', tab: 'all', Icon: Globe, tone: 'brand', value: c.received_this_month, label: t('website_bookings.tile_month', 'Received this month') },
+  ], [c, t]);
+
+  return (
+    <div className="wb-wrap">
+      <header className="wb-hero">
+        <div className="wb-heroText">
+          <span className="wb-kicker"><Globe width={14} height={14} /> pioneeruae.com</span>
+          <h1 className="wb-title">{t('website_bookings.title', 'Website bookings')}</h1>
+          <p className="wb-sub">
+            {t('website_bookings.subtitle', 'Bookings customers made on the website. Confirm each one: the customer and the website are told. When the car arrives, check it in on Appointments.')}
+          </p>
+        </div>
+        <div className="wb-heroActions">
+          <Link to="/appointments" className="wb-btn wb-btnGhostLight"><Calendar width={16} height={16} /> {t('website_bookings.open_appointments', 'Appointments')}</Link>
+          <button type="button" className="wb-btn wb-btnLight" onClick={load} disabled={loading}>
+            <Refresh width={16} height={16} className={loading ? 'wb-spin' : ''} /> {t('website_bookings.refresh', 'Refresh')}
+          </button>
+        </div>
+      </header>
+
+      <section className="wb-tiles">
+        {tiles.map(({ key, tab: to, Icon, tone, value, label }) => (
+          <button key={key} type="button" className={`wb-tile wb-tone-${tone}${key === 'to_confirm' && value > 0 ? ' is-alert' : ''}`}
+            onClick={() => setParam('tab', to === 'to_confirm' ? '' : to)}>
+            <span className="wb-tileIcon"><Icon width={20} height={20} /></span>
+            <span className="wb-tileNum">{value ?? '–'}</span>
+            <span className="wb-tileLabel">{label}</span>
+          </button>
+        ))}
+      </section>
+
+      <div className="wb-toolbar">
+        <nav className="wb-tabs" role="tablist">
+          {TABS.map(k => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k}
+              className={`wb-tab${tab === k ? ' is-on' : ''}`} onClick={() => setParam('tab', k === 'to_confirm' ? '' : k)}>
+              {t(`website_bookings.tab_${k}`, TAB_DEFAULT[k])}
+              <span className="wb-tabCount">{c[k] ?? 0}</span>
+            </button>
+          ))}
+        </nav>
+        <label className="wb-search">
+          <Search width={16} height={16} />
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+            placeholder={t('website_bookings.search', 'Name, mobile, plate or BK number')} />
+        </label>
+      </div>
+
+      {error && <div className="wb-error"><WarningCircle width={18} height={18} /> {error}</div>}
+
+      {!error && !loading && data.bookings.length === 0 && (
+        <div className="wb-empty">
+          <span className="wb-emptyIcon"><Globe width={30} height={30} /></span>
+          <p>{query ? t('website_bookings.no_match', 'No website booking matches "{{q}}".', { q: query }) : t(`website_bookings.empty_${tab}`, EMPTY_DEFAULT[tab])}</p>
+        </div>
+      )}
+
+      {loading && data.bookings.length === 0 && !error && (
+        <div className="wb-list">{[0, 1, 2].map(i => <div key={i} className="wb-card wb-skel" />)}</div>
+      )}
+
+      {data.bookings.length > 0 && (
+        <div className={`wb-list${loading ? ' is-loading' : ''}`}>
+          {data.bookings.map(b => (
+            <BookingCard key={b.id} b={b} t={t} isAr={isAr} mayAct={mayAct} busy={busyId === b.id}
+              day={fmtDay(ymdOf(b.appointment_date))} when={whenLabel(ymdOf(b.appointment_date))}
+              isToday={ymdOf(b.appointment_date) === data.today} received={received(b.created_at)}
+              onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} />
+          ))}
+        </div>
+      )}
+
+      {cancelFor && (
+        <CancelDialog b={cancelFor} t={t} busy={busyId === cancelFor.id} onClose={() => setCancelFor(null)}
+          onCancel={async (reason) => { if (await setStatus(cancelFor, 'cancelled', reason)) setCancelFor(null); }} />
+      )}
+
+      {toast && <div className="wb-toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, received, onConfirm, onCancel }) {
+  const name = b.customer_full_name || b.customer_name || t('website_bookings.no_name', 'No name');
+  const phone = b.customer_phone || (b.customer_phone_db && b.customer_phone_db !== '-' ? b.customer_phone_db : '');
+  const vehicle = [b.make, b.model, b.vehicle_year].filter(Boolean).join(' ');
+  const plate = b.plate_number || b.vehicle_plate_db;
+  const services = (b.website_services || []).map(s => (isAr ? s.ar : s.en)).filter(Boolean);
+  const packages = b.website_packages || [];
+  const pickup = b.service_mode === 'pickup';
+  const branch = b.branch_label ? (isAr ? b.branch_label.ar : b.branch_label.en) : '';
+  const time = String(b.appointment_time || '').slice(0, 5);
+  const open = ['pending', 'confirmed'].includes(b.status);
+  const status = t(`website_bookings.status_${b.status}`, STATUS_DEFAULT[b.status] || b.status);
+
+  return (
+    <article className={`wb-card wb-st-${b.status}`}>
+      <div className="wb-date">
+        <span className="wb-dateWeek">{day.weekday}</span>
+        <span className="wb-dateDay">{day.day}</span>
+        <span className="wb-dateMonth">{day.month}</span>
+        <span className="wb-dateTime" dir="ltr"><Clock width={13} height={13} /> {time}</span>
+        {when && <span className={`wb-when${isToday ? ' is-today' : ''}`}>{when}</span>}
+      </div>
+
+      <div className="wb-body">
+        <div className="wb-top">
+          <span className="wb-avatar" aria-hidden="true">{initials(name)}</span>
+          <div className="wb-who">
+            <div className="wb-name">
+              {b.customer_id ? <Link to={`/crm/customers/${b.customer_id}`}>{name}</Link> : name}
+            </div>
+            <div className="wb-meta">
+              <span className="wb-bk" dir="ltr">{b.booking_number}</span>
+              {received && <span className="wb-received">{t('website_bookings.received', 'Received {{when}}', { when: received })}</span>}
+            </div>
+          </div>
+          <span className={`wb-status wb-status-${b.status}`}>{status}</span>
+        </div>
+
+        <div className="wb-facts">
+          {phone && (
+            <span className="wb-fact">
+              <Phone width={15} height={15} />
+              <a href={`tel:${phone.replace(/\s/g, '')}`} dir="ltr">{phone}</a>
+              <a className="wb-wa" href={`https://wa.me/${waNumber(phone)}`} target="_blank" rel="noreferrer" title="WhatsApp">
+                <Whatsapp width={15} height={15} />
+              </a>
+            </span>
+          )}
+          {(vehicle || plate) && (
+            <span className="wb-fact"><Car width={15} height={15} /> {vehicle}{plate && <span className="wb-plate" dir="ltr">{plate}</span>}</span>
+          )}
+          <span className="wb-fact">
+            {pickup ? <DeliveryTruck width={15} height={15} /> : <Shop width={15} height={15} />}
+            {pickup ? t('website_bookings.mode_pickup', 'We collect the car') : (branch || t('website_bookings.mode_branch', 'At the branch'))}
+          </span>
+          <span className="wb-fact"><Garage width={15} height={15} /> {t('website_bookings.n_min', '{{n}} min', { n: b.slot_duration_min || 60 })}</span>
+        </div>
+
+        {pickup && b.pickup_address && (
+          <p className="wb-pickup"><MapPin width={15} height={15} /> {b.pickup_address}{b.pickup_emirate ? `, ${b.pickup_emirate}` : ''}</p>
+        )}
+
+        {(services.length > 0 || packages.length > 0) && (
+          <div className="wb-chips">
+            {services.map(s => <span key={s} className="wb-chip">{s}</span>)}
+            {packages.map(p => <span key={`p-${p}`} className="wb-chip wb-chipPkg">{p}</span>)}
+          </div>
+        )}
+
+        {b.notes && <p className="wb-notes">{b.notes}</p>}
+        {b.status === 'cancelled' && b.cancelled_reason && (
+          <p className="wb-reason"><b>{t('website_bookings.reason', 'Reason')}:</b> {b.cancelled_reason}</p>
+        )}
+
+        <footer className="wb-foot">
+          <div className="wb-links">
+            {b.customer_id && <Link to={`/crm/customers/${b.customer_id}`} className="wb-link"><User width={14} height={14} /> {t('website_bookings.customer', 'Customer')}</Link>}
+            {b.enquiry_id && <Link to={`/customers?enquiry=${b.enquiry_id}`} className="wb-link">{t('website_bookings.enquiry', 'Enquiry')} <span dir="ltr">{b.enquiry_number || `#${b.enquiry_id}`}</span></Link>}
+            {b.work_order_id && <Link to={`/work-orders/${b.work_order_id}`} className="wb-link">{t('website_bookings.job', 'Job')} <span dir="ltr">{b.work_order_number || `#${b.work_order_id}`}</span></Link>}
+            {b.external_reference && <span className="wb-ref" title={t('website_bookings.website_ref', "The website's reference")} dir="ltr">{b.external_reference}</span>}
+          </div>
+
+          {mayAct && open && (
+            <div className="wb-actions">
+              {b.status === 'pending' && (
+                <button type="button" className="wb-btn wb-btnOk" onClick={onConfirm} disabled={busy}>
+                  <Check width={16} height={16} /> {t('website_bookings.confirm', 'Confirm')}
+                </button>
+              )}
+              {isToday && (
+                <Link className="wb-btn wb-btnNavy" to={`/appointments?date=${String(b.appointment_date).slice(0, 10)}`}>
+                  <LogIn width={16} height={16} /> {t('website_bookings.check_in', 'Check in')}
+                </Link>
+              )}
+              <button type="button" className="wb-btn wb-btnDanger" onClick={onCancel} disabled={busy}>
+                <Xmark width={16} height={16} /> {t('website_bookings.cancel', 'Cancel')}
+              </button>
+            </div>
+          )}
+          {['arrived', 'in_progress'].includes(b.status) && b.work_order_id && (
+            <div className="wb-actions">
+              <Link className="wb-btn wb-btnNavy" to={`/work-orders/${b.work_order_id}`}>
+                <OpenNewWindow width={16} height={16} /> {t('website_bookings.open_job', 'Open job card')}
+              </Link>
+            </div>
+          )}
+        </footer>
+      </div>
+    </article>
+  );
+}
+
+function CancelDialog({ b, t, busy, onClose, onCancel }) {
+  const [reason, setReason] = useState('');
+  const presets = [
+    t('website_bookings.reason_customer', 'Customer asked to cancel'),
+    t('website_bookings.reason_full', 'Workshop fully booked'),
+    t('website_bookings.reason_duplicate', 'Duplicate booking'),
+    t('website_bookings.reason_unreachable', 'Could not reach the customer'),
+  ];
+  return (
+    <div className="wb-overlay" role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className="wb-dialog">
+        <h2>{t('website_bookings.cancel_title', 'Cancel {{n}}?', { n: b.booking_number })}</h2>
+        <p className="wb-dialogSub">{t('website_bookings.cancel_sub', 'The customer and the website are told, and the unstarted job is closed.')}</p>
+        <div className="wb-presets">
+          {presets.map(p => (
+            <button key={p} type="button" className={`wb-preset${reason === p ? ' is-on' : ''}`} onClick={() => setReason(p)}>{p}</button>
+          ))}
+        </div>
+        <textarea className="wb-textarea" rows={3} value={reason} onChange={e => setReason(e.target.value)}
+          placeholder={t('website_bookings.reason_ph', 'Reason (the website can show it to the customer)')} />
+        <div className="wb-dialogActions">
+          <button type="button" className="wb-btn wb-btnGhost" onClick={onClose} disabled={busy}>{t('website_bookings.keep', 'Keep the booking')}</button>
+          <button type="button" className="wb-btn wb-btnDangerSolid" onClick={() => onCancel(reason.trim())} disabled={busy || !reason.trim()}>
+            <Xmark width={16} height={16} /> {t('website_bookings.cancel_booking', 'Cancel booking')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

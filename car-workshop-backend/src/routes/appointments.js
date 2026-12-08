@@ -45,9 +45,10 @@ import { woCategory, availableSlots, bookingCapacityCheck, canManageCapacity } f
 import { capacityProblem, withBookingLock } from '../lib/appointment-capacity.js';
 import {
   emitAppointmentEvent, notifyBookingCustomer, getWebsiteBookingSettings, saveWebsiteBookingSettings, branchList, BRANCHES,
-  serviceByCode,
+  serviceByCode, bookingNumber,
 } from '../lib/website-bookings.js';
 import { closeTasks, closeEnquiryWorkOrder } from '../lib/crm-cycle.js';
+import { uaeNow } from '../lib/online-booking.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -330,6 +331,80 @@ router.get('/', async (req, res) => {
   } catch (err) {
     console.error('GET /appointments error:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch appointments' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// GET /api/appointments/website — the Website bookings page (Customers menu)
+// The bookings pioneeruae.com sent (source = 'website'), one tab at a time,
+// with the counts for the page's summary tiles. Dates are UAE dates.
+// Query: tab = to_confirm | upcoming | in_workshop | past | cancelled | all,
+//        search (name, phone, plate, BK number or the website's reference)
+// ══════════════════════════════════════════════════════════════
+const WEBSITE_TABS = {
+  to_confirm:  { where: "a.status = 'pending' AND a.appointment_date >= ?", today: true, order: 'ASC' },
+  upcoming:    { where: "a.status = 'confirmed' AND a.appointment_date >= ?", today: true, order: 'ASC' },
+  in_workshop: { where: "a.status IN ('arrived','in_progress')", order: 'ASC' },
+  past:        { where: "(a.status = 'completed' OR (a.status IN ('pending','confirmed') AND a.appointment_date < ?))", today: true, order: 'DESC' },
+  cancelled:   { where: "a.status IN ('cancelled','no_show')", order: 'DESC' },
+  all:         { where: '1=1', order: 'DESC' },
+};
+
+router.get('/website', async (req, res) => {
+  try {
+    const today = uaeNow().date;
+    const in7 = new Date(`${today}T00:00:00Z`); in7.setUTCDate(in7.getUTCDate() + 6);
+    const week = in7.toISOString().slice(0, 10);
+    const monthStart = `${today.slice(0, 7)}-01`;
+
+    const [counts] = await query(
+      `SELECT
+         SUM(status = 'pending' AND appointment_date >= ?)                                  AS to_confirm,
+         SUM(status = 'confirmed' AND appointment_date >= ?)                                AS upcoming,
+         SUM(status IN ('arrived','in_progress'))                                           AS in_workshop,
+         SUM(status = 'completed' OR (status IN ('pending','confirmed') AND appointment_date < ?)) AS past,
+         SUM(status IN ('cancelled','no_show'))                                             AS cancelled,
+         COUNT(*)                                                                           AS all_bookings,
+         SUM(appointment_date = ? AND status NOT IN ('cancelled','no_show'))               AS today,
+         SUM(appointment_date BETWEEN ? AND ? AND status NOT IN ('cancelled','no_show'))   AS next_7_days,
+         SUM(DATE(CONVERT_TZ(created_at, @@session.time_zone, '+04:00')) >= ?)             AS received_this_month,
+         SUM(service_mode = 'pickup' AND appointment_date >= ? AND status IN ('pending','confirmed')) AS pickups_ahead
+       FROM appointments WHERE workshop_id = ? AND source = 'website'`,
+      [today, today, today, today, today, week, monthStart, today, req.workshopId]
+    );
+
+    const tabKey = WEBSITE_TABS[req.query.tab] ? req.query.tab : 'to_confirm';
+    const tab = WEBSITE_TABS[tabKey];
+    let sql = `${SELECT_APPT} WHERE a.workshop_id = ? AND a.source = 'website' AND ${tab.where}`;
+    const params = [req.workshopId];
+    if (tab.today) params.push(today);
+
+    const search = String(req.query.search || '').trim().slice(0, 80);
+    if (search) {
+      // BK-20261208-12 is the booking number the website shows: its last part is the id.
+      const bk = /^BK-?\d{8}-(\d+)$/i.exec(search.replace(/\s/g, ''));
+      if (bk) { sql += ' AND a.id = ?'; params.push(Number(bk[1])); }
+      else {
+        const like = `%${search}%`;
+        sql += ` AND (a.customer_name LIKE ? OR a.customer_phone LIKE ? OR c.full_name LIKE ? OR v.plate_number LIKE ?
+                      OR a.external_reference LIKE ? OR wo.work_order_number LIKE ?)`;
+        params.push(like, like, like, like, like, like);
+      }
+    }
+    sql += ` ORDER BY a.appointment_date ${tab.order}, a.appointment_time ${tab.order}, a.id ${tab.order} LIMIT 300`;
+
+    const rows = await query(sql, params);
+    const num = v => Number(v) || 0;
+    res.json({
+      success: true,
+      today,
+      tab: tabKey,
+      counts: Object.fromEntries(Object.entries(counts || {}).map(([k, v]) => [k === 'all_bookings' ? 'all' : k, num(v)])),
+      bookings: rows.map(r => ({ ...withWebsiteServices(r), booking_number: bookingNumber(r) })),
+    });
+  } catch (err) {
+    console.error('GET /appointments/website error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load website bookings' });
   }
 });
 
