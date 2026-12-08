@@ -32,6 +32,7 @@ import {
 import api from '../lib/api';
 import Toast, { useToast } from '../components/Toast';
 import './IntegrationsHub.css';
+import { serverTime } from '../lib/serverTime';
 
 const BASE = '/integrations-hub';
 const ICONS = {
@@ -46,7 +47,7 @@ const TABS = [
 ];
 
 /* DATETIME / TIMESTAMP come back as 'YYYY-MM-DD HH:MM:SS' (the server's clock). */
-const toDate = s => { if (!s) return null; const d = new Date(String(s).includes('T') ? s : String(s).replace(' ', 'T')); return Number.isNaN(d.getTime()) ? null : d; };
+const toDate = s => { if (!s) return null; const d = serverTime(s); return Number.isNaN(d.getTime()) ? null : d; };
 const fmtTime = (s, lang) => { const d = toDate(s); return d ? d.toLocaleString(lang || undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'; };
 const fmtNum = n => (n == null ? '—' : Number(n).toLocaleString());
 const fmtMs = n => (n == null ? '—' : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);

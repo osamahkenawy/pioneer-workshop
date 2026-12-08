@@ -15,10 +15,11 @@ import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { logoSrc } from '../components/service-status/workshopLogo';
 import './VehicleHealthLink.css';
+import { serverTime } from '../lib/serverTime';
 
 const PIONEER_LOGO = '/assets/images/logos/pioneer/pioneer_logo_main.svg';
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
-const fmt = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const fmt = d => (d ? serverTime(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 export default function VehicleHealthLink() {
   const { t } = useTranslation();

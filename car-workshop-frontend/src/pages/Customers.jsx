@@ -20,6 +20,7 @@ import { downloadCsv, toCsv, csvCell } from '../utils/csv';
 import { woLabel, woTone } from '../lib/statusLabels';
 import { VEHICLE_TYPES } from '../lib/intakeOptions';
 import EntitiesPanel from '../components/EntitiesPanel';
+import { serverTime } from '../lib/serverTime';
 
 const EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 
@@ -424,7 +425,7 @@ const D_INK = '#1e293b', D_MUTED = '#64748b', D_FAINT = '#94a3b8', D_LINE = '#ee
 /** A date as "8 Dec 2026" in the UI language (MySQL "YYYY-MM-DD hh:mm:ss" too). */
 function fmtDay(d, lang) {
   if (!d) return '';
-  const x = new Date(String(d).replace(' ', 'T'));
+  const x = serverTime(d);
   if (Number.isNaN(x.getTime())) return '';
   return x.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }

@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { Search, Page } from 'iconoir-react';
 import api from '../lib/api';
 import { TableSkeleton } from '../components/Loader';
+import { serverTime } from '../lib/serverTime';
 
 const LIMIT = 25;
 const STATUSES = ['completed', 'draft'];
@@ -61,7 +62,7 @@ export default function TechnicalReports() {
   useEffect(() => { const h = setTimeout(load, search ? 300 : 0); return () => clearTimeout(h); }, [load, search]);
 
   const pages = Math.max(1, Math.ceil(total / LIMIT));
-  const fmt = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+  const fmt = d => (d ? serverTime(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
   const tabs = [
     ['', t('treports.all', 'All'), counts.completed + counts.draft],
     ['completed', t('treports.stored', 'Stored'), counts.completed],

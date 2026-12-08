@@ -19,6 +19,7 @@ import { canDo, hasModule } from '../lib/permissions';
 import { woLabel, woTone, woDisplayKey } from '../lib/statusLabels';
 import './Dashboard.css';
 import './Home.css';
+import { serverTime } from '../lib/serverTime';
 
 const REFRESH_MS = 60000;
 const PERIODS = ['week', 'month', 'all'];
@@ -165,7 +166,7 @@ export default function Dashboard() {
   const doneRate = num(periodOrders) ? Math.round((num(periodDone) / num(periodOrders)) * 100) : 0;
   const fmtWhen = (iso) => {
     if (!iso) return '';
-    const d = new Date(String(iso).replace(' ', 'T'));
+    const d = serverTime(iso);
     const sameDay = d.toDateString() === new Date().toDateString();
     return sameDay ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
   };

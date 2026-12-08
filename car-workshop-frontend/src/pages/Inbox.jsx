@@ -37,6 +37,7 @@ import BookAppointmentModal from '../components/BookAppointmentModal';
 import { MakeSelect, ModelSelect } from '../components/MakeModelSelect';
 import { PART_CATEGORIES, prefList } from '../lib/intakeOptions';
 import './Inbox.css';
+import { serverTime } from '../lib/serverTime';
 
 /* ── Channels ─────────────────────────────────────────────────────── */
 export const CHANNEL_META = {
@@ -62,7 +63,7 @@ const PAYERS = { self_pay: 'Self-pay', insurance: 'Insurance', corporate: 'Corpo
 const COMPLAINT_CHANNEL = { whatsapp: 'whatsapp', email: 'email', phone: 'phone', website: 'portal', instagram: 'portal', facebook: 'portal' };
 
 /* ── Small helpers ────────────────────────────────────────────────── */
-const toDate = s => (s ? new Date(String(s).replace(' ', 'T')) : null);
+const toDate = s => (s ? serverTime(s) : null);
 const sameDay = (a, b) => a && b && a.toDateString() === b.toDateString();
 function listTime(s) {
   const d = toDate(s); if (!d || Number.isNaN(d.getTime())) return '';

@@ -9,6 +9,7 @@ import * as QRCodeModule from 'qrcode';
 import api from '../lib/api';
 import { downloadXlsx } from '../utils/xlsx';
 import { responsesSheet } from '../utils/survey-export';
+import { serverTime } from '../lib/serverTime';
 
 /**
  * Customer Feedback — CES / NPS / CSAT analysis.
@@ -80,7 +81,7 @@ const RESOLUTION = {
 };
 
 const fmtDate = (d, locale) => d
-  ? new Date(String(d).replace(' ', 'T')).toLocaleDateString(locale || 'en-AE', { day: '2-digit', month: 'short', year: 'numeric' })
+  ? serverTime(d).toLocaleDateString(locale || 'en-AE', { day: '2-digit', month: 'short', year: 'numeric' })
   : '—';
 
 /** Isolates numbers from surrounding RTL/LTR text so they always read correctly. */

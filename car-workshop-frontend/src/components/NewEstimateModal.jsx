@@ -71,6 +71,7 @@ import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import RecipientsPicker from './RecipientsPicker';
 import { AuthContext } from '../context/AuthContext';
+import { serverTime } from '../lib/serverTime';
 
 const ORANGE = '#cf3f26';
 const NAVY = '#244066';
@@ -870,7 +871,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                   ) : (
                     <span>{t('estimates.from_report', 'Pre-filled from the technical report (completed by {{name}} on {{date}}).', {
                       name: fromReport.by || '—',
-                      date: fromReport.at ? new Date(String(fromReport.at).replace(' ', 'T')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—',
+                      date: fromReport.at ? serverTime(fromReport.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—',
                     })}{fromReport.left?.length > 0 && ` ${t('estimates.from_report_left', 'Left out — already on a supplementary estimate: {{list}}.', {
                       list: fromReport.left.map(x => `${x.job} (${x.estimate_number})`).join(', '),
                     })}`}</span>
@@ -1097,7 +1098,7 @@ function FixedFeeBox({ t, fee, on, onChange, money, vatRate, mainEmpty, manager 
 function ReportPicker({ t, report, jobs, onToggle }) {
   const ticked = new Set(jobs.map(j => j.reportKey).filter(k => k !== null && k !== undefined));
   const free = report.jobs.filter(rj => !rj.on_estimate || ticked.has(rj.key)).length;
-  const when = report.completed_at ? new Date(String(report.completed_at).replace(' ', 'T')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const when = report.completed_at ? serverTime(report.completed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
   return (
     <div style={st.reportBox} role="group" aria-labelledby="est-report-label">
       <div style={st.prefHead}>

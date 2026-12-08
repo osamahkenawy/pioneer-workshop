@@ -52,6 +52,7 @@ import NewEstimateModal, {
 } from '../components/NewEstimateModal';
 import './Estimates.css';
 import { canDo } from '../lib/permissions';
+import { serverTime } from '../lib/serverTime';
 
 const VIEWS = [
   { key: 'parts_to_price', label: 'Parts to price', store: true },
@@ -90,7 +91,7 @@ function PreferenceChips({ pref, t }) {
 }
 
 const fmtDay = d => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
-const fmtWhen = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const fmtWhen = d => (d ? serverTime(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const r2 = n => Math.round(Number(n || 0) * 100) / 100;
 
 /** Main / Supplementary, and a supplementary estimate's main one ("to EST-…"). */

@@ -24,9 +24,10 @@ import { ArrowLeft, Camera, VideoCamera, Trash, Check, Whatsapp, SendMail, Copy,
 import api from '../lib/api';
 import { enqueue, queued, onQueueChange, run, discard } from '../lib/dviUpload';
 import './DigitalInspection.css';
+import { serverTime } from '../lib/serverTime';
 
-const fmt = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
-const fmtDay = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
+const fmt = d => (d ? serverTime(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const fmtDay = d => (d ? serverTime(d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
 const RATING_LABEL = t => ({ green: t('dvi.green', 'Good'), amber: t('dvi.amber', 'Needs attention'), red: t('dvi.red', 'Urgent'), na: t('dvi.na', 'Not checked') });
 const limitsText = (t, rule) => {
   if (!rule || rule.green == null) return '';

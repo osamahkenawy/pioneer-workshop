@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Key, Check, Refresh } from 'iconoir-react';
 import api from '../lib/api';
+import { serverTime } from '../lib/serverTime';
 
 export default function GatePasses() {
   const { t } = useTranslation();
@@ -46,7 +47,7 @@ export default function GatePasses() {
       setError(t('gate.err_release', 'Could not release the vehicle.'));
     } finally { setBusyId(null); }
   };
-  const when = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
+  const when = d => (d ? serverTime(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
 
   return (
     <div className="pk-page" style={{ maxWidth: 980 }}>

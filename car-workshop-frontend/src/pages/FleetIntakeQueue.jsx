@@ -24,6 +24,7 @@ import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
 import { canDo } from '../lib/permissions';
 import './FleetIntakeQueue.css';
+import { serverTime } from '../lib/serverTime';
 
 const STATUS_TABS = [
   { key: 'submitted', label: 'Waiting' },
@@ -42,9 +43,9 @@ const SERVICE_CATEGORIES = [
 
 const ref = (id) => `FI-${String(id).padStart(6, '0')}`;
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const isExpired = (l) => !!l.expires_at && new Date(String(l.expires_at).replace(' ', 'T')) < new Date();
+const isExpired = (l) => !!l.expires_at && serverTime(l.expires_at) < new Date();
 /** A link's expiry as a local calendar day (the server sends a timestamp). */
-const fmtDay = (s) => { const d = new Date(String(s).replace(' ', 'T')); return Number.isNaN(d.getTime()) ? String(s).slice(0, 10) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+const fmtDay = (s) => { const d = serverTime(s); return Number.isNaN(d.getTime()) ? String(s).slice(0, 10) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
 
 export default function FleetIntakeQueue() {
   const { t } = useTranslation();

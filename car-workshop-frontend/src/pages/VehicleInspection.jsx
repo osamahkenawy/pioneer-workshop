@@ -45,6 +45,7 @@ import { AuthContext } from '../context/AuthContext';
 import { canDo } from '../lib/permissions';
 import { woLabel, woTone } from '../lib/statusLabels';
 import CarDamageDiagram, { DAMAGE_COLORS, MARK_COLOR, damageCodeOf, damageLabel, viewLabel } from '../components/CarDamageDiagram';
+import { serverTime } from '../lib/serverTime';
 
 // The server's refusals about the odometer: shown under the field, not in the banner.
 const ODOMETER_CODES = ['ODOMETER_REQUIRED', 'ODOMETER_BELOW_LAST', 'INVALID_ODOMETER'];
@@ -112,7 +113,7 @@ const PAGE_CSS = `
   }
 `;
 
-const when = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const when = d => (d ? serverTime(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
 const MAX_PHOTOS = 10;
 
 /** Clipboard, with the old textarea fallback for http:// and older browsers.

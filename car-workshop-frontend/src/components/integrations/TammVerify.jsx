@@ -16,10 +16,11 @@ import api from '../../lib/api';
 import { isManager } from '../../lib/modules';
 import { AuthContext } from '../../context/AuthContext';
 import './integrations.css';
+import { serverTime } from '../../lib/serverTime';
 
 const fmt = (s, lang) => {
   if (!s) return '';
-  const d = new Date(String(s).includes('T') ? s : String(s).replace(' ', 'T'));
+  const d = serverTime(s);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(lang || undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 const fmtDay = (s, lang) => {

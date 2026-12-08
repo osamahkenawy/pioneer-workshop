@@ -28,6 +28,7 @@ import {
   Check, Clock, Phone, MapPin, WarningTriangle, Page, MediaImage, Wrench, NavArrowRight,
 } from 'iconoir-react';
 import './ServiceStatusCard.css';
+import { serverTime } from '../../lib/serverTime';
 
 export const STAGES = ['received', 'inspection_estimate', 'approval', 'repair', 'quality_check', 'ready', 'collected'];
 
@@ -47,7 +48,7 @@ const STAGE_TONE = {
   quality_check: 'violet', ready: 'orange', collected: 'green', declined: 'grey', cancelled: 'grey',
 };
 
-const toDate = v => (v ? new Date(typeof v === 'string' ? v.replace(' ', 'T') : v) : null);
+const toDate = v => (v ? serverTime(v) : null);
 const valid = d => d && !Number.isNaN(d.getTime());
 
 /** "Tue 15 Oct, 5:00 pm" in the reader's language. */

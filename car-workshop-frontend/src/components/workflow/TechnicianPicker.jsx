@@ -38,6 +38,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavArrowDown, Search, Check, WarningTriangle, Xmark } from 'iconoir-react';
 import './TechnicianPicker.css';
+import { serverTime } from '../../lib/serverTime';
 
 const AVATAR_BG = ['#244066', '#0369a1', '#0e7490', '#7c3aed', '#b45309', '#be185d'];
 const STATE_RANK = { available: 0, busy: 1, working: 1, on_break: 2, off: 3 };
@@ -55,10 +56,10 @@ export const fmtMinutes = min => {
   const m = Math.max(0, Math.round(Number(min) || 0));
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}`;
 };
-const hhmm = s => (s ? String(s).replace('T', ' ').slice(11, 16) : '');
+const hhmm = s => { const d = s ? serverTime(s) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; };
 const isToday = s => {
   if (!s) return true;
-  const d = new Date(String(s).replace(' ', 'T'));
+  const d = serverTime(s);
   const n = new Date();
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
 };

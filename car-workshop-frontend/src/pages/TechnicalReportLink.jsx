@@ -22,6 +22,7 @@ import TechnicalReportLines from '../components/TechnicalReportLines';
 import { woLabel } from '../lib/statusLabels';
 import { logoSrc } from '../components/service-status/workshopLogo';
 import './TechnicalReportLink.css';
+import { serverTime } from '../lib/serverTime';
 
 /** The Pioneer mark (with "Car Service Center"), used when the workshop has no logo of its own. */
 const PIONEER_LOGO = '/assets/images/logos/pioneer/pioneer_logo_main.svg';
@@ -29,7 +30,7 @@ const PIONEER_LOGO = '/assets/images/logos/pioneer/pioneer_logo_main.svg';
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 // The API sends 'YYYY-MM-DD HH:MM:SS'; Safari only parses it with the T.
-const fmtDate = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const fmtDate = d => (d ? serverTime(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 export default function TechnicalReportLink() {
   const { t } = useTranslation();

@@ -49,6 +49,7 @@ import { SERVICE_JOBS, isListedJob } from '../lib/serviceJobs';
 // The server's limits (routes/technical-inspections.js).
 // The Pioneer logo on the report and its print-out (tightly cropped, as on the PDFs)
 import pioneerLogo from '../assets/pioneer-logo-pdf.png';
+import { serverTime } from '../lib/serverTime';
 const MAX = { lines: 50, job: 200, labour: 500, hours: 999, parts: 30, description: 200, part_number: 100, quantity: 9999, notes: 1000 };
 
 const LBL = { display: 'block', fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.3 };
@@ -123,7 +124,7 @@ const PAGE_CSS = `
   }
 `;
 
-const when = d => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const when = d => (d ? serverTime(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 /** Clipboard, with the old textarea fallback for http:// and older browsers.
  *  `text` may be a promise (the link still being made): the write is started

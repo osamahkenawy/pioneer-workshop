@@ -31,6 +31,7 @@ import { AuthContext } from '../context/AuthContext';
 // Integrations hub: stock, price and ETA from the parts vendors (Sandbox in the demo).
 import VendorCheckDialog from '../components/integrations/VendorCheckDialog';
 import './Store.css';
+import { serverTime } from '../lib/serverTime';
 
 const POLL_MS = 60000;
 
@@ -63,7 +64,7 @@ function fmtDay(ymd, lang) {
 function fmtStamp(s, lang) {
   if (!s) return '';
   const str = String(s);
-  const d = new Date(str.includes('T') ? str : str.replace(' ', 'T'));
+  const d = serverTime(str);
   return Number.isNaN(d.getTime()) ? str : d.toLocaleString(lang || undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
