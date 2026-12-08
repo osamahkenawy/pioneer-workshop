@@ -95,6 +95,11 @@ router.post('/', async (req, res) => {
         'service_status:write', 'customers:read', 'customers:write',
         'mechanics:read', 'webhooks:manage',
         'enquiries:read', 'enquiries:write',
+        'bookings:read', 'bookings:write',
+      ],
+      // pioneeruae.com website bookings (8 Dec 2026): bookings and enquiries only.
+      website: [
+        'bookings:read', 'bookings:write', 'enquiries:read', 'enquiries:write', 'service_status:read',
       ],
     };
     const permArray = PERM_EXPAND[permissions] || PERM_EXPAND.read;

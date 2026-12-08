@@ -21,7 +21,9 @@ const PERM_EXPAND = {
           'enquiries:read', 'enquiries:write'],
   full:  ['work_orders:read', 'work_orders:write', 'service_status:read', 'service_status:write',
            'customers:read', 'customers:write', 'mechanics:read', 'webhooks:manage',
-           'enquiries:read', 'enquiries:write'],
+           'enquiries:read', 'enquiries:write', 'bookings:read', 'bookings:write'],
+  // pioneeruae.com (8 Dec 2026): bookings and enquiries, nothing else.
+  website: ['bookings:read', 'bookings:write', 'enquiries:read', 'enquiries:write', 'service_status:read'],
 };
 
 /**
@@ -82,6 +84,7 @@ export async function apiKeyAuth(req, res, next) {
   if (!apiKey) {
     return res.status(401).json({
       success: false,
+      code: 'UNAUTHORIZED',
       message: 'API key required. Pass X-API-Key header or Authorization: Bearer cw_XXXX',
     });
   }
@@ -97,22 +100,23 @@ export async function apiKeyAuth(req, res, next) {
     );
 
     if (!keyRow) {
-      return res.status(401).json({ success: false, message: 'Invalid API key' });
+      return res.status(401).json({ success: false, code: 'UNAUTHORIZED', message: 'Invalid API key' });
     }
 
     if (!keyRow.is_active) {
-      return res.status(403).json({ success: false, message: 'API key has been revoked' });
+      return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'API key has been revoked' });
     }
 
     // Check expiry
     if (keyRow.expires_at && new Date(keyRow.expires_at) < new Date()) {
-      return res.status(403).json({ success: false, message: 'API key has expired' });
+      return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'API key has expired' });
     }
 
     // Check workshop is active
     if (!['active', 'trial'].includes(keyRow.workshop_status)) {
       return res.status(403).json({
         success: false,
+        code: 'FORBIDDEN',
         message: `Workshop account is ${keyRow.workshop_status}. API access is disabled.`,
       });
     }
@@ -145,7 +149,7 @@ export async function apiKeyAuth(req, res, next) {
     next();
   } catch (err) {
     console.error('[api-key-auth] Error:', err.message);
-    return res.status(500).json({ success: false, message: 'API authentication error' });
+    return res.status(500).json({ success: false, code: 'SERVER_ERROR', message: 'API authentication error' });
   }
 }
 
@@ -165,6 +169,7 @@ export function requireApiPermission(...perms) {
     if (missing.length > 0) {
       return res.status(403).json({
         success: false,
+        code: 'FORBIDDEN',
         message: `API key lacks required permissions: ${missing.join(', ')}`,
         required: perms,
         granted,

@@ -45,6 +45,9 @@ const NEEDED = [
   ['20261127_feedback.sql', { column: ['service_estimates', 'terms_accepted_at'] }],
   ['20261127_feedback.sql', { column: ['invoices', 'approval_token'] }],
   ['20261127_feedback.sql', { column: ['gate_passes', 'issued_by'] }],
+  ['20261208_website_bookings.sql', { enumValue: ['appointments', 'source', 'website'] }],
+  ['20261208_website_bookings.sql', { column: ['appointments', 'external_reference'] }],
+  ['20261208_website_bookings.sql', { column: ['appointments', 'service_mode'] }],
 ];
 
 /** The missing items, as "file: what" lines (empty when the database is up to date). */

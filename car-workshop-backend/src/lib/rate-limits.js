@@ -224,3 +224,37 @@ export const inspectionLinkLimiter = rateLimit({
   keyGenerator: (req) => req.ip,
   handler,
 });
+
+/**
+ * External API (/api/v1), per API key (8 Dec 2026, website bookings).
+ * Runs after apiKeyAuth, so req.apiKeyId is the key's row id; one website
+ * server behind one key gets its own bucket whatever IPs it calls from.
+ * 429 { code: 'RATE_LIMITED' } with Retry-After (seconds) and the
+ * RateLimit-* headers on every response.
+ */
+function apiKeyRateHandler(req, res) {
+  const reset = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60_000;
+  res.set('Retry-After', String(Math.max(1, Math.ceil((reset - Date.now()) / 1000))));
+  res.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Too many requests for this API key. Wait and retry.' });
+}
+const apiKeyId = req => `key:${req.apiKeyId || req.ip}`;
+
+/** 120 requests a minute per API key, every /api/v1 route. */
+export const apiKeyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: apiKeyId,
+  handler: apiKeyRateHandler,
+});
+
+/** POST /api/v1/bookings: 30 a minute per API key (inside the 120). */
+export const bookingCreateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => `book:${req.apiKeyId || req.ip}`,
+  handler: apiKeyRateHandler,
+});

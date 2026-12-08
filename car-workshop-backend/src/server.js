@@ -68,6 +68,7 @@ import channelWebhooksRouter from './routes/channel-webhooks.js';
 import uploadsRouter from './routes/uploads.js';
 import apiV1Router from './routes/api-v1.js';
 import { apiKeyAuth } from './middleware/api-key-auth.js';
+import { apiKeyLimiter } from './lib/rate-limits.js';
 import publicApiRouter from './routes/public-api.js';
 import { publicSurveyRouter, adminSurveyRouter } from './routes/customer-survey.js';
 import { publicCareersRouter, adminCareersRouter } from './routes/careers.js';
@@ -296,7 +297,7 @@ app.use('/api/uploads', uploadsRouter);
 // apiKeyAuth must run here: /api/v1 was mounted without it, and
 // requireApiPermission() inside the router no-ops when req.isApiKey is falsy,
 // so every v1 route was reachable with no credential at all.
-app.use('/api/v1', apiKeyAuth, apiV1Router);
+app.use('/api/v1', apiKeyAuth, apiKeyLimiter, apiV1Router);
 // The customer's status link (no login). Mounted before /api/public so the
 // public API router never sees these paths.
 app.use('/api/public/service-status', publicServiceStatusRouter);
@@ -392,8 +393,18 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   console.error('Unhandled error:', err);
   if (res.headersSent) return next(err);
-  res.status(err.status || 500).json({
+  const status = err.status || err.statusCode || 500;
+  // A client error (a body that is not JSON, one too large) says so; only a 5xx hides its detail.
+  if (status < 500) {
+    return res.status(status).json({
+      success: false,
+      code: 'BAD_REQUEST',
+      message: err.type === 'entity.parse.failed' ? 'The request body is not valid JSON' : (err.expose ? err.message : 'Bad request'),
+    });
+  }
+  res.status(status).json({
     success: false,
+    code: 'SERVER_ERROR',
     message: config.env === 'production' ? 'Internal server error' : err.message,
   });
 });

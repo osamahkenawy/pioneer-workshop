@@ -17,8 +17,13 @@ import { openJobCardIfReady } from '../lib/physical-inspection.js';
 import { fulfilReminders } from '../lib/workflow.js';
 import { onEnquiryCreated, openEnquiryWorkOrder, snapshotIntakeClass } from '../lib/crm-cycle.js';
 import { stripMarkup, clampText } from '../lib/sanitize.js';
+import websiteBookingsRouter from './api-v1-bookings.js';
 
 const router = express.Router();
+
+// Website bookings (pioneeruae.com, 8 Dec 2026): services, branches,
+// availability and bookings — routes/api-v1-bookings.js.
+router.use(websiteBookingsRouter);
 
 // ── Helper: pick workshop-scoped rows ──────────────────────────
 const workshopQ = (sql, params, req) => query(sql, [...params, req.workshopId]);
@@ -573,39 +578,51 @@ router.get('/docs', (req, res) => {
     base_url: baseUrl,
     authentication: {
       methods: [
-        { header: 'X-API-Key', format: 'td_XXXXXXXXXXXX' },
-        { header: 'Authorization', format: 'Bearer td_XXXXXXXXXXXX' },
+        { header: 'X-API-Key', format: 'cw_XXXXXXXXXXXX' },
+        { header: 'Authorization', format: 'Bearer cw_XXXXXXXXXXXX' },
       ],
-      note: 'Generate API keys in Dashboard → Integrations',
+      note: 'API keys are issued by Pioneer (Settings → API Keys). Keep them on your server, never in a browser.',
     },
     permissions: {
-      read: ['work_orders:read', 'service_status:read'],
-      write: ['work_orders:read', 'work_orders:write', 'service_status:read'],
+      read: ['work_orders:read', 'service_status:read', 'enquiries:read'],
+      write: ['work_orders:read', 'work_orders:write', 'service_status:read', 'enquiries:read', 'enquiries:write'],
+      website: ['bookings:read', 'bookings:write', 'enquiries:read', 'enquiries:write', 'service_status:read'],
       full: [
         'work_orders:read', 'work_orders:write', 'service_status:read', 'service_status:write',
         'customers:read', 'customers:write', 'mechanics:read', 'webhooks:manage',
+        'enquiries:read', 'enquiries:write', 'bookings:read', 'bookings:write',
       ],
     },
     endpoints: [
-      { method: 'GET',   path: '/work_orders',              description: 'List work orders with pagination',       permissions: ['work_orders:read'],  params: 'page, limit, status, from, to, service_status_token' },
-      { method: 'GET',   path: '/work_orders/:id',           description: 'Get work order by ID or service status token', permissions: ['work_orders:read'] },
-      { method: 'POST',  path: '/work_orders',              description: 'Create a new work order',                 permissions: ['work_orders:write'], body: 'customer_name*, customer_phone*, customer_address*, customer_id, order_type, category, sender_name, sender_phone, sender_address, payment_method, cash_amount, service_fee, scheduled_at, items[], notes, reference_id' },
-      { method: 'PATCH', path: '/work_orders/:id/cancel',   description: 'Cancel a pending work order',             permissions: ['work_orders:write'], body: 'reason' },
-      { method: 'GET',   path: '/service-status/:token',    description: 'Get service status by token',             permissions: ['service_status:read'] },
-      { method: 'GET',   path: '/customers',                description: 'List workshop customers',                permissions: ['customers:read'] },
-      { method: 'GET',   path: '/webhooks',                 description: 'List webhook endpoints',                  permissions: ['webhooks:manage'] },
-      { method: 'POST',  path: '/enquiries',                description: 'Push a website / landing-page enquiry. Idempotent on `reference`.', permissions: ['enquiries:write'], body: 'reference, branch, service, customer{name*, phone*, email}, vehicle{make, model, year, plateNumber}, preferredDate, notes, source' },
-      { method: 'GET',   path: '/enquiries/:reference',     description: 'Look up a pushed enquiry by its reference', permissions: ['enquiries:read'] },
-      { method: 'GET',   path: '/docs',                     description: 'This documentation endpoint',             permissions: [] },
+      // Website bookings (pioneeruae.com)
+      { method: 'GET',   path: '/services',                       description: 'Bookable services (code, English and Arabic names, slot length)', permissions: ['bookings:read'] },
+      { method: 'GET',   path: '/branches',                       description: 'Branches and whether each can be booked online', permissions: ['bookings:read'] },
+      { method: 'GET',   path: '/availability',                   description: 'Free times for a day', permissions: ['bookings:read'], params: 'date* (YYYY-MM-DD), service* (codes, comma-separated), branch* | pickup=true' },
+      { method: 'POST',  path: '/bookings',                       description: 'Book a slot. Idempotent on `reference`.', permissions: ['bookings:write'], body: 'reference*, customer{name*, phone*, email, language}, vehicle{make*, model*, year, plate, plate_emirate, fuel}, services[], packages[], mode* (branch|pickup), branch, pickup{emirate, address}, date*, time*, notes, parts_preference[], consent* (true), source' },
+      { method: 'GET',   path: '/bookings/:reference',            description: 'A booking and its status', permissions: ['bookings:read'] },
+      { method: 'POST',  path: '/bookings/:reference/reschedule', description: 'Move a booking (back to pending until confirmed)', permissions: ['bookings:write'], body: 'date*, time*, mode, branch, pickup{emirate, address}' },
+      { method: 'POST',  path: '/bookings/:reference/cancel',     description: 'Cancel a booking', permissions: ['bookings:write'], body: 'reason' },
+      // Enquiries
+      { method: 'POST',  path: '/enquiries',                      description: 'Push a website / landing-page enquiry. Idempotent on `reference`.', permissions: ['enquiries:write'], body: 'reference, branch, service, customer{name*, phone*, email}, vehicle{make, model, year, plateNumber}, preferredDate, notes, source' },
+      { method: 'GET',   path: '/enquiries/:reference',           description: 'Look up a pushed enquiry by its reference', permissions: ['enquiries:read'] },
+      // Work orders
+      { method: 'GET',   path: '/work_orders',                    description: 'List work orders with pagination', permissions: ['work_orders:read'], params: 'page, limit, status, from, to, service_status_token' },
+      { method: 'GET',   path: '/work_orders/:id',                description: 'Get work order by ID or service status token', permissions: ['work_orders:read'] },
+      { method: 'POST',  path: '/work_orders',                    description: 'Create a work order', permissions: ['work_orders:write'], body: 'customer_name*, customer_phone*, description*, customer_email, customer_id, vehicle_id, odometer_in, special_instructions, payment_method (cash|prepaid|credit|wallet), service_fee, scheduled_at, items[{name, quantity, unit_price}], notes' },
+      { method: 'PATCH', path: '/work_orders/:id/cancel',         description: 'Cancel a pending work order', permissions: ['work_orders:write'], body: 'reason' },
+      { method: 'GET',   path: '/service-status/:token',          description: 'Get service status by token', permissions: ['service_status:read'] },
+      { method: 'GET',   path: '/customers',                      description: 'List workshop customers', permissions: ['customers:read'] },
+      { method: 'GET',   path: '/webhooks',                       description: 'List webhook endpoints', permissions: ['webhooks:manage'] },
+      { method: 'GET',   path: '/docs',                           description: 'This documentation endpoint', permissions: [] },
     ],
-    rate_limits: { window: '15 minutes', max_requests: 500 },
+    rate_limits: { per_key: '120 requests a minute', bookings_create: '30 POST /bookings a minute per key' },
     errors: {
-      401: 'Missing or invalid API key',
-      403: 'API key revoked, expired, or lacks required permission',
-      404: 'Resource not found',
-      409: 'Conflict — reference already used by a different enquiry',
-      422: 'Validation failed',
-      429: 'Rate limit exceeded',
+      401: 'UNAUTHORIZED — missing or invalid API key',
+      403: 'FORBIDDEN — key revoked, expired or lacks the permission; HTTPS_REQUIRED — call over https',
+      404: 'NOT_FOUND — no such resource',
+      409: 'SLOT_UNAVAILABLE (with next_available) or NOT_CHANGEABLE; for enquiries, a reference already used',
+      422: 'VALIDATION_FAILED (with errors[]), SERVICE_NOT_BOOKABLE, BRANCH_NOT_BOOKABLE',
+      429: 'RATE_LIMITED — wait Retry-After seconds',
     },
   });
 });

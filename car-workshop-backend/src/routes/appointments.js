@@ -42,6 +42,12 @@ import {
   intakeChannelFor, payerTypeForClass, snapshotIntakeClass,
 } from '../lib/crm-cycle.js';
 import { woCategory, availableSlots, bookingCapacityCheck, canManageCapacity } from '../lib/capacity.js';
+import { capacityProblem, withBookingLock } from '../lib/appointment-capacity.js';
+import {
+  emitAppointmentEvent, notifyBookingCustomer, getWebsiteBookingSettings, saveWebsiteBookingSettings, branchList, BRANCHES,
+  serviceByCode,
+} from '../lib/website-bookings.js';
+import { closeTasks, closeEnquiryWorkOrder } from '../lib/crm-cycle.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -85,55 +91,26 @@ const SELECT_APPT = `
     LEFT JOIN service_estimates se ON se.id = a.estimate_id AND se.workshop_id = a.workshop_id
     LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id`;
 
+/** A website booking's services and packages as names (services_json holds the codes). */
+function withWebsiteServices(row) {
+  if (!row?.services_json && !row?.branch_code) return row;
+  const br = row.branch_code ? BRANCHES.find(b => b.code === row.branch_code) : null;
+  if (br) row = { ...row, branch_label: { en: br.en, ar: br.ar } };
+  if (!row.services_json) return row;
+  let j = row.services_json;
+  if (typeof j === 'string') { try { j = JSON.parse(j); } catch { j = {}; } }
+  const services = (Array.isArray(j?.services) ? j.services : [])
+    .map(code => { const s = serviceByCode(code); return s ? { code, en: s.en, ar: s.ar } : { code, en: code, ar: code }; });
+  return { ...row, website_services: services, website_packages: Array.isArray(j?.packages) ? j.packages : [] };
+}
+
 async function loadAppointment(id, workshopId) {
   const [row] = await query(`${SELECT_APPT} WHERE a.id = ? AND a.workshop_id = ?`, [id, workshopId]);
-  return row || null;
+  return row ? withWebsiteServices(row) : null;
 }
 
-/**
- * Would this booking overbook? (req 61) With a bay: that bay's capacity.
- * Without one: the workshop's total active bay capacity, so unassigned
- * bookings cannot pile up past what the floor can take.
- * Returns null when it fits, else { status, message }.
- */
-async function capacityProblem({ workshopId, bayId, date, time, duration, excludeId = null }) {
-  const overlap = `appointment_time < ADDTIME(?, SEC_TO_TIME(? * 60))
-                   AND ADDTIME(appointment_time, SEC_TO_TIME(slot_duration_min * 60)) > ?`;
-  const exclude = excludeId ? ' AND id <> ?' : '';
-  const tail = excludeId ? [excludeId] : [];
-
-  if (bayId) {
-    const [bay] = await query('SELECT id, capacity FROM service_bays WHERE id = ? AND workshop_id = ?', [bayId, workshopId]);
-    if (!bay) return { status: 400, message: 'Service bay not found' };
-    const bayCapacity = bay.capacity || 1;
-    const [{ booked }] = await query(
-      `SELECT COUNT(*) AS booked FROM appointments
-        WHERE workshop_id = ? AND service_bay_id = ? AND appointment_date = ?
-          AND status NOT IN ('cancelled','no_show') AND ${overlap}${exclude}`,
-      [workshopId, bayId, date, time, duration, time, ...tail]
-    );
-    if (Number(booked) >= bayCapacity) {
-      return { status: 409, message: `Bay is fully booked for this slot (capacity: ${bayCapacity}). Please choose a different time.` };
-    }
-    return null;
-  }
-
-  const [{ total }] = await query(
-    'SELECT COALESCE(SUM(COALESCE(NULLIF(capacity, 0), 1)), 0) AS total FROM service_bays WHERE workshop_id = ? AND is_active = 1',
-    [workshopId]
-  );
-  if (!Number(total)) return null; // no bays set up: nothing to measure against
-  const [{ booked }] = await query(
-    `SELECT COUNT(*) AS booked FROM appointments
-      WHERE workshop_id = ? AND appointment_date = ?
-        AND status NOT IN ('cancelled','no_show') AND ${overlap}${exclude}`,
-    [workshopId, date, time, duration, time, ...tail]
-  );
-  if (Number(booked) >= Number(total)) {
-    return { status: 409, message: `The workshop is fully booked for this slot (${total} bays). Please choose a different time.` };
-  }
-  return null;
-}
+// capacityProblem (bays) lives in lib/appointment-capacity.js, shared with
+// the website booking API (routes/api-v1-bookings.js).
 
 /**
  * The labour side, as the Capacity page counts it (lib/capacity.js): open
@@ -171,6 +148,55 @@ router.get('/available-slots', async (req, res) => {
   } catch (err) {
     console.error('GET /appointments/available-slots error:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch available slots' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// GET / PUT /api/appointments/website-settings — the website booking API
+// (8 Dec 2026): which branches pioneeruae.com may book online, whether
+// pick-up is offered, the lead time and how far ahead. Managers change it.
+// Body: { bookable_branches: ['abu-dhabi', …], pickup_enabled, lead_min, window_days }
+// ══════════════════════════════════════════════════════════════
+router.get('/website-settings', async (req, res) => {
+  try {
+    const s = await getWebsiteBookingSettings(req.workshopId);
+    res.json({ success: true, settings: s, branches: branchList(s), can_edit: canManageCapacity(req.user) });
+  } catch (err) {
+    console.error('GET /appointments/website-settings error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the website booking settings' });
+  }
+});
+
+router.put('/website-settings', async (req, res) => {
+  try {
+    if (!canManageCapacity(req.user)) return res.status(403).json({ success: false, message: 'Only a manager can change the website booking settings' });
+    const b = req.body || {};
+    const cur = await getWebsiteBookingSettings(req.workshopId);
+    const codes = BRANCHES.map(x => x.code);
+    const next = { ...cur };
+    if (b.bookable_branches !== undefined) {
+      if (!Array.isArray(b.bookable_branches) || b.bookable_branches.some(c => !codes.includes(c))) {
+        return res.status(400).json({ success: false, message: `bookable_branches: any of ${codes.join(', ')}` });
+      }
+      next.bookable_branches = [...new Set(b.bookable_branches)];
+    }
+    if (b.pickup_enabled !== undefined) next.pickup_enabled = !!b.pickup_enabled;
+    if (b.lead_min !== undefined) {
+      const n = parseInt(b.lead_min, 10);
+      if (!(n >= 0 && n <= 1440)) return res.status(400).json({ success: false, message: 'lead_min: 0 to 1440 minutes' });
+      next.lead_min = n;
+    }
+    if (b.window_days !== undefined) {
+      const n = parseInt(b.window_days, 10);
+      if (!(n >= 1 && n <= 120)) return res.status(400).json({ success: false, message: 'window_days: 1 to 120 days' });
+      next.window_days = n;
+    }
+    await saveWebsiteBookingSettings(req.workshopId, next);
+    await logAudit(req.workshopId, req.user?.id, 'UPDATE', 'settings', null, cur, next);
+    res.json({ success: true, settings: next, branches: branchList(next) });
+  } catch (err) {
+    console.error('PUT /appointments/website-settings error:', err);
+    res.status(500).json({ success: false, message: 'Failed to save the website booking settings' });
   }
 });
 
@@ -300,7 +326,7 @@ router.get('/', async (req, res) => {
     params.push(lim, offset);
 
     const rows = await query(sql, params);
-    res.json({ success: true, appointments: rows, page: pg, limit: lim });
+    res.json({ success: true, appointments: rows.map(withWebsiteServices), page: pg, limit: lim });
   } catch (err) {
     console.error('GET /appointments error:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch appointments' });
@@ -435,13 +461,16 @@ router.post('/', canBook, async (req, res) => {
       }
     }
 
-    // Capacity check — prevent overbooking (req 61): the bay, then the labour.
+    // Capacity check — prevent overbooking (req 61): the bay, then the labour,
+    // then the insert, under the day's booking lock (lib/appointment-capacity.js)
+    // so a website booking cannot take the same last place in between.
+    const saved = await withBookingLock(req.workshopId, appointment_date, async () => {
     const problem = await capacityProblem({
       workshopId: req.workshopId, bayId: service_bay_id || null, date: appointment_date, time, duration,
     });
-    if (problem) return res.status(problem.status).json({ success: false, message: problem.message });
+    if (problem) return { send: [problem.status, { success: false, message: problem.message }] };
     const labour = await labourCheck(req, { bayId: service_bay_id || null, date: appointment_date, time, duration });
-    if (labour.problem) return res.status(labour.problem.status).json(labour.problem.body);
+    if (labour.problem) return { send: [labour.problem.status, labour.problem.body] };
 
     const result = await execute(
       `INSERT INTO appointments
@@ -457,6 +486,10 @@ router.post('/', canBook, async (req, res) => {
        SOURCES.includes(source) ? source : 'call_centre',
        bookedBy, enquiry_id || null, estimate_id || null, work_order_id]
     );
+    return { result, labour };
+    });
+    if (saved.send) return res.status(saved.send[0]).json(saved.send[1]);
+    const { result, labour } = saved;
 
     await logAudit(req.workshopId, req.user?.id, 'CREATE', 'appointments', result.insertId, null,
       { appointment_date, appointment_time: time, service_bay_id, enquiry_id: enquiry_id || null, estimate_id: estimate_id || null,
@@ -773,6 +806,8 @@ router.post('/:id/check-in', canBook, async (req, res) => {
       { status: 'arrived', work_order_id: workOrderId, created, odometer_in: odometer })
       .catch(() => {});
 
+    if (appt.status !== 'arrived') emitAppointmentEvent(req.workshopId, appt.id, 'appointment.checked_in');
+
     return res.status(created ? 201 : 200).json({
       success: true,
       work_order_id: workOrderId,
@@ -816,12 +851,15 @@ router.put('/:id', canBook, async (req, res) => {
     const time = appointment_time ? normTime(appointment_time) : normTime(appt.appointment_time);
     const duration = parseInt(slot_duration_min, 10) || appt.slot_duration_min || 60;
     const bayId = service_bay_id || appt.service_bay_id || null;
+    const moving = !!(appointment_date || appointment_time || service_bay_id || slot_duration_min);
+    // The check and the move under the new day's booking lock (lib/appointment-capacity.js).
+    const saved = await withBookingLock(req.workshopId, date, async () => {
     let labour = {};
-    if (appointment_date || appointment_time || service_bay_id || slot_duration_min) {
+    if (moving) {
       const problem = await capacityProblem({ workshopId: req.workshopId, bayId, date, time, duration, excludeId: appt.id });
-      if (problem) return res.status(problem.status).json({ success: false, message: problem.message });
+      if (problem) return { send: [problem.status, { success: false, message: problem.message }] };
       labour = await labourCheck(req, { bayId, date, time, duration, excludeId: appt.id });
-      if (labour.problem) return res.status(labour.problem.status).json(labour.problem.body);
+      if (labour.problem) return { send: [labour.problem.status, labour.problem.body] };
     }
 
     await execute(
@@ -837,6 +875,18 @@ router.put('/:id', canBook, async (req, res) => {
        parseInt(slot_duration_min, 10) || null, notes || null, service_category || null,
        req.params.id, req.workshopId]
     );
+    return { labour };
+    });
+    if (saved.send) return res.status(saved.send[0]).json(saved.send[1]);
+    const { labour } = saved;
+
+    // A new day or time: the website (appointment.rescheduled) and a website customer are told.
+    const dayOf = v => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : String(v || '').slice(0, 10));
+    if ((appointment_date && dayOf(appointment_date) !== dayOf(appt.appointment_date))
+        || (appointment_time && normTime(appointment_time) !== normTime(appt.appointment_time))) {
+      emitAppointmentEvent(req.workshopId, appt.id, 'appointment.rescheduled');
+      notifyBookingCustomer(req.workshopId, appt.id, 'rescheduled');
+    }
 
     await logAudit(req.workshopId, req.user?.id, 'UPDATE', 'appointments', req.params.id, null,
       { appointment_date, appointment_time, ...(labour.override ? { over_capacity_override: true } : {}) });
@@ -859,7 +909,7 @@ router.patch('/:id/status', canBook, async (req, res) => {
     }
 
     const [appt] = await query(
-      `SELECT a.id, a.status, a.work_order_id, wo.status AS work_order_status, wo.work_order_number
+      `SELECT a.id, a.status, a.source, a.work_order_id, a.enquiry_id, wo.status AS work_order_status, wo.work_order_number
          FROM appointments a LEFT JOIN work_orders wo ON wo.id = a.work_order_id AND wo.workshop_id = a.workshop_id
         WHERE a.id = ? AND a.workshop_id = ?`,
       [req.params.id, req.workshopId]
@@ -884,6 +934,27 @@ router.patch('/:id/status', canBook, async (req, res) => {
     );
 
     await logAudit(req.workshopId, req.user?.id, 'STATUS_CHANGE', 'appointments', req.params.id, { status: appt.status }, { status });
+
+    // Website bookings (8 Dec 2026): the website hears of it (appointment.*),
+    // the customer is told, and a confirmed booking closes its "Confirm" task.
+    if (status !== appt.status) {
+      const event = { confirmed: 'appointment.confirmed', cancelled: 'appointment.cancelled', no_show: 'appointment.cancelled',
+        arrived: 'appointment.checked_in' }[status];
+      if (event) emitAppointmentEvent(req.workshopId, appt.id, event);
+      if (status === 'confirmed' || status === 'cancelled') notifyBookingCustomer(req.workshopId, appt.id, status);
+      if (status === 'confirmed' && appt.enquiry_id) {
+        closeTasks({ workshopId: req.workshopId, relatedType: 'enquiry', relatedId: appt.enquiry_id, taskType: 'call_back',
+          outcome: 'Booking confirmed', userId: req.user?.id || null });
+      }
+      // A website booking that will not happen: its unstarted work order closes and its call-back is done.
+      if (['cancelled', 'no_show'].includes(status) && appt.source === 'website' && appt.enquiry_id) {
+        const why = status === 'no_show' ? 'the customer did not arrive' : 'booking cancelled by the workshop';
+        closeEnquiryWorkOrder({ workshopId: req.workshopId, enquiryId: appt.enquiry_id, reason: why, userId: req.user?.id || null })
+          .catch(e => console.error('[appointments] close work order:', e.message));
+        closeTasks({ workshopId: req.workshopId, relatedType: 'enquiry', relatedId: appt.enquiry_id,
+          outcome: status === 'no_show' ? 'No-show' : 'Booking cancelled', userId: req.user?.id || null });
+      }
+    }
     res.json({ success: true, message: `Appointment ${status}` });
   } catch (err) {
     console.error('PATCH /appointments/:id/status error:', err);
