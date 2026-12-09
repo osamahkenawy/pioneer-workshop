@@ -12,7 +12,7 @@
  * URLs: /website-bookings?tab=upcoming&q=BK-20261208-12
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Globe, Calendar, Phone, Car, Check, Xmark, Refresh, Search, MapPin, Clock, OpenNewWindow,
@@ -70,6 +70,9 @@ export default function WebsiteBookings() {
   const [busyId, setBusyId] = useState(null);
   const [cancelFor, setCancelFor] = useState(null);
   const [historyFor, setHistoryFor] = useState(null);
+  // Check in from here, any day (9 Dec 2026: a booking confirmed for another
+  // day had no way forward — only the customer's old jobs).
+  const [checkInFor, setCheckInFor] = useState(null);
   const [toast, setToast] = useState(null); // { text, tone }
   const [updatedAt, setUpdatedAt] = useState(null);
   const reqRef = useRef(0);
@@ -126,9 +129,12 @@ export default function WebsiteBookings() {
       const r = await api.patch(`/appointments/${b.id}/status`, { status, ...(reason ? { cancelled_reason: reason } : {}) });
       if (!r?.success) { flash(r?.message || t('website_bookings.err_save', 'Could not update the booking.'), 'err'); return false; }
       flash(status === 'confirmed'
-        ? t('website_bookings.confirmed_toast', '{{n}} confirmed. The customer and the website are told.', { n: b.booking_number })
+        ? t('website_bookings.confirmed_moved', '{{n}} confirmed — it is now under Upcoming. Check in when the car arrives.', { n: b.booking_number })
         : t('website_bookings.cancelled_toast', '{{n}} cancelled.', { n: b.booking_number }));
-      load();
+      // Follow the booking to its new tab (9 Dec 2026: "I confirmed the
+      // booking but it disappeared").
+      if (status === 'confirmed' && tab === 'to_confirm') setParam('tab', 'upcoming');
+      else load();
       return true;
     } catch {
       flash(t('website_bookings.err_save', 'Could not update the booking.'), 'err');
@@ -136,7 +142,7 @@ export default function WebsiteBookings() {
     } finally {
       setBusyId(null);
     }
-  }, [flash, load, t]);
+  }, [flash, load, t, tab, setParam]);
 
   const c = data.counts || {};
   const fmtDay = useCallback((d) => {
@@ -282,7 +288,8 @@ export default function WebsiteBookings() {
                   {g.items.map(b => (
                     <BookingCard key={b.id} b={b} t={t} isAr={isAr} mayAct={mayAct} busy={busyId === b.id}
                       day={day} when={when} isToday={isToday} isNew={isNew(b)} received={received(b.created_at)}
-                      onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} onHistory={() => setHistoryFor(b)} />
+                      onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} onHistory={() => setHistoryFor(b)}
+                      onCheckIn={() => setCheckInFor(b)} />
                   ))}
                 </div>
               </section>
@@ -292,6 +299,7 @@ export default function WebsiteBookings() {
       )}
 
       {historyFor && <HistoryDialog b={historyFor} t={t} onClose={() => setHistoryFor(null)} />}
+      {checkInFor && <CheckInDialog b={checkInFor} t={t} isToday={String(checkInFor.appointment_date).slice(0, 10) === todayYmd()} onClose={() => setCheckInFor(null)} />}
 
       {cancelFor && (
         <CancelDialog b={cancelFor} t={t} busy={busyId === cancelFor.id} onClose={() => setCancelFor(null)}
@@ -307,7 +315,7 @@ export default function WebsiteBookings() {
   );
 }
 
-function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, received, onConfirm, onCancel, onHistory }) {
+function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, received, onConfirm, onCancel, onHistory, onCheckIn }) {
   const name = b.customer_full_name || b.customer_name || t('website_bookings.no_name', 'No name');
   const phone = b.customer_phone || (b.customer_phone_db && b.customer_phone_db !== '-' ? b.customer_phone_db : '');
   const vehicle = [b.make, b.model, b.vehicle_year].filter(Boolean).join(' ');
@@ -401,11 +409,10 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, rece
                   {busy ? <Refresh width={16} height={16} className="wb-spin" /> : <Check width={16} height={16} />} {t('website_bookings.confirm', 'Confirm')}
                 </button>
               )}
-              {isToday && (
-                <Link className="wb-btn wb-btnNavy" to={`/appointments?date=${String(b.appointment_date).slice(0, 10)}`}>
-                  <LogIn width={16} height={16} /> {t('website_bookings.check_in', 'Check in')}
-                </Link>
-              )}
+              {/* Any day: the car may come early, or the booking is moved at the counter. */}
+              <button type="button" className={`wb-btn ${isToday ? 'wb-btnNavy' : 'wb-btnGhost'}`} onClick={onCheckIn} disabled={busy}>
+                <LogIn width={16} height={16} /> {t('website_bookings.check_in', 'Check in')}
+              </button>
               <button type="button" className="wb-btn wb-btnDanger" onClick={onCancel} disabled={busy}>
                 <Xmark width={16} height={16} /> {t('website_bookings.cancel', 'Cancel')}
               </button>
@@ -543,6 +550,58 @@ function HistoryDialog({ b, t, onClose }) {
             )}
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function todayYmd() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The car is here: record the reading and the complaint, open its NEW work order. */
+function CheckInDialog({ b, t, isToday, onClose }) {
+  const navigate = useNavigate();
+  const [odo, setOdo] = useState('');
+  const [complaint, setComplaint] = useState(b.notes || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async () => {
+    setBusy(true); setErr('');
+    try {
+      const r = await api.post(`/appointments/${b.id}/check-in`, {
+        odometer_in: odo.trim() === '' ? null : odo.trim(), complaint: complaint.trim() || undefined,
+      });
+      if (r?.success && r.work_order_id) { navigate(`/work-orders/${r.work_order_id}`); return; }
+      setErr(r?.message || t('website_bookings.checkin_failed', 'Could not check the car in.'));
+    } catch {
+      setErr(t('website_bookings.err_network', 'Network error — please try again.'));
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="wb-overlay" role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className="wb-dialog">
+        <h2>{t('website_bookings.checkin_title', 'Check in {{n}}', { n: b.booking_number })}</h2>
+        <p className="wb-dialogSub">{t('website_bookings.checkin_sub', 'The car is at the workshop: a new work order opens for this visit.')}</p>
+        {!isToday && (
+          <p className="wb-reason"><b>{t('website_bookings.checkin_early', 'This booking is for {{d}}. The car is here now, so the visit opens today.', { d: String(b.appointment_date).slice(0, 10) })}</b></p>
+        )}
+        <label className="wb-field">
+          <span>{t('website_bookings.odometer', 'Odometer (km)')}</span>
+          <input className="wb-input" inputMode="numeric" value={odo} onChange={e => setOdo(e.target.value)} placeholder="e.g. 85000" dir="ltr" />
+        </label>
+        <label className="wb-field">
+          <span>{t('website_bookings.complaint', 'What the customer reports')}</span>
+          <textarea className="wb-textarea" rows={3} value={complaint} onChange={e => setComplaint(e.target.value)} />
+        </label>
+        {err && <p className="wb-reason" role="alert">{err}</p>}
+        <div className="wb-dialogActions">
+          <button type="button" className="wb-btn wb-btnGhost" onClick={onClose} disabled={busy}>{t('website_bookings.close', 'Close')}</button>
+          <button type="button" className="wb-btn wb-btnNavy" onClick={go} disabled={busy || !complaint.trim()}>
+            {busy ? <Refresh width={16} height={16} className="wb-spin" /> : <LogIn width={16} height={16} />} {t('website_bookings.checkin_go', 'Check in & open the work order')}
+          </button>
+        </div>
       </div>
     </div>
   );
