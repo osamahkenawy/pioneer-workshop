@@ -20,7 +20,7 @@ import { serverTime } from '../lib/serverTime';
 
 const LIMIT = 25;
 const STATUSES = ['completed', 'draft'];
-const METHOD = { test_drive: 'Test drive', on_jack: 'On the jack', both: 'Test drive + jack' };
+const METHOD = { test_drive: 'Test drive', on_jack: 'On the jack', both: 'Test drive and on the jack' };
 
 export default function TechnicalReports() {
   const { t } = useTranslation();

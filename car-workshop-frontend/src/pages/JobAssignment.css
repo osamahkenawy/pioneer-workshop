@@ -24,3 +24,12 @@
 .ja-notice > span { flex: 1; min-width: 0; }
 .ja-notice button { display: inline-flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 @media (pointer: coarse) { .ja-parts-btn { min-height: 44px; } }
+
+/* Each job and its technician on the board card (9 Dec 2026) */
+.ja-jobtechs { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.ja-jobtechs li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; font-size: 12px; }
+.ja-jobtechs li.has-tech { background: #f0fdf4; }
+.ja-jobtechs li.no-tech { background: #fff7ed; }
+.ja-jobtechs-job { font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ja-jobtechs-tech { display: inline-flex; align-items: center; gap: 4px; flex: none; color: #15803d; font-weight: 600; }
+.ja-jobtechs li.no-tech .ja-jobtechs-tech { color: #c2410c; }

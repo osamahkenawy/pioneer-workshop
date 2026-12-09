@@ -484,7 +484,8 @@ router.get('/store/queue', async (req, res) => {
       `SELECT i.id, i.description, i.part_number, i.quantity_requested, i.quantity_issued, i.availability, i.expected_date,
               i.eta_alerted_at, i.checked_at, r.req_number, r.created_at AS requested_at,
               jc.id AS job_card_id, jc.job_card_number, jc.title AS job_card_title, wo.id AS work_order_id, wo.work_order_number,
-              v.plate_number, u.full_name AS requested_by_name
+              v.plate_number, v.make, v.model, v.year, wo.customer_name, r.id AS requisition_id,
+              u.full_name AS requested_by_name
          FROM material_requisition_items i
          JOIN material_requisitions r ON r.id = i.requisition_id
          JOIN job_cards jc ON jc.id = r.job_card_id
@@ -505,7 +506,23 @@ router.get('/store/queue', async (req, res) => {
         GROUP BY e.id ORDER BY e.created_at`,
       [req.workshopId]
     );
-    res.json({ success: true, data: { items, estimates } });
+    // Issued in the last 14 days, so a requisition can be found again (9 Dec 2026).
+    const issued = await query(
+      `SELECT i.id, i.description, i.part_number, i.quantity_requested, i.quantity_issued, i.unit_cost, i.checked_at,
+              r.id AS requisition_id, r.req_number, r.created_at AS requested_at,
+              jc.job_card_number, wo.id AS work_order_id, wo.work_order_number, wo.customer_name,
+              v.plate_number, v.make, v.model
+         FROM material_requisition_items i
+         JOIN material_requisitions r ON r.id = i.requisition_id
+         JOIN job_cards jc ON jc.id = r.job_card_id
+         JOIN work_orders wo ON wo.id = jc.work_order_id
+         LEFT JOIN vehicles v ON v.id = wo.vehicle_id
+        WHERE r.workshop_id = ? AND i.status = 'issued' AND COALESCE(i.checked_at, r.created_at) >= NOW() - INTERVAL 14 DAY
+        ORDER BY COALESCE(i.checked_at, r.created_at) DESC, i.id DESC
+        LIMIT 300`,
+      [req.workshopId]
+    ).catch(e => { console.error('[store] issued list:', e.message); return []; });
+    res.json({ success: true, data: { items, estimates, issued } });
   } catch (err) {
     console.error('GET /workflow/store/queue error:', err);
     res.status(500).json({ success: false, message: 'Failed to load the store queue' });
@@ -805,12 +822,19 @@ router.post('/work-orders/:id/convert-main', anyCapability(['estimate.raise', 'j
     if (!wo) return res.status(404).json({ success: false, message: 'Work order not found' });
     if (['completed', 'cancelled'].includes(wo.status)) return res.status(409).json({ success: false, message: `This job is ${wo.status}.` });
     const main = await getMainJobCard(wo.id, req.workshopId);
-    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The Inspection job card is not open yet.' });
+    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The physical inspection is not acknowledged yet.' });
     if (main.stopped_at_inspection_at) return res.status(409).json({ success: false, code: 'STOPPED', message: 'This job stopped at the inspection.' });
     if (!main.converted_at) {
-      const [ti] = await query("SELECT status FROM technical_inspections WHERE work_order_id = ? AND workshop_id = ?", [wo.id, req.workshopId]);
-      if (ti?.status !== 'completed') {
-        return res.status(409).json({ success: false, code: 'TECHNICAL_INSPECTION_REQUIRED', message: 'Store the technical report first — the Main job card follows it.' });
+      // 9 Dec 2026: the Main job card opens once the customer has approved
+      // the estimate (approval converts it by itself: onWorkApproved).
+      const [ok] = await query(
+        `SELECT 1 AS y FROM work_orders w WHERE w.id = ? AND (w.customer_approved_at IS NOT NULL OR EXISTS (
+           SELECT 1 FROM service_estimates e WHERE e.workshop_id = w.workshop_id AND e.customer_approved_at IS NOT NULL
+              AND e.status IN ('approved','partially_approved','converted')
+              AND (e.work_order_id = w.id OR e.id IN (SELECT estimate_id FROM job_cards WHERE work_order_id = w.id))))`,
+        [wo.id]);
+      if (!ok) {
+        return res.status(409).json({ success: false, code: 'APPROVAL_REQUIRED', message: 'The Main job card opens when the customer approves the estimate.' });
       }
     }
     const card = await convertToMainJobCard({ workOrderId: wo.id, workshopId: req.workshopId, userId: req.user.id });
@@ -829,7 +853,7 @@ router.post('/work-orders/:id/stop-at-inspection', anyCapability(['estimate.rais
     const reason = String(req.body?.reason ?? '').replace(/\s+/g, ' ').trim();
     if (!reason) return res.status(400).json({ success: false, code: 'REASON_REQUIRED', message: 'Say why the job stops at the inspection.' });
     const main = await getMainJobCard(wo.id, req.workshopId);
-    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The Inspection job card is not open yet.' });
+    if (!main) return res.status(409).json({ success: false, code: 'NO_JOB_CARD', message: 'The physical inspection is not acknowledged yet.' });
     if (main.converted_at) return res.status(409).json({ success: false, code: 'CONVERTED', message: 'The job is already on the Main job card.' });
     const [approved] = await query(
       "SELECT id FROM service_estimates WHERE workshop_id = ? AND (intake_work_order_id = ? OR work_order_id = ?) AND status IN ('approved','partially_approved','converted') LIMIT 1",
@@ -839,7 +863,7 @@ router.post('/work-orders/:id/stop-at-inspection', anyCapability(['estimate.rais
       'UPDATE job_cards SET stopped_at_inspection_at = NOW(), stopped_at_inspection_by = ?, stopped_reason = ? WHERE id = ? AND stopped_at_inspection_at IS NULL',
       [req.user.id, reason.slice(0, 500), main.id]);
     await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
-      [wo.id, wo.status, req.user.id, `Stopped at the Inspection job card ${main.job_card_number}: ${reason.slice(0, 200)}`]);
+      [wo.id, wo.status, req.user.id, `Stopped at the inspection: ${reason.slice(0, 200)}`]);
     // Open estimates on the job lapse with it.
     await execute(
       "UPDATE service_estimates SET status = 'expired' WHERE workshop_id = ? AND (intake_work_order_id = ? OR work_order_id = ?) AND status IN ('draft','sent_to_customer')",

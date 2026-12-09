@@ -31,3 +31,11 @@
   .jt-side { grid-column: 2; align-items: flex-start; text-align: left; }
   .jt-times { justify-content: flex-start; }
 }
+
+/* Parts issued or not, before the technicians (9 Dec 2026) */
+.jt-parts { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: 10px; font-size: 13.5px; }
+.jt-parts ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.jt-parts-ok { background: #dcfce7; color: #166534; }
+.jt-parts-wait { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.jt-parts.is-compact { margin: 6px 0 0; padding: 6px 9px; font-size: 12px; }
+.jt-parts svg { flex: none; margin-top: 2px; }

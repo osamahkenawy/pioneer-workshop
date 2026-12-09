@@ -22,6 +22,7 @@ import pool, { query, execute } from '../lib/database.js';
 import { logAudit } from '../lib/audit.js';
 import { notifyGroups } from '../lib/workflow.js';
 import { findCustomerByContact } from '../lib/crm-cycle.js';
+import { takeLatestName } from '../lib/customer-name.js';
 import { stripMarkup, clampText } from '../lib/sanitize.js';
 import { availableSlots, bookingCapacityCheck, addDays } from '../lib/capacity.js';
 import { getOnlineBooking, priceLabel, priceBreakdown, uaeNow } from '../lib/online-booking.js';
@@ -189,6 +190,11 @@ router.post('/', publicBookingLimiter, async (req, res) => {
       [ws.id, customerId || null, cleanName, cleanPhone, date, `${time}:00`, svc.duration_min, svc.name.slice(0, 100), notes]);
 
     await conn.query('SELECT RELEASE_LOCK(?)', [lockName]); lockName = null;
+
+    // The same phone under another name: the customer takes the latest name,
+    // and the change shows on their history (client request, 9 Dec 2026).
+    if (customerId) await takeLatestName({ workshopId: ws.id, customerId, name: cleanName, phone: cleanPhone, email: cleanEmail,
+      source: 'online_booking', reference: `Booking #${result.insertId}` });
 
     logAudit(ws.id, null, 'CREATE', 'appointments', result.insertId, null,
       { source: 'online_booking', service: svc.key, appointment_date: date, appointment_time: time }).catch(() => {});

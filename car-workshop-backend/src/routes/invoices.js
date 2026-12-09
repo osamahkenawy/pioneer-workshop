@@ -84,8 +84,10 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
   const RIGHT = W - M;
 
   // ── Color Palette (Invoma-inspired) ───────────────────────
-  const PRIMARY    = '#111827';
-  const ACCENT     = '#f97316';
+  // Pioneer brand (9 Dec 2026): the navy and sky blue of the logo.
+  const PRIMARY    = '#1e293b';
+  const NAVY       = '#1f3a6e';
+  const ACCENT     = '#0b8fd1';
   const GRAY_TEXT  = '#6b7280';
   const GRAY_BG    = '#f3f4f6';
   const GRAY_LINE  = '#e5e7eb';
@@ -125,19 +127,35 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
     } catch (e) { console.error('Logo load failed:', e.message); }
   }
 
+  // No logo uploaded: the Pioneer mark (assets/brand/pioneer-logo.png).
   if (!logoLoaded) {
-    doc.fillColor(PRIMARY).fontSize(26).font('Helvetica-Bold')
+    try {
+      const fsM = await import('fs');
+      const pathM = await import('path');
+      const urlM = await import('url');
+      const mark = pathM.default.join(pathM.default.dirname(urlM.fileURLToPath(import.meta.url)), '../../assets/brand/pioneer-logo.png');
+      if (fsM.default.existsSync(mark)) { doc.image(mark, M, 22, { fit: [120, 70] }); logoLoaded = true; }
+    } catch (e) { console.error('Pioneer logo load failed:', e.message); }
+  }
+  if (!logoLoaded) {
+    doc.fillColor(NAVY).fontSize(26).font('Helvetica-Bold')
        .text(workshop?.name || 'Pioneer', M, 40);
   }
 
-  doc.fillColor(ACCENT).fontSize(38).font('Helvetica-Bold')
-     .text('INVOICE', M, 35, { align: 'right', width: RIGHT - M });
+  // Brand band across the top
+  doc.rect(0, 0, W, 8).fill(NAVY);
+  doc.rect(0, 8, W, 3).fill(ACCENT);
+
+  doc.fillColor(NAVY).fontSize(34).font('Helvetica-Bold')
+     .text('INVOICE', M, 32, { align: 'right', width: RIGHT - M });
+  doc.fillColor(ACCENT).fontSize(10).font('Helvetica-Bold')
+     .text(workshop?.name || 'Pioneer Car Service Center', M, 70, { align: 'right', width: RIGHT - M });
 
   // ═══════════════════════════════════════════════════════════
   // SEPARATOR BAR + Invoice info
   // ═══════════════════════════════════════════════════════════
   const sepY = 95;
-  doc.rect(M, sepY, RIGHT - M, 3).fill(GRAY_BG);
+  doc.rect(M, sepY, RIGHT - M, 3).fill(ACCENT);
 
   const infoY = sepY + 12;
   doc.fillColor(PRIMARY).fontSize(10).font('Helvetica')
@@ -196,8 +214,8 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
   const tableW   = RIGHT - M;
 
   // Header row
-  doc.roundedRect(M, tableTop, tableW, rowH, 4).fill(GRAY_BG);
-  doc.fillColor(ACCENT).fontSize(9).font('Helvetica-Bold');
+  doc.roundedRect(M, tableTop, tableW, rowH, 4).fill(NAVY);
+  doc.fillColor(WHITE).fontSize(9).font('Helvetica-Bold');
   doc.text('Item',        colItem,  tableTop + 8);
   doc.text('Description', colDesc,  tableTop + 8);
   doc.text('Price',       colPrice, tableTop + 8, { width: 60, align: 'right' });
@@ -211,7 +229,7 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
   ];
 
   lineItems.forEach((item, idx) => {
-    if (idx % 2 === 1) doc.rect(M, rY, tableW, rowH).fill('#fafafa');
+    if (idx % 2 === 1) doc.rect(M, rY, tableW, rowH).fill('#eef5fb');
     doc.fillColor(PRIMARY).fontSize(9).font('Helvetica');
     doc.text(`${idx + 1}.`, colItem, rY + 8);
     doc.text(item.description || 'Service', colDesc, rY + 8, { width: colPrice - colDesc - 10 });
@@ -268,9 +286,10 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
   totY += 8;
   doc.moveTo(totX, totY + 20).lineTo(RIGHT, totY + 20).strokeColor(GRAY_LINE).lineWidth(1).stroke();
 
-  doc.fillColor(PRIMARY).fontSize(13).font('Helvetica-Bold')
+  doc.rect(totX - 8, totY - 6, RIGHT - totX + 16, 26).fill(NAVY);
+  doc.fillColor(WHITE).fontSize(13).font('Helvetica-Bold')
      .text('Grand Total', totX, totY, { width: 100, align: 'right' });
-  doc.fillColor(ACCENT).fontSize(13).font('Helvetica-Bold')
+  doc.fillColor(WHITE).fontSize(13).font('Helvetica-Bold')
      .text(`${invoice.currency} ${fmtN(invoice.total_amount)}`, totVX - 10, totY, { width: 60, align: 'right' });
 
   // ═══════════════════════════════════════════════════════════
@@ -311,7 +330,8 @@ export async function generateInvoicePDF(res, { invoice, workshop, customer, ite
   // ═══════════════════════════════════════════════════════════
   // BOTTOM FOOTER
   // ═══════════════════════════════════════════════════════════
-  doc.moveTo(M, H - 50).lineTo(RIGHT, H - 50).strokeColor(GRAY_LINE).lineWidth(0.5).stroke();
+  doc.rect(0, H - 56, W, 2).fill(ACCENT);
+  doc.rect(0, H - 8, W, 8).fill(NAVY);
   doc.fillColor(GRAY_TEXT).fontSize(8).font('Helvetica')
      .text(
        `Thank you for your business  •  ${workshop?.email || 'info@pioneercarservice.com'}  •  ${workshop?.phone || ''}`,

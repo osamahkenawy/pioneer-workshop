@@ -29,7 +29,7 @@ import { stripMarkup, clampText } from '../lib/sanitize.js';
 import { availableSlots } from '../lib/capacity.js';
 import { slotProblem, withBookingLock } from '../lib/appointment-capacity.js';
 import {
-  customerForEnquiry, vehicleForEnquiry, notePlateConflict, openEnquiryWorkOrder,
+  customerForEnquiry, vehicleForEnquiry, notePlateConflict,
   createTask, closeTasks, closeEnquiryWorkOrder, parseEmirate, parseVehicleYear,
 } from '../lib/crm-cycle.js';
 import { bookingCreateLimiter } from '../lib/rate-limits.js';
@@ -387,10 +387,9 @@ router.post('/bookings', bookingCreateLimiter, ...canWrite, async (req, res) => 
     // ── after the commit: the work order, the advisors, the customer ──
     const { appointmentId, enquiryId, enq, conflict } = outcome;
     if (conflict) await notePlateConflict({ enq, conflict, userId: null });
-    const wo = await openEnquiryWorkOrder({ enquiryId, workshopId, channel: 'website' });
-    if (wo?.workOrderId) {
-      await execute('UPDATE appointments SET work_order_id = ? WHERE id = ? AND workshop_id = ?', [wo.workOrderId, appointmentId, workshopId]);
-    }
+    // No work order yet (9 Dec 2026: "I have to click Check in first"): a
+    // website booking opens its work order at check-in (POST
+    // /appointments/:id/check-in), not when the booking arrives or is confirmed.
     const booking = await loadBookingByReference(workshopId, reference);
     await createTask({
       workshopId, taskType: 'call_back', priority: 'high',

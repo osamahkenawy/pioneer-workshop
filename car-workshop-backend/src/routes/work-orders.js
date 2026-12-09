@@ -343,8 +343,13 @@ function genServiceStatusToken() {
  * is completed at the physical inspection, when its main job card opens, and
  * the job carries on in the Job Cards module. HAS_JOB_CARD picks those jobs;
  * the work order rows themselves are not changed. */
+// A job card exists for the user once the customer approved the estimate
+// (9 Dec 2026: "the job card only after the customer approved, not before"):
+// the main card converted on approval (lib/workflow.js onWorkApproved). The
+// record kept before that only carries the inspections; it is not shown.
 const HAS_JOB_CARD = `EXISTS (SELECT 1 FROM job_cards jcx
-  WHERE jcx.work_order_id = wo.id AND jcx.parent_job_card_id IS NULL AND jcx.status <> 'cancelled')`;
+  WHERE jcx.work_order_id = wo.id AND jcx.parent_job_card_id IS NULL AND jcx.status <> 'cancelled'
+    AND jcx.converted_at IS NOT NULL)`;
 /* The Work Orders module's stages: open (no job card yet), completed (the job
  * card opened, or an imported job closed without one). */
 const WO_STAGE_SQL = {
@@ -452,8 +457,11 @@ router.get('/', async (req, res) => {
       // Plate and VIN live on vehicles; a subquery keeps the COUNT(*) below
       // (which has no join) and the row query agreeing.
       where += ` AND (wo.work_order_number LIKE ? OR wo.customer_name LIKE ? OR wo.customer_phone LIKE ? OR wo.service_status_token LIKE ?
-                 OR wo.vehicle_id IN (SELECT vs.id FROM vehicles vs WHERE vs.workshop_id = wo.workshop_id AND (vs.plate_number LIKE ? OR vs.vin LIKE ?)))`;
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+                 OR wo.vehicle_id IN (SELECT vs.id FROM vehicles vs WHERE vs.workshop_id = wo.workshop_id AND (vs.plate_number LIKE ? OR vs.vin LIKE ?
+                      OR REPLACE(REPLACE(REPLACE(UPPER(COALESCE(vs.plate_number, '')), ' ', ''), '-', ''), '/', '') LIKE ?)))`;
+      // A plate is found whatever its spaces and dashes ("5050982" → "50 50982").
+      const flat = `%${String(search).toUpperCase().replace(/[\s\-/]/g, '')}%`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, flat);
     }
 
     const [{ total }] = await query(`SELECT COUNT(*) as total FROM work_orders wo ${where}`, params);
@@ -465,7 +473,8 @@ router.get('/', async (req, res) => {
               m.specialty as mechanic_specialty, m.status as mechanic_status,
               c.full_name as customer_name_ref, b.name as service_bay_name,
               v.make as vehicle_make, v.model as vehicle_model, v.plate_number as vehicle_plate_number,
-              mjc.job_card_number AS main_job_card_number,
+              -- The job card is shown from the customer's approval (9 Dec 2026).
+              IF(mjc.converted_at IS NOT NULL, mjc.job_card_number, NULL) AS main_job_card_number,
               ${AWAITING_PHYSICAL_SQL} AS awaiting_physical_inspection,
               wo.scheduled_at,
               COALESCE(wa.assigned_at, wsl_assign.created_at, wo.created_at) AS assigned_at,
@@ -795,6 +804,7 @@ router.get('/:id', async (req, res) => {
               ${AWAITING_PHYSICAL_SQL} AS awaiting_physical_inspection,
               (SELECT jc.job_card_number FROM job_cards jc
                 WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
+                  AND jc.converted_at IS NOT NULL
                 ORDER BY jc.id LIMIT 1) AS main_job_card_number,
               (SELECT jc.converted_at FROM job_cards jc
                 WHERE jc.work_order_id = wo.id AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled'
@@ -884,7 +894,7 @@ router.get('/:id/history', async (req, res) => {
                  wo.total_amount, wo.odometer_in, v.plate_number, v.make, v.model,
                  COALESCE(c.full_name, wo.customer_name) AS customer_name,
                  (SELECT jc.job_card_number FROM job_cards jc WHERE jc.work_order_id = wo.id
-                   AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled' ORDER BY jc.id LIMIT 1) AS main_job_card_number`;
+                   AND jc.parent_job_card_id IS NULL AND jc.status <> 'cancelled' AND jc.converted_at IS NOT NULL ORDER BY jc.id LIMIT 1) AS main_job_card_number`;
     const FROM = `FROM work_orders wo LEFT JOIN vehicles v ON v.id = wo.vehicle_id LEFT JOIN customers c ON c.id = wo.customer_id`;
 
     const vehicle = wo.vehicle_id ? await Promise.all([

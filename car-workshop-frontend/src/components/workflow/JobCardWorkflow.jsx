@@ -390,8 +390,6 @@ export default function JobCardWorkflow({ workOrderId, user, currency = 'AED', m
         )}
         {step.key === 'inspection_pricing' && (
           <ConvertBody data={data} t={t} closed={closed} mayDecide={roles.estimate || roles.open} busy={busy}
-            onConvert={() => act('convert', () => api.post(`/workflow/work-orders/${wo.id}/convert-main`),
-              t('workflow.converted_ok', 'Converted to the Main job card — raise the estimate next'))}
             onStop={() => setModal({ type: 'stop' })} />
         )}
         {step.key === 'inspection_pricing' && (
@@ -888,11 +886,13 @@ function PhysicalBody({ data, t, closed, mayOpen, canOverride, busy, onInspect, 
 }
 
 function JobCardList({ data, t, children }) {
+  // A job card is shown from the customer's approval (9 Dec 2026).
+  const shown = data.job_cards.filter(c => c.parent_job_card_id || c.converted_at);
   return (
     <div className="wf-body">
-      {data.job_cards.length > 0 && (
+      {shown.length > 0 && (
         <div className="wf-jc-mini">
-          {data.job_cards.map(c => {
+          {shown.map(c => {
             const [label, tone] = jcPill(t, c.status);
             return (
               <div key={c.id} className="wf-jc-mini-row">
@@ -1153,7 +1153,6 @@ function WorkBody({ data, t, money, roles, busy, act, elapsed, closed, mechanics
   const wo = data.work_order;
   const [channel, setChannel] = useState('in_person');
   const [note, setNote] = useState('');
-  const [tech, setTech] = useState('');
   const approved = data.steps[5].checks[0].done;
   // Priced at the counter: no estimate at all — not a job whose only estimate
   // is a stand-alone supplementary one (counter_priced comes from the server).
@@ -1179,31 +1178,11 @@ function WorkBody({ data, t, money, roles, busy, act, elapsed, closed, mechanics
       )}
       {!approved && !counter && <p className="wf-note">{t('workflow.await_customer', 'Waiting for the customer to approve or reject the estimate lines.')}</p>}
 
-      {approved && !closed && (
-        <div className="wf-assign">
-          <div>
-            <div className="wf-fact-label">{t('workflow.technician', 'Technician (main job card)')}</div>
-            <div className="wf-fact-value">{wo.mechanic_name || <span className="wf-muted">{t('workflow.unassigned', 'Not assigned')}</span>}</div>
-            {data.assignment?.assigned_by_name && <div className="wf-muted sm">{t('workflow.assigned_by', 'by')} {data.assignment.assigned_by_name}</div>}
-          </div>
-          {roles.leader && (
-            <div className="wf-row">
-              <select className="wf-input" value={tech} onChange={e => setTech(e.target.value)}>
-                <option value="">{wo.mechanic_id ? t('workflow.reassign', 'Reassign to…') : t('workflow.choose_tech', 'Choose technician…')}</option>
-                {mechanics.map(m => <option key={m.id} value={m.id}>{m.full_name}{m.status ? ` · ${m.status}` : ''}</option>)}
-              </select>
-              <button className="wf-btn primary" disabled={!tech || busy === 'assign'}
-                onClick={() => act('assign', () => api.patch(`/work-orders/${wo.id}/assign-mechanic`, { mechanic_id: Number(tech) })).then(() => setTech(''))}>
-                {t('workflow.assign', 'Assign')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
+      {/* No main technician (9 Dec 2026): each job gets its own technician
+          in the list below, with a searchable picker. */}
       {approved && <JobTasksPanel workOrderId={wo.id} closed={closed} />}
       <div className="wf-cards">
-        {data.job_cards.map(c => <JobCardCard key={c.id} card={c} t={t} roles={roles} busy={busy} act={act} elapsed={elapsed}
+        {data.job_cards.filter(c => c.parent_job_card_id || c.converted_at).map(c => <JobCardCard key={c.id} card={c} t={t} roles={roles} busy={busy} act={act} elapsed={elapsed}
           closed={closed} approved={approved} mechanics={mechanics} openModal={openModal} />)}
       </div>
       {approved && !closed && data.job_cards.length > 0 && (roles.open || roles.leader) && (
@@ -1367,6 +1346,12 @@ function ClosureBody({ data, t, money, roles, busy, act, closed, openModal }) {
                 <div key={c.id} className="wf-qc-row">
                   <span><strong>{c.job_card_number}</strong> <span className="wf-muted">{cardName(t, c)}</span></span>
                   <span className={`wf-pill ${tone}`}>{label}</span>
+                  {c.qc?.qc_method && (
+                    <span className="wf-muted sm">
+                      {c.qc.qc_method === 'test_drive' ? t('workflow.qc_m_test_drive', 'Test drive') : t('workflow.qc_m_inspection', 'Inspection')}
+                      {' · '}{c.qc.overall_result === 'passed' ? t('workflow.qc_r_pass', 'Pass') : c.qc.overall_result === 'failed' ? t('workflow.qc_r_fail', 'Fail') : ''}
+                    </span>
+                  )}
                   {c.status === 'qc_pending' && !closed && (roles.qc
                     ? <button className="wf-btn primary sm" onClick={() => openModal({ type: 'qc', card: c })}>{t('workflow.do_qc', 'Pass or fail')}</button>
                     : <span className="wf-muted sm">{t('workflow.qc_by_qa', 'Quality Analyst')}</span>)}
@@ -1527,26 +1512,30 @@ function AdvisorBody({ data, t, closed, mayEdit, busy, onSave, onReceived }) {
   );
 }
 
-/** Step 4 (point 5): after the report, the Inspection job card becomes the Main job card — or the job stops here. */
-function ConvertBody({ data, t, closed, mayDecide, busy, onConvert, onStop }) {
+/**
+ * Step 4 (point 5): the job goes ahead or stops at the inspection. Since
+ * 9 Dec 2026 the Inspection job card becomes the Main job card on its own
+ * when the customer approves the estimate — there is no convert button; the
+ * advisor may still stop the job here before an estimate is raised.
+ */
+function ConvertBody({ data, t, closed, mayDecide, busy, onStop }) {
   const main = data.main_job_card;
   if (!main) return null;
   if (main.stopped_at) return <p className="wf-warn">{t('workflow.stopped_line', 'Stopped at the Inspection job card: {{reason}}', { reason: main.stopped_reason || '—' })}</p>;
   if (main.converted_at) return <p className="wf-note">{t('workflow.converted_line', '{{n}} is the Main job card.', { n: main.job_card_number })}</p>;
   const reportDone = data.technical_inspection?.status === 'completed';
-  if (!reportDone || closed || !mayDecide || data.estimate) return null;
+  if (!reportDone) return null;
   return (
     <div className="wf-sub">
       <div className="wf-sub-title"><Page width={15} height={15} /> {t('workflow.convert_title', 'Inspection job card → Main job card')}</div>
-      <p className="wf-note">{t('workflow.convert_hint', 'The technical report is stored. Go ahead on the Main job card and raise the estimate — or stop the job here.')}</p>
-      <div className="wf-row">
-        <button className="wf-btn primary" disabled={busy === 'convert'} onClick={onConvert}>
-          <Check width={15} height={15} /> {t('workflow.convert_btn', 'Convert to the Main job card')}
-        </button>
-        <button className="wf-btn ghost" disabled={busy === 'stop'} onClick={onStop}>
-          <Xmark width={15} height={15} /> {t('workflow.stop_btn', 'Stop at the inspection')}
-        </button>
-      </div>
+      <p className="wf-note">{t('workflow.convert_on_approval', '{{n}} becomes the Main job card when the customer approves the estimate.', { n: main.job_card_number })}</p>
+      {!closed && mayDecide && !data.estimate && (
+        <div className="wf-row">
+          <button className="wf-btn ghost" disabled={busy === 'stop'} onClick={onStop}>
+            <Xmark width={15} height={15} /> {t('workflow.stop_btn', 'Stop at the inspection')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1720,15 +1709,27 @@ function SubJobCardModal({ t, data, mechanics, onClose, onSave }) {
 }
 
 function QcModal({ t, card, checklist, onClose, onSave }) {
-  // The client's three points: two OK / Not OK checks (both required) and
-  // free-text "any other issues or comments".
-  const checks = checklist.filter(c => c.type !== 'comment');
+  // The client's points: how it was checked — Test drive or Inspection — and
+  // the result, Pass or Fail (client feedback, 9 Dec 2026); the OK / Not OK
+  // check(s), and free-text "any other issues or comments" (required on Fail).
+  // The test drive is the method now, not a check point (an old checklist
+  // from the server may still list it: it is left out).
+  const checks = checklist.filter(c => c.type !== 'comment' && c.key !== 'test_drive');
   const commentItem = checklist.find(c => c.type === 'comment');
+  const [method, setMethod] = useState('');
+  const [result, setResult] = useState('');
   const [answers, setAnswers] = useState({});
   const [comments, setComments] = useState('');
   const allOk = checks.every(c => answers[c.key] === true);
   const anyNotOk = checks.some(c => answers[c.key] === false);
-  const submit = result => onSave({
+  const allAnswered = checks.every(c => answers[c.key] !== undefined);
+  const why = !method ? t('workflow.qc_choose_method', 'Choose the method: Test drive or Inspection')
+    : !allAnswered ? t('workflow.qc_answer_all', 'Mark each check OK or Not OK')
+      : !result ? t('workflow.qc_choose_result', 'Choose the result: Pass or Fail')
+        : result === 'passed' && !allOk ? t('workflow.qc_pass_needs_ok', 'A check is Not OK — the result is Fail')
+          : result === 'failed' && !comments.trim() ? t('workflow.say_why', 'Say what failed') : '';
+  const submit = () => onSave({
+    qc_method: method,
     checklist_items: [
       ...checks.map(c => ({ key: c.key, item: c.label, passed: answers[c.key] === true })),
       ...(commentItem ? [{ key: commentItem.key, item: commentItem.label, passed: true, notes: comments.trim() || null }] : []),
@@ -1736,30 +1737,48 @@ function QcModal({ t, card, checklist, onClose, onSave }) {
     overall_result: result,
     inspector_notes: comments.trim() || undefined,
   });
+  const Seg = ({ label, value, onPick, options }) => (
+    <div className="wf-qc-item">
+      <span><b>{label}</b></span>
+      <span className="wf-seg" role="radiogroup" aria-label={label}>
+        {options.map(([k, l, tone]) => (
+          <button key={k} type="button" role="radio" aria-checked={value === k} className={value === k ? `on ${tone || ''}` : ''} onClick={() => onPick(k)}>{l}</button>
+        ))}
+      </span>
+    </div>
+  );
   return (
     <Modal title={`${t('workflow.do_qc', 'Quality check')} — ${card.job_card_number}`} onClose={onClose}
       footer={<>
-        <button className="wf-btn bad" disabled={!comments.trim()} title={!comments.trim() ? t('workflow.say_why', 'Say what failed') : ''} onClick={() => submit('failed')}><Xmark width={15} height={15} /> {t('workflow.qc_fail', 'Failed — rework')}</button>
-        <button className="wf-btn go" disabled={!allOk} onClick={() => submit('passed')}><Check width={15} height={15} /> {t('workflow.qc_pass', 'Passed — ready for collection')}</button>
+        <button className="wf-btn ghost" onClick={onClose}>{t('common.cancel', 'Cancel')}</button>
+        <button className={`wf-btn ${result === 'failed' ? 'bad' : 'go'}`} disabled={!!why} title={why} onClick={submit}>
+          {result === 'failed' ? <><Xmark width={15} height={15} /> {t('workflow.qc_fail', 'Failed — rework')}</>
+            : <><Check width={15} height={15} /> {result === 'passed' ? t('workflow.qc_pass', 'Passed — ready for collection') : t('workflow.qc_save', 'Save the quality check')}</>}
+        </button>
       </>}>
       <div className="wf-qc">
+        <Seg label={t('workflow.qc_method', 'Quality check method')} value={method} onPick={setMethod}
+          options={[['test_drive', t('workflow.qc_m_test_drive', 'Test drive')], ['inspection', t('workflow.qc_m_inspection', 'Inspection')]]} />
         {checks.map((c, n) => (
           <div key={c.key} className={`wf-qc-item ${answers[c.key] === true ? 'ok' : answers[c.key] === false ? 'no' : ''}`}>
             <span><b className="wf-qc-n">{n + 1}</b> {t(`workflow.qc_item.${c.key}`, c.label)}</span>
             <span className="wf-yn">
               <button className={answers[c.key] === true ? 'on ok' : ''} onClick={() => setAnswers(a => ({ ...a, [c.key]: true }))} aria-label={t('workflow.ok', 'OK')}><Check width={15} height={15} /></button>
-              <button className={answers[c.key] === false ? 'on no' : ''} onClick={() => setAnswers(a => ({ ...a, [c.key]: false }))} aria-label={t('workflow.not_ok', 'Not OK')}><Xmark width={15} height={15} /></button>
+              <button className={answers[c.key] === false ? 'on no' : ''} onClick={() => { setAnswers(a => ({ ...a, [c.key]: false })); setResult('failed'); }} aria-label={t('workflow.not_ok', 'Not OK')}><Xmark width={15} height={15} /></button>
             </span>
           </div>
         ))}
+        <Seg label={t('workflow.qc_result', 'Result')} value={result} onPick={setResult}
+          options={[['passed', t('workflow.qc_r_pass', 'Pass'), 'ok'], ['failed', t('workflow.qc_r_fail', 'Fail'), 'no']]} />
       </div>
       {commentItem && (
         <div className="wf-qc-comment">
-          <label htmlFor="wf-qc-comments"><b className="wf-qc-n">{checks.length + 1}</b> {t(`workflow.qc_item.${commentItem.key}`, commentItem.label)}</label>
+          <label htmlFor="wf-qc-comments">{t(`workflow.qc_item.${commentItem.key}`, commentItem.label)}{result === 'failed' ? ' *' : ''}</label>
           <textarea id="wf-qc-comments" className="wf-input" rows={3} value={comments} onChange={e => setComments(e.target.value)}
-            placeholder={anyNotOk ? t('workflow.qc_say_what', 'Say what is not OK — the Team Leader sees this') : t('workflow.qc_optional', 'Optional')} />
+            placeholder={result === 'failed' || anyNotOk ? t('workflow.qc_say_what', 'Say what is not OK — the Team Leader sees this') : t('workflow.qc_optional', 'Optional')} />
         </div>
       )}
+      {why && <p className="wf-muted sm" style={{ marginTop: 8 }}>{why}</p>}
     </Modal>
   );
 }

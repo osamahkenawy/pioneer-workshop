@@ -142,8 +142,14 @@ export function hasCategoryPricing(l) {
   return PART_CATEGORIES.some(c => { const col = catCols(c); return (l[col.price] ?? null) !== null || (l[col.available] ?? null) !== null; });
 }
 
-/** The categories a line is priced in: its job's part type when set (30 Nov 2026), else the estimate's preference. */
-export const linePreference = (l, pref) => (l && PART_CATEGORIES.includes(l.part_type) ? [l.part_type] : pref);
+/** The part types ticked on a line (9 Dec 2026: tick boxes on each part; one job-wide type from 30 Nov). Mirrors lib/workflow.js lineTypes. */
+export function lineTypes(l) {
+  const raw = Array.isArray(l?.part_type) ? l.part_type : String(l?.part_type ?? '').split(',');
+  const set = new Set(raw.map(x => String(x).trim()));
+  return PART_CATEGORIES.filter(c => set.has(c));
+}
+/** The categories a line is priced in: the types ticked on it, else the estimate's preference. */
+export const linePreference = (l, pref) => { const own = lineTypes(l); return own.length ? own : pref; };
 
 /** The requested categories and the alternative (priced, outside the preference) of a part line. */
 export function partOptions(l, estimatePref) {
@@ -191,16 +197,21 @@ export const jobKeyOf = l => String(l.job_name || l.description || 'Job').trim()
  */
 export function summarisePricing(lines, basePref = DEFAULT_PREFERENCE) {
   // The preference, plus any job part type outside it (30 Nov 2026).
-  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => l.part_type === c));
+  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => lineTypes(l).includes(c)));
   const jobs = new Map();
   const alternatives = [];
   let unpricedParts = 0, unpricedLabour = 0, partLines = 0;
   for (const l of lines || []) {
     if (l.line_type === 'discount') continue;
     const key = jobKeyOf(l);
-    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: Object.fromEntries(pref.map(c => [c, 0])), na: {}, alternative: 0, partLines: 0, waiting: 0, type: null });
+    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: Object.fromEntries(pref.map(c => [c, 0])), na: {}, alternative: 0, partLines: 0, waiting: 0, type: null, mixed: false });
     const j = jobs.get(key);
-    if (!j.type && PART_CATEGORIES.includes(l.part_type)) j.type = l.part_type;
+    // The job's one type: every part of it quoted in the same single type.
+    const own = lineTypes(l);
+    if (l.line_type === 'parts' || own.length) {
+      if (own.length !== 1 || (j.type && j.type !== own[0])) j.mixed = true;
+      else j.type = own[0];
+    }
     const qty = Number(l.quantity) || 1;
     if (l.line_type === 'labour') {
       if (!(Number(l.unit_price) > 0)) unpricedLabour++;
@@ -210,9 +221,15 @@ export function summarisePricing(lines, basePref = DEFAULT_PREFERENCE) {
       if (partUnpriced(l, pref)) { unpricedParts++; j.waiting++; }
       if (!hasCategoryPricing(l)) { for (const c of pref) j.parts[c] += qty * Number(l.unit_price || 0); continue; }
       const { requested, alternative } = partOptions(l, pref);
-      for (const o of requested) {
-        if (o.usable) j.parts[o.option] += qty * o.price;
-        else if (o.available === false) j.na[o.option] = true;
+      // In a type the part was ticked for, its price there; in another, its
+      // first priced type (lib/workflow.js summariseEstimatePricing).
+      const fallback = requested.find(o => o.usable) || null;
+      const noneAvailable = requested.length > 0 && requested.every(r => r.available === false);
+      for (const c of pref) {
+        const o = requested.find(r => r.option === c);
+        const at = o || fallback;
+        if (at?.usable) j.parts[c] += qty * at.price;
+        else if (o ? o.available === false : noneAvailable) j.na[c] = true;
       }
       if (alternative) {
         j.alternative += qty * alternative.price;
@@ -223,10 +240,7 @@ export function summarisePricing(lines, basePref = DEFAULT_PREFERENCE) {
     }
   }
   const r2 = n => Math.round(n * 100) / 100;
-  // A job with its own part type counts at it in every column (lib/workflow.js does the same).
-  for (const j of jobs.values()) {
-    if (j.type && pref.includes(j.type)) for (const c of pref) { j.parts[c] = j.parts[j.type] || 0; j.na[c] = j.na[j.type]; }
-  }
+  for (const j of jobs.values()) if (j.mixed) j.type = null;
   const out = [...jobs.values()].map(j => ({
     job: j.job, part_type: j.type, labour: r2(j.labour), other: r2(j.other), part_lines: j.partLines, waiting: j.waiting, na: j.na,
     parts: Object.fromEntries(pref.map(c => [c, r2(j.parts[c])])),
@@ -252,6 +266,7 @@ const perCategory = v => Object.fromEntries(PART_CATEGORIES.map(c => [c, v]));
 const blankLine = () => ({
   key: uid(), id: null, description: '', quantity: 1, unit_price: '', part_number: '', urgency: 'now',
   price: perCategory(''), na: perCategory(false), orig: null,
+  types: null,   // a part's ticked types (9 Dec 2026); null = the form's default
 });
 const blankJob = (name = '') => ({ key: uid(), name, labour: [blankLine()], parts: [blankLine()] });
 
@@ -270,6 +285,7 @@ function jobsFromLines(lines) {
       price: Object.fromEntries(PART_CATEGORIES.map(c => [c, num(l[catCols(c).price]) ?? ''])),
       na: Object.fromEntries(PART_CATEGORIES.map(c => [c, isNA(l[catCols(c).available])])),
       orig: l,
+      types: l.line_type === 'parts' && lineTypes(l).length ? lineTypes(l) : null,
     });
   }
   const jobs = [...byName.values()];
@@ -397,17 +413,20 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   // As the customer asked at the enquiry / work order (client review,
   // 2 Nov 2026): then the estimate offers only those categories.
   const [askedPref, setAskedPref] = useState(null);
-  // One part type per job (client feedback, 30 Nov 2026): the Service Advisor
-  // picks it on each job, a new job starts at the type the customer asked for
-  // (else Genuine), and the estimate's preference is the types its jobs use.
-  // An estimate saved before (no job types) keeps its one preference.
-  const legacyPref = isEdit && !supp && !(editEstimate?.lines || []).some(l => PART_CATEGORIES.includes(l.part_type));
-  const perJob = !supp && !legacyPref;
-  const defaultType = (askedPref && askedPref[0]) || prefState[0] || 'genuine';
-  const typeOfJob = j => (PART_CATEGORIES.includes(j.type) ? j.type : defaultType);
-  const jobTypes = PART_CATEGORIES.filter(c => jobs.some(j => typeOfJob(j) === c));
-  const pref = supp ? [fixedType || prefState[0] || 'genuine'] : perJob ? (jobTypes.length ? jobTypes : [defaultType]) : prefState;
-  const setJobType = (key, type) => setJobs(js => js.map(j => (j.key === key ? { ...j, type } : j)));
+  // Part types on each part (client feedback, 9 Dec 2026; one per job from
+  // 30 Nov): tick boxes Genuine / After-Market / Used on every part line, any
+  // combination. A new part starts at the types the customer asked for (else
+  // Genuine); the Parts Advisor prices a unit price in each ticked type, and
+  // the estimate's preference is the types its parts use. An estimate saved
+  // before job types existed keeps its one preference.
+  const legacyPref = isEdit && !supp && !(editEstimate?.lines || []).some(l => lineTypes(l).length);
+  const perPart = !supp && !legacyPref;
+  const defaultTypes = askedPref?.length ? askedPref : ['genuine'];
+  const typesOf = r => (r?.types?.length ? PART_CATEGORIES.filter(c => r.types.includes(c)) : defaultTypes);
+  const usedTypes = PART_CATEGORIES.filter(c => jobs.some(j => j.parts.some(r => r.description.trim() && typesOf(r).includes(c))));
+  const pref = supp ? [fixedType || prefState[0] || 'genuine'] : perPart ? (usedTypes.length ? usedTypes : defaultTypes) : prefState;
+  // Every part in one type: the totals show one price, not a column per type.
+  const oneType = perPart && pref.length === 1;
   const [submitting, setSubmitting] = useState(null); // null | 'draft' | 'store' | 'send' | 'save'
   const [error, setError] = useState('');
   const [result, setResult] = useState(null); // { kind, estimateId, estimate_number, … }
@@ -552,8 +571,8 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   const labourTotal = allLabour.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0) + fixedAmount;
   // Parts per category of the preference — no fallback to another category.
   const partsByCat = summarisePricing(jobs.flatMap(j => filled(j.parts).map(r => ({
-    ...rowAsPart(r, perJob ? [typeOfJob(j)] : pref, canParts), ...(perJob ? { part_type: typeOfJob(j) } : {}),
-    quantity: Number(r.quantity) || 0, job_name: perJob ? j.key : 'all' }))), pref);
+    ...rowAsPart(r, perPart ? typesOf(r) : pref, canParts), ...(perPart ? { part_type: typesOf(r).join(',') } : {}),
+    quantity: Number(r.quantity) || 0, job_name: 'all' }))), pref);
   const catParts = c => partsByCat.jobs.reduce((sum, x) => sum + (x.parts[c] || 0), 0);
   const partsWaiting = partsByCat.unpricedParts;
   const labourUnpriced = allLabour.filter(r => !(Number(r.unit_price) > 0)).length;
@@ -576,7 +595,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
           quantity: Number(r.quantity) || 1,
           unit_cost: Number(o.unit_cost) || 0,
           urgency: r.urgency,
-          ...(perJob ? { part_type: typeOfJob(j) } : {}),
+          ...(perPart && type === 'parts' ? { part_type: typesOf(r).join(',') } : {}),
         };
         if (type === 'labour') {
           line.unit_price = Number(r.unit_price) || 0;
@@ -587,7 +606,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
           // The categories of the preference only; a delivery date or an
           // alternative set on the Estimates screen is kept by the server.
           if (canParts) {
-            for (const c of (perJob ? [typeOfJob(j)] : pref)) {
+            for (const c of (perPart ? typesOf(r) : pref)) {
               if (!r.na[c] && num(r.price[c]) == null) continue;
               const col = catCols(c);
               line[col.price] = r.na[c] ? null : num(r.price[c]);
@@ -653,6 +672,16 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
         const res = await api.put(`/estimates/${editE.id}`, { lines: buildLines(), parts_preference: pref });
         if (!res.success) { setError(res.message || t('estimates.err_save', 'Could not save the estimate.')); return; }
         onSaved?.({ estimateId: editE.id, estimate_number: editE.estimate_number, edited: true });
+        // Save & send (9 Dec 2026: "why do I have to open it again to click
+        // send?"): straight on to the send step.
+        if (kind === 'send') {
+          const d = await api.get(`/estimates/${editE.id}`).catch(() => null);
+          if (d?.success) {
+            setSendData(d);
+            setResult({ estimateId: editE.id, estimate_number: editE.estimate_number, parts_to_price: 0, pref, kind: 'send' });
+            return;
+          }
+        }
         onClose?.();
         return;
       }
@@ -768,7 +797,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
               )}
               {!isEdit && intakeWo && (
                 <RaiseNotice t={t} check={check} woId={intakeWo.id} onClose={onClose}
-                  onKind={k => { setWantKind(k); setJobs([blankJob()]); setFromReport(null); setError(''); }} />
+                  onKind={intakeWorkOrder ? k => { setWantKind(k); setJobs([blankJob()]); setFromReport(null); setError(''); } : null} />
               )}
             </>
           )}
@@ -890,8 +919,8 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
 
               {jobs.map((j, ji) => (
                 <JobBlock
-                  key={j.key} t={t} job={j} index={ji} canRemove={jobs.length > 1} pref={perJob ? [typeOfJob(j)] : pref} fromReport={supp && j.reportKey != null}
-                  type={perJob ? typeOfJob(j) : null} onType={c => setJobType(j.key, c)}
+                  key={j.key} t={t} job={j} index={ji} canRemove={jobs.length > 1} pref={pref} fromReport={supp && j.reportKey != null}
+                  typesOf={perPart ? typesOf : null}
                   canParts={canParts} canLabour={canLabour}
                   onName={v => setJobName(j.key, v)}
                   onRemove={() => removeJob(j.key)}
@@ -913,12 +942,12 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                 {fixedAmount > 0 && <Row label={t('estimates.fixed_fee_row', 'Fixed cost — {{label}}', { label: fixedFee.label })} value={money(fixedAmount)} />}
                 {allParts.length > 0 && (partsWaiting === allParts.length ? (
                   <Row label={t('estimates.parts', 'Parts')} value={t('estimates.priced_by_store', 'Priced by the Store')} muted />
-                ) : (perJob ? [pref[0]] : pref).map(c => (
-                  <Row key={c} label={perJob ? t('estimates.parts', 'Parts') : t('estimates.parts_cat', 'Parts — {{cat}}', { cat: categoryLabel(t, c) })} value={money(catParts(c))} />
+                ) : pref.map(c => (
+                  <Row key={c} label={oneType ? t('estimates.parts', 'Parts') : t('estimates.parts_cat', 'Parts — {{cat}}', { cat: categoryLabel(t, c) })} value={money(catParts(c))} />
                 )))}
                 <div style={st.totalDivider} />
-                {allParts.length > 0 && partsWaiting < allParts.length ? (perJob ? [pref[0]] : pref).map(c => (
-                  <Row key={c} label={perJob ? t('estimates.total_vat', 'Estimate total (incl. {{v}}% VAT)', { v: vatRate }) : t('estimates.total_cat_vat', 'Total with {{cat}} parts (incl. {{v}}% VAT)', { cat: categoryLabel(t, c), v: vatRate })}
+                {allParts.length > 0 && partsWaiting < allParts.length ? pref.map(c => (
+                  <Row key={c} label={oneType ? t('estimates.total_vat', 'Estimate total (incl. {{v}}% VAT)', { v: vatRate }) : t('estimates.total_cat_vat', 'Total with {{cat}} parts (incl. {{v}}% VAT)', { cat: categoryLabel(t, c), v: vatRate })}
                     value={money(withVat(labourTotal + catParts(c)))} strong />
                 )) : (
                   <Row label={allParts.length ? t('estimates.labour_vat', 'Labour (incl. {{v}}% VAT)', { v: vatRate }) : t('estimates.total_vat', 'Estimate total (incl. {{v}}% VAT)', { v: vatRate })}
@@ -929,7 +958,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                     <Label width={14} height={14} style={{ flexShrink: 0 }} />
                     {canParts
                       ? t('estimates.parts_unpriced_self_cat', '{{n}} part line(s) have no price yet — enter {{cats}} or mark it not available.', { n: partsWaiting, cats: categoryWords(t, pref) })
-                      : perJob ? t('estimates.parts_to_store_job', '{{n}} part line(s) will go to the Store for pricing when you save.', { n: partsWaiting })
+                      : perPart ? t('estimates.parts_to_store_job', '{{n}} part line(s) will go to the Store for pricing when you save.', { n: partsWaiting })
                       : t('estimates.parts_to_store_cat', '{{n}} part line(s) will go to the Store for pricing ({{cats}}) when you save.', { n: partsWaiting, cats: categoryWords(t, pref) })}
                   </p>
                 )}
@@ -943,9 +972,17 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
             <button style={st.ghostBtn} onClick={onClose}>{blocked ? t('estimates.close', 'Close') : t('estimates.cancel', 'Cancel')}</button>
             {!blocked && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               {isEdit ? (
-                <button style={{ ...st.primaryBtn, opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('save')}>
-                  <FloppyDisk width={15} height={15} /> {submitting ? t('estimates.saving', 'Saving…') : t('estimates.save_changes', 'Save changes')}
-                </button>
+                <>
+                  <button style={{ ...(partsWaiting > 0 || labourUnpriced > 0 ? st.primaryBtn : st.ghostBtn), opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('save')}>
+                    <FloppyDisk width={15} height={15} /> {submitting === 'save' ? t('estimates.saving', 'Saving…') : t('estimates.save_changes', 'Save changes')}
+                  </button>
+                  {/* Everything priced: save and send in one go. */}
+                  {partsWaiting === 0 && labourUnpriced === 0 && canLabour && (
+                    <button style={{ ...st.primaryBtn, opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('send')}>
+                      <SendMail width={15} height={15} /> {submitting === 'send' ? t('estimates.saving', 'Saving…') : t('estimates.save_and_send', 'Save & send…')}
+                    </button>
+                  )}
+                </>
               ) : partsWaiting > 0 ? (
                 <button style={{ ...st.primaryBtn, opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('store')}>
                   <Label width={15} height={15} /> {submitting ? t('estimates.saving', 'Saving…') : t('estimates.send_to_store', 'Save & send to the Store for pricing')}
@@ -959,9 +996,11 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                   <button style={{ ...st.ghostBtn, opacity: submitting ? 0.6 : 1 }} disabled={!!submitting} onClick={() => submit('draft')}>
                     <FloppyDisk width={15} height={15} /> {submitting === 'draft' ? t('estimates.saving', 'Saving…') : t('estimates.save_draft', 'Save as draft')}
                   </button>
-                  <button style={{ ...st.primaryBtn, opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('send')}>
-                    <SendMail width={15} height={15} /> {submitting === 'send' ? t('estimates.saving', 'Saving…') : t('estimates.save_and_send', 'Save & send…')}
-                  </button>
+                  {canLabour && (
+                    <button style={{ ...st.primaryBtn, opacity: submitting ? 0.7 : 1 }} disabled={!!submitting} onClick={() => submit('send')}>
+                      <SendMail width={15} height={15} /> {submitting === 'send' ? t('estimates.saving', 'Saving…') : t('estimates.save_and_send', 'Save & send…')}
+                    </button>
+                  )}
                 </>
               )}
             </div>}
@@ -1044,7 +1083,7 @@ function RaiseNotice({ t, check, woId, onClose, onKind }) {
         <div>{check.message}</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           {go && <Link to={go.to} onClick={onClose} style={{ ...st.ghostBtn, textDecoration: 'none', padding: '7px 12px', fontSize: 12.5 }}>{go.label}</Link>}
-          {suppInstead && (
+          {suppInstead && onKind && (
             <button type="button" style={{ ...st.primaryBtn, padding: '7px 14px', fontSize: 12.5 }} onClick={() => onKind('supplementary')}>
               <Plus width={14} height={14} /> {t('estimates.raise_supp_instead', 'Raise a supplementary estimate')}
             </button>
@@ -1152,13 +1191,23 @@ function ReportPicker({ t, report, jobs, onToggle }) {
 }
 
 /* ── One job: name + labour lines + part lines ─────────────────────────── */
-function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName, onRemove, onLine, onAdd, onDel, fromReport = false, type = null, onType }) {
+function JobBlock({ t, job, index, canRemove, pref: estimatePref, canParts, canLabour, onName, onRemove, onLine, onAdd, onDel, fromReport = false, typesOf = null }) {
   const lab = job.labour.filter(r => r.description.trim());
   const par = job.parts.filter(r => r.description.trim());
   const labour = lab.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0);
-  // `type`: the job's part type (30 Nov 2026) — its lines are priced in it only.
-  const asLine = r => ({ ...rowAsPart(r, pref, canParts), ...(type ? { part_type: type } : {}) });
+  // `typesOf(row)`: the part types ticked on a part (9 Dec 2026) — it is priced in those only.
+  const rowPref = r => (typesOf ? typesOf(r) : estimatePref);
+  // This job's columns: the types its parts are quoted in.
+  const pref = typesOf ? (PART_CATEGORIES.filter(c => par.some(r => typesOf(r).includes(c))).length
+    ? PART_CATEGORIES.filter(c => par.some(r => typesOf(r).includes(c))) : typesOf(null)) : estimatePref;
+  const asLine = r => ({ ...rowAsPart(r, rowPref(r), canParts), ...(typesOf ? { part_type: typesOf(r).join(',') } : {}) });
   const sum = summarisePricing(par.map(r => ({ ...asLine(r), quantity: Number(r.quantity) || 0, job_name: 'job' })), pref);
+  // A tick box on or off; a part keeps at least one type.
+  const toggleType = (r, c) => {
+    const now = typesOf(r);
+    const next = now.includes(c) ? now.filter(x => x !== c) : PART_CATEGORIES.filter(x => x === c || now.includes(x));
+    if (next.length) onLine('parts', r.key, 'types', next);
+  };
   const waiting = sum.unpricedParts;
   const parts = c => sum.jobs[0]?.parts[c] || 0;
   return (
@@ -1175,15 +1224,6 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
           </button>
         )}
       </div>
-      {type && (
-        <div style={st.typeRow} role="radiogroup" aria-label={t('estimates.job_part_type', 'Part type for this job')}>
-          <span style={st.typeLbl}>{t('estimates.job_part_type_short', 'Part type')}</span>
-          {PART_CATEGORIES.map(c => (
-            <button key={c} type="button" role="radio" aria-checked={type === c} onClick={() => onType?.(c)}
-              style={{ ...st.typeBtn, ...(type === c ? st.typeBtnOn : null) }}>{categoryLabel(t, c)}</button>
-          ))}
-        </div>
-      )}
 
       <div style={st.sectionLabel}><Wrench width={13} height={13} /> {t('estimates.labour', 'Labour')}</div>
       {job.labour.map(r => (
@@ -1222,16 +1262,32 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
               value={r.quantity} onChange={e => onLine('parts', r.key, 'quantity', e.target.value)} />
             <button style={st.lineDel} onClick={() => onDel('parts', r.key)} aria-label={t('estimates.remove_line', 'Remove line')}><Trash width={15} height={15} /></button>
           </div>
+          {/* Which types this part is quoted in (client feedback, 9 Dec 2026). */}
+          {typesOf && (
+            <div style={st.typeRow} role="group" aria-label={t('estimates.part_types_for', 'Part types for {{part}}', { part: r.description || t('estimates.this_part', 'this part') })}>
+              <span style={st.typeLbl}>{t('estimates.part_type_short', 'Part type')}</span>
+              {PART_CATEGORIES.map(c => {
+                const on = typesOf(r).includes(c);
+                return (
+                  <label key={c} style={{ ...st.typeCheck, ...(on ? st.typeCheckOn : null) }}
+                    title={on && typesOf(r).length === 1 ? t('estimates.type_keep_one', 'At least one type is needed') : undefined}>
+                    <input type="checkbox" checked={on} onChange={() => toggleType(r, c)} style={{ margin: 0 }} />
+                    {categoryLabel(t, c)}
+                  </label>
+                );
+              })}
+            </div>
+          )}
           {canParts ? (
             <div style={st.priceRow}>
-              {pref.map(c => (
+              {rowPref(r).map(c => (
                 <PriceInput key={c} t={t} label={categoryLabel(t, c)} value={r.price[c]} na={r.na[c]}
                   onValue={v => onLine('parts', r.key, 'price', { ...r.price, [c]: v })}
                   onNA={v => onLine('parts', r.key, 'na', { ...r.na, [c]: v })} />
               ))}
             </div>
           ) : r.orig ? (
-            <div style={st.priceReadonly}><StorePrices t={t} line={type ? { ...r.orig, part_type: type } : r.orig} pref={pref} /></div>
+            <div style={st.priceReadonly}><StorePrices t={t} line={typesOf ? { ...r.orig, part_type: typesOf(r).join(',') } : r.orig} pref={rowPref(r)} /></div>
           ) : null}
         </div>
       ))}
@@ -1252,9 +1308,11 @@ function JobBlock({ t, job, index, canRemove, pref, canParts, canLabour, onName,
 }
 
 function PriceInput({ t, label, value, na, onValue, onNA }) {
+  // The price of one part (× the quantity on the estimate) — entered by the
+  // Parts Advisor, never the Service Advisor (client feedback, 9 Dec 2026).
   return (
     <div style={st.priceCell}>
-      <span style={st.priceLbl}>{label}</span>
+      <span style={st.priceLbl}>{label}<br /><span style={{ fontWeight: 500, fontSize: 11, color: '#64748b' }}>{t('estimates.unit_price', 'Unit price')}</span></span>
       <input style={{ ...st.input, width: 104, background: na ? '#f1f5f9' : '#fff' }} type="number" min="0" step="0.01"
         placeholder={na ? t('estimates.not_available_short', 'Not available') : 'AED'} disabled={na} aria-label={label}
         value={na ? '' : value} onChange={e => onValue(e.target.value)} />
@@ -1635,6 +1693,8 @@ const st = {
   typeLbl: { fontSize: 12, fontWeight: 700, color: '#64748b', marginInlineEnd: 2 },
   typeBtn: { padding: '4px 11px', borderRadius: 999, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
   typeBtnOn: { border: `1px solid ${NAVY}`, background: NAVY, color: '#fff' },
+  typeCheck: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 999, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
+  typeCheckOn: { border: `1px solid ${NAVY}`, background: '#eef2f8', color: NAVY },
   jobCard: { border: '1.5px solid #e2e8f0', borderRadius: 14, padding: '12px 14px 14px', marginBottom: 12, background: '#fff' },
   jobHead: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' },
   jobNo: { fontSize: 11, fontWeight: 800, color: '#fff', background: NAVY, borderRadius: 999, padding: '3px 10px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 },

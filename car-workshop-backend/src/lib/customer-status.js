@@ -297,7 +297,7 @@ export async function buildCustomerStatus({ token, workOrderId, workshopId } = {
       work_order_number: w.work_order_number,
       job_card_number: mainCard?.job_card_number || null,
       opened_at: extra?.created_at || null,
-      reported_issue: w.description ? clip(w.description, 200) : null,
+      reported_issue: w.description ? clip(w.description, 600) : null,
     },
     stage: { key: stageKey, since, detail: stageDetail },
     special,

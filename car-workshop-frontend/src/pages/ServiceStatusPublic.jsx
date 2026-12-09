@@ -8,14 +8,15 @@
  * is drawn by ServiceStatusCard: where the car is in the seven stages, what
  * to do now, and how to reach the workshop.
  *
- * Phone first, one column (max 560px, centred on desktop). No map, GPS,
- * sockets or polling — the customer refreshes when they want to.
+ * Full width (ServiceStatusPageView): hero, the seven stages across the
+ * page, then two columns; one column on a phone. It refreshes itself every
+ * minute while the tab is visible, and the customer can refresh by hand.
  */
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Refresh, Language, WarningTriangle } from 'iconoir-react';
-import ServiceStatusCard from '../components/service-status/ServiceStatusCard';
+import ServiceStatusPageView from '../components/service-status/ServiceStatusPageView';
 import { logoSrc, onLogoError } from '../components/service-status/workshopLogo';
 import './ServiceStatusPublic.css';
 
@@ -49,6 +50,15 @@ export default function ServiceStatusPublic() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Live: a quiet refresh every minute while the page is on screen.
+  useEffect(() => {
+    if (phase !== 'ready') return undefined;
+    const tick = () => { if (document.visibilityState === 'visible') load({ silent: true }); };
+    const id = setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, [phase, load]);
+
   const isArabic = i18n.language === 'ar';
   const toggleLanguage = () => i18n.changeLanguage(isArabic ? 'en' : 'ar');
   const workshop = status?.workshop || {};
@@ -62,14 +72,31 @@ export default function ServiceStatusPublic() {
               onError={onLogoError} />
             <span className="ssp-brand-name">{workshop.name || t('serviceStatus.workshop_fallback', 'Pioneer Car Service')}</span>
           </div>
-          <button type="button" className="ssp-lang" onClick={toggleLanguage}
-            aria-label={isArabic ? 'English' : 'العربية'}>
-            <Language width={18} height={18} aria-hidden="true" />
-            <span>{isArabic ? 'English' : 'العربية'}</span>
-          </button>
+          <div className="ssp-header-actions">
+            {phase === 'ready' && (
+              <span className="ssp-live" title={updatedAt ? updatedAt.toLocaleTimeString(i18n.language || undefined, { hour: 'numeric', minute: '2-digit' }) : ''}>
+                <span className="ssp-live-dot" aria-hidden="true" /> {t('serviceStatus.live', 'Live')}
+              </span>
+            )}
+            {phase === 'ready' && (
+              <button type="button" className="ssp-lang" onClick={() => load({ silent: true })} disabled={refreshing}
+                aria-label={t('serviceStatus.refresh', 'Refresh')}>
+                <Refresh width={18} height={18} className={refreshing ? 'ssp-spin' : ''} aria-hidden="true" />
+                <span className="ssp-hide-sm">{t('serviceStatus.refresh', 'Refresh')}</span>
+              </button>
+            )}
+            <button type="button" className="ssp-lang" onClick={toggleLanguage}
+              aria-label={isArabic ? 'English' : 'العربية'}>
+              <Language width={18} height={18} aria-hidden="true" />
+              <span>{isArabic ? 'English' : 'العربية'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
+      {phase === 'ready' && status && <ServiceStatusPageView status={status} updatedAt={updatedAt} />}
+
+      {phase !== 'ready' && (
       <main className="ssp-main">
         <h1 className="ssp-heading">{t('serviceStatus.page_title', 'Your car at the workshop')}</h1>
 
@@ -97,22 +124,8 @@ export default function ServiceStatusPublic() {
           </div>
         )}
 
-        {phase === 'ready' && status && (
-          <>
-            <ServiceStatusCard status={status} variant="full" />
-            <footer className="ssp-footer">
-              <span>{updatedAt && t('serviceStatus.updated', 'Updated {{time}}', {
-                time: updatedAt.toLocaleTimeString(i18n.language || undefined, { hour: 'numeric', minute: '2-digit' }),
-              })}</span>
-              <button type="button" className="ssc-btn ssc-btn-ghost" onClick={() => load({ silent: true })} disabled={refreshing}>
-                <Refresh width={18} height={18} className={refreshing ? 'ssp-spin' : ''} />
-                {t('serviceStatus.refresh', 'Refresh')}
-              </button>
-            </footer>
-          </>
-        )}
-
       </main>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { requireManager } from '../lib/access.js';
 import { requireCapability, isManagerRole, can } from '../lib/roles.js';
 import { logAudit } from '../lib/audit.js';
+import { recordNameChange } from '../lib/customer-name.js';
 import { isServiceAdvisor } from '../lib/workflow.js';
 import { stripMarkupFields, clampTextFields, stripMarkup } from '../lib/sanitize.js';
 import { sendNotificationEmail } from '../lib/email.js';
@@ -1118,6 +1119,15 @@ router.put('/:id', canEditCustomers, async (req, res) => {
        latitude || null, longitude || null, credit_limit || 0,
        notes || null, isActive, req.params.id, req.workshopId]
     );
+    // A name changed by hand shows on the customer's history too.
+    await recordNameChange({ workshopId: req.workshopId, customerId: existing.id, oldName: existing.full_name, newName: full_name,
+      source: 'staff_edit', userId: req.user?.id });
+    // And a changed e-mail (9 Dec 2026).
+    if (String(existing.email || '').trim().toLowerCase() !== String(email || '').trim().toLowerCase() && email) {
+      await query(`INSERT INTO customer_name_changes (workshop_id, customer_id, field, old_name, new_name, source, changed_by)
+                   VALUES (?,?,?,?,?,?,?)`, [req.workshopId, existing.id, 'email', existing.email || null, String(email).trim().slice(0, 190), 'staff_edit', req.user?.id || null])
+        .catch(e => console.error('[customers] email history:', e.message));
+    }
     // Who reclassified or switched off an account was not recorded anywhere.
     if (classChanged || subChanged || entityChanged) {
       await logAudit({

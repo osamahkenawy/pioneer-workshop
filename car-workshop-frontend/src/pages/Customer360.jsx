@@ -6,6 +6,7 @@ import {
   Bell, Phone, Mail, MapPin, Plus, ArrowLeft, ArrowRight, CheckCircle,
   Clock, ClipboardCheck, Search, Download, Filter, MoreVert, Wrench, Xmark,
   Key, Copy,
+  EditPencil,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { fmtCurrency } from '../utils/currency';
@@ -34,6 +35,7 @@ const EVENT_META = {
   reminder_sent:        { Icon: Bell,           tone: 'amber'  },
   estimate:             { Icon: Page,           tone: 'amber'  },
   booking:              { Icon: Calendar,       tone: 'blue'   },
+  name_change:          { Icon: EditPencil,     tone: 'violet' },
 };
 
 const TONES = {
@@ -352,7 +354,7 @@ export default function Customer360() {
     const groups = {
       work:     ['work_order', 'work_order_completed', 'booking'],
       enquiry:  ['enquiry', 'estimate'],
-      activity: ['activity', 'reminder_sent'],
+      activity: ['activity', 'reminder_sent', 'name_change'],
       money:    ['invoice'],
       feedback: ['feedback'],
     };

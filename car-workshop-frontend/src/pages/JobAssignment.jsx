@@ -20,6 +20,7 @@ import { buildStatusMessage, shareViaWhatsApp } from '../lib/whatsapp';
 import { hasModule, MODULES } from '../lib/modules';
 import { canDo } from '../lib/permissions';
 import RequestPartsDialog from '../components/workflow/RequestPartsDialog';
+import JobTasksPanel, { PartsIssueBox } from '../components/workflow/JobTasksPanel';
 import './JobAssignment.css';
 
 const PART_STATUS_STYLE = {
@@ -474,6 +475,10 @@ export default function JobAssignment() {
   // else). Without it the board is read-only: no select, assign, reassign,
   // unassign, auto-assign or drag.
   const canAssign = canDo(user, 'job.assign');
+  // 9 Dec 2026: no main technician — "I have to choose one technician for
+  // each job". The whole-job-card controls (select, auto-assign, drag,
+  // reassign) are off; each job is assigned on "Assign technicians".
+  const WHOLE_CARD = false;
   // Point 5 (client feedback, 16 Nov 2026): the parts are requested from the
   // Store (MRN) here too. A job card whose approved work has parts and no MRN
   // yet ("Parts to request", backend lib/parts-request.js) cannot be assigned
@@ -481,6 +486,9 @@ export default function JobAssignment() {
   const canRequestParts = canDo(user, 'parts.request');
   const assignable = o => !o.parts_request_needed;
   const [partsFor, setPartsFor] = useState(null); // the job card whose parts are being requested
+  // The job card whose jobs are being given their technicians — several
+  // technicians on one job card, one per job (client feedback, 9 Dec 2026).
+  const [techsFor, setTechsFor] = useState(null);
   const [notice, setNotice] = useState('');
   const dialCode = getPhoneCodeForCountry(workshop?.country);
   const [board, setBoard]                 = useState({ unassigned: [], active_deliveries: [], available_mechanics: [], all_mechanics: [] });
@@ -609,7 +617,7 @@ export default function JobAssignment() {
           fetchBoard();
           break;
         case 'a':
-          if (e.shiftKey && canAssign) {
+          if (e.shiftKey && canAssign && WHOLE_CARD) {
             // Shift+A = auto-assign all
             e.preventDefault();
             handleAutoAssignAll();
@@ -1012,7 +1020,9 @@ export default function JobAssignment() {
   const OrderCard = ({ order, showUnassign }) => {
     const tone = woTone(order);
     const needsParts = !!order.parts_request_needed;
-    const canDrag = canAssign && !showUnassign && !needsParts;
+    const canDrag = WHOLE_CARD && canAssign && !showUnassign && !needsParts;
+    const jobTechs = order.job_techs || [];
+    const jobsWaiting = jobTechs.filter(x => !x.mechanic_id).length;
     const isSelected = selectedWorkOrders.has(order.id);
     const lines = order.items || [];
     const work = lines.length ? lines.map(i => i.name).filter(Boolean) : [];
@@ -1062,7 +1072,7 @@ export default function JobAssignment() {
                 <MapPin width={13} height={13} style={{ color:'#7c3aed' }} /> {order.service_bay_name}
               </span>
             )}
-            {order.mechanic_name && (
+            {!jobTechs.length && order.mechanic_name && (
               <span style={{ color:'#15803d', fontWeight:600 }}>
                 <Wrench width={13} height={13} style={{ color:'#15803d' }} /> {order.mechanic_name}
               </span>
@@ -1076,12 +1086,22 @@ export default function JobAssignment() {
                 <Calendar width={12} height={12} /> {t('jobAssignment.booked', 'Booked {{date}}', { date: fmtDayTime(order.scheduled_at) })}
               </span>
             ) : null}
-            {(order.parts || []).length > 0 && (
-              <span>
-                <Package width={12} height={12} /> {t('jobAssignment.parts_count', '{{count}} parts', { count: order.parts.length })}
-              </span>
-            )}
           </div>
+
+          {/* Each job and its technician (no main technician, 9 Dec 2026) */}
+          {jobTechs.length > 0 && (
+            <ul className="ja-jobtechs">
+              {jobTechs.map(x => (
+                <li key={x.id} className={x.mechanic_id ? 'has-tech' : 'no-tech'}>
+                  <span className="ja-jobtechs-job">{x.job_name}</span>
+                  <span className="ja-jobtechs-tech"><Wrench width={11} height={11} /> {x.mechanic_name || t('jobAssignment.no_tech_yet', 'No technician')}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Parts issued by the Store, or still waiting — before anyone is assigned */}
+          {order.parts_issue && order.parts_issue.requested > 0 && <PartsIssueBox pi={order.parts_issue} t={t} compact />}
 
           {/* Parts to request (MRN) before anyone can be assigned */}
           {needsParts && (
@@ -1100,6 +1120,17 @@ export default function JobAssignment() {
 
           {/* Action buttons */}
           <div className="job-assignment-actions" style={{ flexWrap: 'wrap' }}>
+            {canAssign && !needsParts && (
+              <button type="button" className="btn-sm"
+                onClick={(e) => { e.stopPropagation(); setTechsFor(order); }}
+                title={t('jobAssignment.techs_per_job_tip', 'Give each job its own technician — several technicians on one job card')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5, borderRadius: 8, minHeight: 44, padding: '6px 14px',
+                  border: 'none', color: '#fff', background: jobsWaiting || !jobTechs.length ? 'linear-gradient(135deg,#ea580c,#c2410c)' : 'linear-gradient(135deg,#16a34a,#15803d)' }}>
+                <Group width={14} height={14} /> {jobsWaiting
+                  ? t('jobAssignment.assign_techs_n', 'Assign technicians ({{n}} waiting)', { n: jobsWaiting })
+                  : jobTechs.length ? t('jobAssignment.techs_change', 'Technicians') : t('jobAssignment.assign_techs', 'Assign technicians')}
+              </button>
+            )}
             <button
               className="btn-sm"
               onClick={(e) => { e.stopPropagation(); openDrawer(order); }}
@@ -1120,7 +1151,7 @@ export default function JobAssignment() {
                 <Lock width={13} height={13} /> {t('jobAssignment.assign_blocked', 'Assign')}
               </button>
             )}
-            {canAssign && !showUnassign && !needsParts && (
+            {WHOLE_CARD && canAssign && !showUnassign && !needsParts && (
               <>
                 <button
                   className={`btn-sm ${isSelected ? 'btn-sm-primary' : 'btn-sm-outline'}`}
@@ -1150,7 +1181,7 @@ export default function JobAssignment() {
                 </button>
               </>
             )}
-            {canAssign && showUnassign && (
+            {WHOLE_CARD && canAssign && showUnassign && (
               <>
                 <button
                   className="btn-sm"
@@ -1177,7 +1208,7 @@ export default function JobAssignment() {
             )}
           </div>
           {/* Reassign mechanic picker */}
-          {canAssign && reassigningOrder === order.id && (
+          {WHOLE_CARD && canAssign && reassigningOrder === order.id && (
             <div style={{
               marginTop: 6, padding: '8px 10px', borderRadius: 10,
               background: '#eff6ff', border: '1px solid #bfdbfe',
@@ -1526,6 +1557,25 @@ export default function JobAssignment() {
           <button type="button" onClick={() => setNotice('')} aria-label={t('jobAssignment.dismiss', 'Dismiss')}><Xmark width={14} height={14} /></button>
         </div>
       )}
+      {techsFor && (
+        <div role="dialog" aria-modal="true" aria-label={t('jobAssignment.techs_per_job', 'Technicians per job')}
+          onClick={() => { setTechsFor(null); fetchBoard(); }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', zIndex: 1000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 12px', overflowY: 'auto' }}>
+          <div onClick={e => e.stopPropagation()}
+            style={{ background: '#fff', borderRadius: 14, width: 'min(760px, 100%)', padding: '16px 18px 18px', boxShadow: '0 20px 50px rgba(15,23,42,.3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+              <Group width={18} height={18} color="#244066" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#244066' }}>{t('jobAssignment.techs_per_job_title', 'Technicians per job — {{jc}}', { jc: jcNo(techsFor) })}</div>
+                <div style={{ fontSize: 12.5, color: '#64748b' }}>{t('jobAssignment.techs_per_job_hint', 'Assign each job to its technician. Several technicians can work on the same job card.')}</div>
+              </div>
+              <button type="button" onClick={() => { setTechsFor(null); fetchBoard(); }} aria-label={t('jobAssignment.close', 'Close')}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><Xmark width={18} height={18} /></button>
+            </div>
+            <JobTasksPanel workOrderId={techsFor.id} />
+          </div>
+        </div>
+      )}
       {partsFor && (
         <RequestPartsDialog workOrderId={partsFor.id} onClose={() => setPartsFor(null)}
           onDone={res => {
@@ -1549,7 +1599,7 @@ export default function JobAssignment() {
       )}
 
       {/* ── Assignment Panel (bulk) ── */}
-      {canAssign && selectedWorkOrders.size > 0 && (
+      {WHOLE_CARD && canAssign && selectedWorkOrders.size > 0 && (
         <div className="assign-panel">
           <div className="assign-panel-label">
             <PasteClipboard width={16} height={16} />
@@ -1590,7 +1640,7 @@ export default function JobAssignment() {
               <div className="col-dot" style={{ background: '#f59e0b' }} />
               <h3>{t('job-assignment.col.unassigned')}</h3>
               <span className="col-count amber">{filteredUnassigned.length}</span>
-              {canAssign && filteredUnassigned.length > 0 && (
+              {WHOLE_CARD && canAssign && filteredUnassigned.length > 0 && (
                 <>
                 <button
                   onClick={() => {

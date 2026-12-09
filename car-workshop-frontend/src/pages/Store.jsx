@@ -22,7 +22,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Refresh, CheckCircle, WarningTriangle, Calendar, Package,
-  NavArrowRight, Bell, Hourglass, Search, Car, Xmark, User, Clock,
+  NavArrowRight, Bell, Hourglass, Search, Car, Xmark, User, Clock, Check,
 } from 'iconoir-react';
 import api from '../lib/api';
 import Toast, { useToast } from '../components/Toast';
@@ -85,11 +85,10 @@ export default function Store() {
   const canAct = canActOnStore(user);
   const { toasts, showToast } = useToast();
 
-  const [tab, setTab] = useState('requisitions');
-  const [filter, setFilter] = useState('all');           // all | check | recheck | waiting
   const [search, setSearch] = useState('');
   const [items, setItems] = useState([]);
   const [estimates, setEstimates] = useState([]);
+  const [issued, setIssued] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [panel, setPanel] = useState({});                // itemId → 'issue' | 'na'
@@ -107,6 +106,7 @@ export default function Store() {
       ]);
       if (res.success) {
         setItems(res.data?.items || []);
+        setIssued(res.data?.issued || []);
         setEstimates(est?.success ? est.estimates || [] : []);
         setLoadError('');
       } else {
@@ -141,10 +141,11 @@ export default function Store() {
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase();
     const visible = withState.filter(i => {
-      if (filter !== 'all' && i._state !== filter) return false;
       if (!q) return true;
-      return [i.description, i.part_number, i.work_order_number, i.plate_number, i.job_card_number, i.req_number, i.requested_by_name]
-        .some(v => String(v || '').toLowerCase().includes(q));
+      const flat = q.replace(/[\s\-/]/g, '');
+      return [i.description, i.part_number, i.work_order_number, i.plate_number, i.job_card_number, i.req_number, i.requested_by_name, i.customer_name, i.make, i.model]
+        .some(v => String(v || '').toLowerCase().includes(q))
+        || (flat.length >= 2 && String(i.plate_number || '').toLowerCase().replace(/[\s\-/]/g, '').includes(flat));
     });
     const map = new Map();
     for (const i of visible) {
@@ -152,17 +153,39 @@ export default function Store() {
       if (!map.has(key)) {
         map.set(key, {
           work_order_id: i.work_order_id, work_order_number: i.work_order_number,
-          plate_number: i.plate_number, lines: [], rank: 9,
+          plate_number: i.plate_number, car: [i.make, i.model, i.year].filter(Boolean).join(' '),
+          customer_name: i.customer_name, mrns: new Set(), newest: '', lines: [], rank: 9,
         });
       }
       const g = map.get(key);
       g.lines.push(i);
+      if (i.req_number) g.mrns.add(i.req_number);
+      if (String(i.requested_at || '') > g.newest) g.newest = String(i.requested_at || '');
       g.rank = Math.min(g.rank, STATE_RANK[i._state]);
     }
-    const list = [...map.values()];
+    const list = [...map.values()].map(g => ({ ...g, mrns: [...g.mrns] }));
     list.forEach(g => g.lines.sort((a, b) => STATE_RANK[a._state] - STATE_RANK[b._state]));
-    return list.sort((a, b) => a.rank - b.rank);
-  }, [withState, filter, search]);
+    // The newest work order first (9 Dec 2026: "show the new work order first").
+    return list.sort((a, b) => (a.newest < b.newest ? 1 : a.newest > b.newest ? -1 : a.rank - b.rank));
+  }, [withState, search]);
+
+  // One page (9 Dec 2026: "the storekeeper should see all his requests in one
+  // single page"): what to issue now, what to price, what is on order, what
+  // went out — each a section, one search for all of them.
+  const splitGroups = (keep) => groups
+    .map(g => ({ ...g, lines: g.lines.filter(keep) }))
+    .filter(g => g.lines.length);
+  const todoGroups = splitGroups(i => i._state !== 'waiting');
+  const waitingGroups = splitGroups(i => i._state === 'waiting');
+  const qAll = search.trim().toLowerCase();
+  const qFlat = qAll.replace(/[\s\-/]/g, '');
+  const matches = (...vals) => !qAll || vals.some(v => String(v || '').toLowerCase().includes(qAll))
+    || (qFlat.length >= 2 && vals.some(v => String(v || '').toLowerCase().replace(/[\s\-/]/g, '').includes(qFlat)));
+  const pricing = [...estimates]
+    .filter(e => matches(e.estimate_number, e.customer_full_name, e.customer_name, e.plate_number, e.vehicle_plate, e.work_order_number, e.intake_work_order_number))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const issuedShown = issued.filter(r => matches(r.description, r.part_number, r.work_order_number, r.plate_number, r.req_number, r.customer_name, r.job_card_number));
+  const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   /* ── actions ── */
   const openPanel = (item, kind) => {
@@ -260,113 +283,34 @@ export default function Store() {
     );
   };
 
-  const FILTERS = [
-    { key: 'all', label: t('store.filter_all', 'All lines'), dot: 'var(--slate-500)', sub: t('store.sub_all', 'open requisition lines') },
-    { key: 'recheck', label: t('store.filter_recheck', 'Check again now'), dot: 'var(--rose-600)', sub: t('store.sub_recheck', 'expected date has come') },
-    { key: 'check', label: t('store.filter_check', 'To check'), dot: 'var(--blue-600)', sub: t('store.sub_check', 'issue or give a date') },
-    { key: 'waiting', label: t('store.filter_waiting', 'Waiting for parts to arrive'), dot: 'var(--amber-600)', sub: t('store.sub_waiting', 'with an expected date') },
-  ];
 
-  return (
-    <div className="pk-page st-wrap">
-      <div className="pk-head">
-        <div>
-          <h1 className="pk-title">{t('store.title', 'Store')}</h1>
-          <p className="pk-sub">{t('store.subtitle', 'Parts requested from the floor, and estimate parts waiting for a price.')}</p>
-        </div>
-        <div className="pk-actions">
-          <button type="button" className="pk-btn" onClick={() => { setLoading(true); load(); }}>
-            <Refresh width={16} height={16} /> {t('store.refresh', 'Refresh')}
-          </button>
-        </div>
-      </div>
-
-      {!canAct && (
-        <div className="pk-banner">
-          <User width={15} height={15} />
-          {t('store.view_only', 'View only — issuing parts and recording expected arrival dates is done by the Store (Storekeeper or Part Advisor) or a manager.')}
-        </div>
-      )}
-
-      <div className="pk-scope">
-        <div className="pk-scope-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'requisitions'}
-            className={`pk-scope-tab${tab === 'requisitions' ? ' is-on' : ''}`} onClick={() => setTab('requisitions')}>
-            {t('store.tab_requisitions', 'Requisitions')} <span className="pk-count">{counts.all}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'pricing'}
-            className={`pk-scope-tab${tab === 'pricing' ? ' is-on' : ''}`} onClick={() => setTab('pricing')}>
-            {t('store.tab_pricing', 'Parts to price')} <span className="pk-count">{estimates.length}</span>
-          </button>
-        </div>
-      </div>
-
-      {loadError && !loading && (
-        <div className="st-error">
-          <WarningTriangle width={16} height={16} /> {loadError}
-          <button type="button" className="st-link" onClick={() => { setLoading(true); load(); }}>{t('store.retry', 'Try again')}</button>
-        </div>
-      )}
-
-      {/* ══ Requisitions ══ */}
-      {tab === 'requisitions' && (
-        <>
-          <div className="pk-numbers">
-            {FILTERS.map(f => (
-              <button key={f.key} type="button" className={`pk-num${filter === f.key ? ' is-on' : ''}`}
-                onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}>
-                <span className="pk-num-label"><span className="pk-dot" style={{ background: f.dot }} />{f.label}</span>
-                <span className="pk-num-value">{counts[f.key]}</span>
-                <span className="pk-num-sub">{f.sub}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="pk-filters">
-            <div className="pk-search">
-              <Search width={16} height={16} />
-              <input className="pk-input" value={search} onChange={e => setSearch(e.target.value)}
-                placeholder={t('store.search_placeholder', 'Part, work order, plate, job card…')} />
-            </div>
-            {search && (
-              <button type="button" className="pk-btn" onClick={() => setSearch('')}>
-                <Xmark width={14} height={14} /> {t('store.clear', 'Clear')}
-              </button>
-            )}
-          </div>
-
-          {loading && items.length === 0 ? (
-            <div className="pk-card pk-empty"><p>{t('store.loading', 'Loading…')}</p></div>
-          ) : groups.length === 0 ? (
-            <div className="pk-card pk-empty">
-              <span className="pk-empty-icon"><CheckCircle width={24} height={24} /></span>
-              <h3>
-                {counts.all === 0
-                  ? t('store.empty_all', 'Nothing to do: no open requisitions.')
-                  : t('store.empty_filter', 'No lines match this filter.')}
-              </h3>
-              <p>
-                {counts.all === 0
-                  ? t('store.empty_all_hint', 'When a technician requests parts on a job card, the lines appear here.')
-                  : (
-                    <button type="button" className="st-link" onClick={() => { setFilter('all'); setSearch(''); }}>
-                      {t('store.show_all', 'Show all lines')}
-                    </button>
-                  )}
-              </p>
-            </div>
-          ) : (
+  const renderGroups = (list) => (
             <div className="st-groups">
-              {groups.map(g => (
+              {list.map(g => (
                 <section key={g.work_order_id} className={`st-group${g.rank === 0 ? ' st-group-hot' : ''}`}>
-                  <header className="st-group-head">
-                    <Link to={`/work-orders/${g.work_order_id}`} className="st-wo">
-                      {g.work_order_number} <NavArrowRight width={14} height={14} />
-                    </Link>
-                    {g.plate_number && <span className="st-plate"><Car width={13} height={13} /> {g.plate_number}</span>}
-                    <span className="st-group-n">
-                      {t('store.lines_count', { count: g.lines.length, defaultValue: '{{count}} line(s)' })}
-                    </span>
+                  <header className="st-group-head st-mrn-head">
+                    <div className="st-mrn-left">
+                      <div className="st-mrn-no">
+                        <Package width={16} height={16} />
+                        {g.mrns.length ? g.mrns.join(', ') : t('store.mrn', 'MRN')}
+                        {g.newest && (Date.now() - serverTime(g.newest).getTime()) < 24 * 3600 * 1000 && <span className="st-new">{t('store.new', 'New')}</span>}
+                      </div>
+                      <div className="st-mrn-meta">
+                        <b dir="ltr">{g.work_order_number}</b>
+                        {g.plate_number && <span className="st-plate"><Car width={13} height={13} /> <span dir="ltr">{g.plate_number}</span></span>}
+                        {g.car && <span>{g.car}</span>}
+                        {g.customer_name && <span className="st-mrn-cust">{g.customer_name}</span>}
+                        {g.newest && <span className="st-nowrap"><Clock width={12} height={12} /> {fmtStamp(g.newest, lang)}</span>}
+                      </div>
+                    </div>
+                    <div className="st-mrn-right">
+                      <span className="st-group-n">
+                        {t('store.lines_count', { count: g.lines.length, defaultValue: '{{count}} line(s)' })}
+                      </span>
+                      <Link to={`/work-orders/${g.work_order_id}?tab=parts`} className="st-open-wo">
+                        {t('store.open_wo', 'Open work order')} <NavArrowRight width={14} height={14} />
+                      </Link>
+                    </div>
                   </header>
 
                   <ul className="st-lines">
@@ -382,7 +326,7 @@ export default function Store() {
                                 {i.part_number && <span className="st-pn">{i.part_number}</span>}
                               </div>
                               <div className="st-meta">
-                                <Link to={`/work-orders/${i.work_order_id}`} className="st-meta-link">
+                                <Link to={`/work-orders/${i.work_order_id}?tab=parts`} className="st-meta-link">
                                   {i.job_card_number}{i.job_card_title ? ` · ${i.job_card_title}` : ''}
                                 </Link>
                                 <span>· {i.req_number}</span>
@@ -463,23 +407,89 @@ export default function Store() {
                 </section>
               ))}
             </div>
-          )}
-        </>
+  );
+
+  return (
+    <div className="pk-page st-wrap">
+      <div className="pk-head">
+        <div>
+          <h1 className="pk-title">{t('store.title', 'Store')}</h1>
+          <p className="pk-sub">{t('store.subtitle', 'Parts requested from the floor, and estimate parts waiting for a price.')}</p>
+        </div>
+        <div className="pk-actions">
+          <button type="button" className="pk-btn" onClick={() => { setLoading(true); load(); }}>
+            <Refresh width={16} height={16} /> {t('store.refresh', 'Refresh')}
+          </button>
+        </div>
+      </div>
+
+      {!canAct && (
+        <div className="pk-banner">
+          <User width={15} height={15} />
+          {t('store.view_only', 'View only — issuing parts and recording expected arrival dates is done by the Store (Storekeeper or Part Advisor) or a manager.')}
+        </div>
       )}
 
-      {/* ══ Parts to price ══ */}
-      {tab === 'pricing' && (
-        loading && estimates.length === 0 ? (
-          <div className="pk-card pk-empty"><p>{t('store.loading', 'Loading…')}</p></div>
-        ) : estimates.length === 0 ? (
-          <div className="pk-card pk-empty">
-            <span className="pk-empty-icon"><CheckCircle width={24} height={24} /></span>
-            <h3>{t('store.empty_pricing', 'No estimates are waiting for part prices.')}</h3>
-            <p>{t('store.empty_pricing_hint', 'Draft estimates with unpriced part lines show up here.')}</p>
-          </div>
-        ) : (
+      {/* At a glance — tap a tile to jump to its section */}
+      <div className="st-tiles">
+        <button type="button" className={`st-tile is-red${counts.recheck ? ' is-pulse' : ''}`} onClick={() => jump('st-sec-issue')}>
+          <span className="st-tile-n">{counts.check + counts.recheck}</span>
+          <span className="st-tile-l">{t('store.tile_issue', 'To issue now')}</span>
+          {counts.recheck > 0 && <span className="st-tile-s">{t('store.tile_recheck', '{{n}} expected today — check again', { n: counts.recheck })}</span>}
+        </button>
+        <button type="button" className="st-tile is-blue" onClick={() => jump('st-sec-price')}>
+          <span className="st-tile-n">{estimates.length}</span>
+          <span className="st-tile-l">{t('store.tile_price', 'Estimates to price')}</span>
+        </button>
+        <button type="button" className="st-tile is-amber" onClick={() => jump('st-sec-wait')}>
+          <span className="st-tile-n">{counts.waiting}</span>
+          <span className="st-tile-l">{t('store.tile_wait', 'Waiting to arrive')}</span>
+        </button>
+        <button type="button" className="st-tile is-green" onClick={() => jump('st-sec-issued')}>
+          <span className="st-tile-n">{issued.length}</span>
+          <span className="st-tile-l">{t('store.tile_issued', 'Issued (14 days)')}</span>
+        </button>
+      </div>
+
+      <div className="pk-filters st-searchbar">
+        <div className="pk-search">
+          <Search width={16} height={16} />
+          <input className="pk-input" value={search} onChange={e => setSearch(e.target.value)}
+            placeholder={t('store.search_all', 'Search everything — plate, work order, part, customer, MRN…')} />
+        </div>
+        {search && (
+          <button type="button" className="pk-btn" onClick={() => setSearch('')}>
+            <Xmark width={14} height={14} /> {t('store.clear', 'Clear')}
+          </button>
+        )}
+      </div>
+
+      <StoreJobFinder q={search} t={t} />
+
+      {loadError && !loading && (
+        <div className="st-error">
+          <WarningTriangle width={16} height={16} /> {loadError}
+          <button type="button" className="st-link" onClick={() => { setLoading(true); load(); }}>{t('store.retry', 'Try again')}</button>
+        </div>
+      )}
+
+      {/* 1 · Issue now */}
+      <section id="st-sec-issue" className="st-sec is-red">
+        <h2 className="st-sec-h"><CheckCircle width={18} height={18} /> {t('store.sec_issue', 'Issue now')} <span className="st-sec-n">{todoGroups.reduce((n, g) => n + g.lines.length, 0)}</span></h2>
+        <p className="st-sec-sub">{t('store.sec_issue_sub', 'Requested by the floor — issue from the shelf, or give the date it arrives. Newest first.')}</p>
+        {loading && items.length === 0 ? <div className="st-sec-empty">{t('store.loading', 'Loading…')}</div>
+          : todoGroups.length ? renderGroups(todoGroups)
+          : <div className="st-sec-empty"><CheckCircle width={16} height={16} /> {search ? t('store.none_match', 'Nothing matches the search.') : t('store.none_issue', 'Nothing to issue — all caught up.')}</div>}
+      </section>
+
+      {/* 2 · Parts to price on estimates */}
+      <section id="st-sec-price" className="st-sec is-blue">
+        <h2 className="st-sec-h"><Package width={18} height={18} /> {t('store.sec_price', 'Price parts for estimates')} <span className="st-sec-n">{pricing.length}</span></h2>
+        <p className="st-sec-sub">{t('store.sec_price_sub', 'The Service Advisor is waiting for these prices before the estimate goes to the customer.')}</p>
+        {loading && estimates.length === 0 ? <div className="st-sec-empty">{t('store.loading', 'Loading…')}</div>
+          : pricing.length ? (
           <ul className="st-estimates">
-            {estimates.map(e => (
+            {pricing.map(e => (
               <li key={e.id}>
                 <Link to={`/estimates?id=${e.id}`} className="st-est">
                   <div className="st-est-main">
@@ -501,14 +511,135 @@ export default function Store() {
                   </div>
                   <NavArrowRight width={18} height={18} className="st-est-arrow" />
                 </Link>
+                {(e.intake_work_order_id || e.work_order_id) && (
+                  <Link to={`/work-orders/${e.intake_work_order_id || e.work_order_id}?tab=parts`} className="st-est-wo">
+                    {t('store.open_work_order', 'Open the work order')} {e.intake_work_order_number || e.work_order_number ? <span dir="ltr">{e.intake_work_order_number || e.work_order_number}</span> : null} →
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
-        )
-      )}
+          ) : <div className="st-sec-empty"><CheckCircle width={16} height={16} /> {search ? t('store.none_match', 'Nothing matches the search.') : t('store.none_price', 'No estimates are waiting for part prices.')}</div>}
+      </section>
+
+      {/* 3 · On order */}
+      <section id="st-sec-wait" className="st-sec is-amber">
+        <h2 className="st-sec-h"><Hourglass width={18} height={18} /> {t('store.sec_wait', 'Waiting for parts to arrive')} <span className="st-sec-n">{waitingGroups.reduce((n, g) => n + g.lines.length, 0)}</span></h2>
+        <p className="st-sec-sub">{t('store.sec_wait_sub', 'Not on the shelf — with the date they are expected. Issue them when they come in.')}</p>
+        {waitingGroups.length ? renderGroups(waitingGroups)
+          : <div className="st-sec-empty"><CheckCircle width={16} height={16} /> {search ? t('store.none_match', 'Nothing matches the search.') : t('store.none_wait', 'Nothing on order.')}</div>}
+      </section>
+
+      {/* 4 · Issued */}
+      <section id="st-sec-issued" className="st-sec is-green">
+        <h2 className="st-sec-h"><Check width={18} height={18} /> {t('store.sec_issued', 'Issued — last 14 days')} <span className="st-sec-n">{issuedShown.length}</span></h2>
+        <IssuedList rows={issuedShown} t={t} lang={lang} />
+      </section>
 
       {vendorFor && <VendorCheckDialog item={vendorFor} canRequest={canAct} onClose={() => setVendorFor(null)} />}
       <Toast toasts={toasts} />
     </div>
+  );
+}
+
+/**
+ * Any job by plate, work order, VIN or customer (9 Dec 2026: "add search by
+ * plate number in the storekeeper") — not only the ones with an open
+ * requisition. Each opens the work order on its Parts tab.
+ */
+function StoreJobFinder({ q, t }) {
+  const [jobs, setJobs] = useState([]);
+  useEffect(() => {
+    const needle = q.trim();
+    if (needle.replace(/[\s\-/]/g, '').length < 2) { setJobs([]); return undefined; }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.get(`/nav/find?q=${encodeURIComponent(needle)}`)
+        .then(r => { if (live && r?.success) setJobs(r.data || []); })
+        .catch(() => {});
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [q]);
+  if (!jobs.length) return null;
+  return (
+    <div className="pk-card st-finder">
+      <div className="st-finder-h"><Search width={14} height={14} /> {t('store.jobs_matching', 'Jobs matching “{{q}}”', { q: q.trim() })}</div>
+      <ul>
+        {jobs.map(j => (
+          <li key={j.id}>
+            <Link to={`/work-orders/${j.id}?tab=parts`}>
+              <b dir="ltr">{j.work_order_number}</b>
+              {j.plate_number && <span className="st-plate st-plate-sm" dir="ltr">{j.plate_number}</span>}
+              <span>{[j.make, j.model].filter(Boolean).join(' ')}</span>
+              {j.customer_name && <span className="st-finder-c">{j.customer_name}</span>}
+              <span className="st-finder-st">{String(j.status || '').replace(/_/g, ' ')}</span>
+              <NavArrowRight width={14} height={14} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Requisition lines issued in the last 14 days, by MRN, newest first; filtered by the search above. */
+function IssuedList({ rows, t, lang }) {
+  const [q, setQ] = useState('');
+  const groups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const flat = needle.replace(/[\s\-/]/g, '');
+    const by = new Map();
+    for (const r of rows) {
+      if (needle && ![r.req_number, r.work_order_number, r.plate_number, r.customer_name, r.description, r.part_number, r.job_card_number]
+        .some(v => String(v || '').toLowerCase().includes(needle))
+        && !(flat.length >= 2 && String(r.plate_number || '').toLowerCase().replace(/[\s\-/]/g, '').includes(flat))) continue;
+      if (!by.has(r.requisition_id)) by.set(r.requisition_id, { ...r, lines: [] });
+      by.get(r.requisition_id).lines.push(r);
+    }
+    return [...by.values()];
+  }, [rows, q]);
+  return (
+    <>
+      <div className="pk-filters">
+        <div className="pk-search">
+          <Search width={16} height={16} />
+          <input className="pk-input" value={q} onChange={e => setQ(e.target.value)}
+            placeholder={t('store.issued_search', 'MRN, plate, work order, part…')} />
+        </div>
+      </div>
+      {groups.length === 0 ? (
+        <div className="pk-card pk-empty"><p>{t('store.issued_empty', 'Nothing issued in the last 14 days.')}</p></div>
+      ) : (
+        <div className="st-groups">
+          {groups.map(g => (
+            <section key={g.requisition_id} className="st-group st-group-issued">
+              <header className="st-group-head st-mrn-head">
+                <div className="st-mrn-left">
+                  <div className="st-mrn-no"><Package width={16} height={16} /> {g.req_number}</div>
+                  <div className="st-mrn-meta">
+                    <b dir="ltr">{g.work_order_number}</b>
+                    {g.plate_number && <span className="st-plate"><Car width={13} height={13} /> <span dir="ltr">{g.plate_number}</span></span>}
+                    {[g.make, g.model].filter(Boolean).length > 0 && <span>{[g.make, g.model].filter(Boolean).join(' ')}</span>}
+                    {g.customer_name && <span className="st-mrn-cust">{g.customer_name}</span>}
+                    {g.checked_at && <span className="st-nowrap"><CheckCircle width={12} height={12} /> {fmtStamp(g.checked_at, lang)}</span>}
+                  </div>
+                </div>
+                <Link to={`/work-orders/${g.work_order_id}?tab=parts`} className="st-open-wo">
+                  {t('store.open_wo', 'Open work order')} <NavArrowRight width={14} height={14} />
+                </Link>
+              </header>
+              <ul className="st-issued-lines">
+                {g.lines.map(l => (
+                  <li key={l.id}>
+                    <span><b>{Number(l.quantity_issued || l.quantity_requested) || 1}×</b> {l.description}{l.part_number && <span className="st-pn">{l.part_number}</span>}</span>
+                    <span className="st-badge st-badge-ok"><CheckCircle width={12} height={12} /> {t('store.issued', 'Issued')}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

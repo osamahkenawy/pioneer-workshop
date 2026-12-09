@@ -12,6 +12,7 @@ import './styles/rtl.css';
 import { AuthProvider } from './context/AuthContext';
 import { CustomerAuthProvider } from './context/CustomerAuthContext';
 import App from './App';
+import { startSortingDropdowns } from './lib/sortDropdowns';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -26,6 +27,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </HelmetProvider>
   </React.StrictMode>
 );
+
+// Every dropdown in alphabetical order (lib/sortDropdowns.js).
+startSortingDropdowns();
 
 // Installable app + web push (public/sw.js). Production builds only, so the
 // dev server never serves stale cached files.

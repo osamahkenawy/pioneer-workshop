@@ -50,7 +50,6 @@ export const SHELL_GROUPS = [
       // A job from the work order to the job card (Steps 1 to 7), and comebacks
       { key: 'work-orders', Icon: ClipboardCheck, children: [
         '/work-orders',
-        { path: '/job-cards', query: 'stage=inspection', label: L('shell.nav.inspection_job_cards', 'Inspection job cards') },
         '/job-cards',
         // The technical inspections still being written (Step 4)
         { path: '/technical-reports', query: 'status=draft', label: L('shell.nav.technical_inspection', 'Technical inspection') },

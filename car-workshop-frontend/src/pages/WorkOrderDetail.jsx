@@ -1,3 +1,6 @@
+import WorkOrderPartsPanel from '../components/workflow/WorkOrderPartsPanel';
+import JobCardOverview from '../components/workflow/JobCardOverview';
+import '../components/workflow/WorkOrderPartsPanel.css';
 import { useState, useEffect, useContext } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -228,15 +231,25 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
   const [params, setParams] = useSearchParams();
   const mainTab = jobCardMode ? 'job-cards' : 'work-order';
   const asked = params.get('tab');
-  const jobTab = ['work-order', 'job-cards', 'estimates', 'technical', 'warranty', 'fleet'].includes(asked) ? asked : mainTab;
+  // The Storekeeper opens a job on its Parts tab (9 Dec 2026).
+  const isStore = ['part_advisor', 'storekeeper'].includes(user?.role) || ['part_advisor', 'storekeeper'].includes(user?.role_slug);
+  const jobTab = ['work-order', 'job-cards', 'estimates', 'parts', 'technical', 'warranty', 'fleet', 'timeline', 'items'].includes(asked) ? asked
+    : (isStore && !jobCardMode ? 'parts' : mainTab);
   const selectJobTab = (key) => {
     if (key === 'work-order' && jobCardMode) { navigate(`/work-orders/${id}`); return; }
     const next = new URLSearchParams(params);
-    if (key === mainTab) next.delete('tab'); else next.set('tab', key);
+    if (key === mainTab && !isStore) next.delete('tab'); else next.set('tab', key);
     setParams(next);
   };
   const [claims, setClaims] = useState(null);
   const [claimsError, setClaimsError] = useState('');
+
+  // No job card before the customer approves (9 Dec 2026): a job card link
+  // opened early shows the work order instead.
+  useEffect(() => {
+    if (!jobCardMode || !wf) return;
+    if (!(wf.job_cards || []).some(c => !c.parent_job_card_id && c.converted_at)) navigate(`/work-orders/${id}`, { replace: true });
+  }, [jobCardMode, wf, id, navigate]);
 
   /* ── Customer journey + follow-up call state ── */
   const [followUp, setFollowUp] = useState(null);
@@ -399,7 +412,8 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
     partially_approved: t('progress.est_partial', 'Partly approved'), approved: t('progress.est_approved', 'Approved'),
     converted: t('progress.est_approved', 'Approved'), rejected: t('progress.est_rejected', 'Rejected'), expired: t('progress.est_expired', 'Expired'),
   };
-  const cards = wf?.job_cards || [];
+  // A job card is shown from the customer's approval (9 Dec 2026).
+  const cards = (wf?.job_cards || []).filter(c => c.parent_job_card_id || c.converted_at);
   // The job card page's badge is the job card's own status (it read the work
   // order's "Checked in" while the job waited on the customer).
   const mainCardRow = cards.find(c => !c.parent_job_card_id) || null;
@@ -416,7 +430,7 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
   // — the assignment panel is in Step 6 of the workflow below.
   const canAssignHere = jobCardMode && canDo(user, 'job.assign') && wf?.current_step === 6 && !closed;
   const goAssign = () => {
-    const el = document.querySelector('.od-compact .wf-assign') || document.querySelector('.od-compact .jt') || document.querySelector('.od-compact .wf-panel');
+    const el = document.querySelector('.od-compact .jt') || document.querySelector('.od-compact .wf-assign') || document.querySelector('.od-compact .wf-panel');
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const notesParsed = parseSrcNotes(order.notes);
@@ -434,6 +448,7 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
           { key: 'work-order', label: t('jobTabs.work_order', 'Work order') },
           { key: 'job-cards', label: t('jobTabs.job_cards', 'Job cards'), n: cards.length },
           { key: 'estimates', label: t('jobTabs.estimates', 'Estimates'), n: (wf?.estimates || []).length },
+          { key: 'parts', label: t('jobTabs.parts', 'Parts'), n: (wf?.parts_waiting || 0) + (wf?.estimate?.status === 'draft' ? (wf?.estimate?.pricing?.unpricedParts || 0) : 0) },
           { key: 'technical', label: t('jobTabs.technical', 'Technical report'), n: wf?.technical_inspection ? 1 : 0 },
           ...(hasModule(user, 'warranty-claims') ? [{ key: 'warranty', label: t('jobTabs.warranty', 'Warranty claims'), n: (claims || []).length }] : []),
           ...(wf?.work_order?.fleet_intake_id ? [{ key: 'fleet', label: t('jobTabs.fleet', 'Fleet intake'), n: 1 }] : []),
@@ -515,6 +530,7 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
       {/* This job's records, on their tabs */}
       {jobTab === 'job-cards' && !jobCardMode && <WorkOrderJobCards wf={wf} user={user} />}
       {jobTab === 'estimates' && <EstimatesPanel wf={wf} money={fmtAED} user={user} />}
+      {jobTab === 'parts' && <WorkOrderPartsPanel wf={wf} user={user} onChanged={() => fetchOrder(true)} />}
       {jobTab === 'technical' && <TechnicalPanel wf={wf} user={user} />}
       {jobTab === 'warranty' && <WarrantyPanel claims={claims} user={user} error={claimsError} />}
       {jobTab === 'fleet' && <FleetIntakePanel wf={wf} user={user} />}
@@ -555,6 +571,9 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
       <div className="odc-layout" style={jobTab === mainTab ? undefined : { display: 'none' }}>
         <div className="odc-main">
           {!jobCardMode && <WorkOrderJobCards wf={wf} user={user} />}
+          {/* The job at a glance: steps, who acts next, jobs & technicians, parts, time, QC (9 Dec 2026) */}
+          {jobCardMode && <JobCardOverview wf={wf} canAssign={canDo(user, 'job.assign') && !closed && !!wf?.steps?.[5]?.checks?.[0]?.done}
+            onAssign={goAssign} onOpenParts={() => selectJobTab('parts')} />}
           <JobCardWorkflow workOrderId={id} user={user} currency={cur} mechanics={mechanics} workshopName={workshop?.name} onChanged={() => fetchOrder(true)}
             version={`${order.status}|${order.mechanic_id}|${order.updated_at}|${order.customer_approved_at}`} range={range}
             onData={setWf} collapseWhenDone={!jobCardMode} />
@@ -632,7 +651,17 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
             {(order.vehicle_make || order.vehicle_model || order.vehicle_plate_number) ? <>
               <Fact label={t('orderDetail.plate', 'Plate')}>{order.vehicle_plate_number && <span className="mono" dir="ltr">{order.vehicle_plate_number}</span>}</Fact>
               <Fact label={t('orderDetail.vehicle_make_model', 'Make / Model')}>{[order.vehicle_make, order.vehicle_model, order.vehicle_year].filter(Boolean).join(' ')}</Fact>
-              <Fact label="VIN">{order.vehicle_vin && <span className="mono" dir="ltr">{order.vehicle_vin}</span>}</Fact>
+              <Fact label="VIN">{order.vehicle_vin
+                ? <span className="mono" dir="ltr">{order.vehicle_vin}</span>
+                : <button type="button" className="od-missing" onClick={() => navigate(`/work-orders/${id}/inspection?type=intake`)}
+                    title={t('orderDetail.vin_missing_hint', 'Type it on the physical inspection')}>
+                    {t('orderDetail.vin_missing', 'Missing — add it on the inspection')}
+                  </button>}</Fact>
+              <Fact label={t('orderDetail.odometer', 'Odometer')}>{order.odometer_in != null
+                ? <span className="mono" dir="ltr">{Number(order.odometer_in).toLocaleString()} km</span>
+                : <button type="button" className="od-missing" onClick={() => navigate(`/work-orders/${id}/inspection?type=intake`)}>
+                    {t('orderDetail.odo_missing', 'Missing — add it on the inspection')}
+                  </button>}</Fact>
             </> : <p className="odc-muted">{t('orderDetail.no_vehicle', 'No vehicle on this work order yet — add it in Step 2.')}</p>}
             <div className="odc-links">
               {[['intake', 'intake_inspection_at', t('orderDetail.physical_inspection', 'Physical inspection')], ['joint', 'joint_inspection_at', t('orderDetail.joint_inspection_short', 'Handover inspection')]].map(([type, col, label]) => (

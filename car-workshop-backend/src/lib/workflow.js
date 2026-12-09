@@ -248,7 +248,7 @@ export async function announceMainJobCard({ workOrderId, workshopId, userId = nu
     const complaint = shortText(wo.description, 120);
     await notifyGroups(workshopId, FLOOR, {
       title: `New request ${wo.work_order_number}${vehicle}`,
-      body: `Inspection job card ${wo.job_card_number} opened for ${wo.customer_name || 'a customer'}${complaint ? ` — ${complaint}` : ''}${complaint.endsWith('…') ? ' ' : '. '}Technical inspection is next.`,
+      body: `${wo.customer_name || 'The customer'}'s car is ready for the technical inspection${complaint ? ` — ${complaint}` : ''}${complaint.endsWith('…') ? ' ' : '. '}The job card opens when the customer approves the estimate.`,
       link: `/work-orders/${wo.id}`, orderId: wo.id, icon: '📋', type: 'workflow_request_raised',
       exceptUserId: userId,
     });
@@ -286,10 +286,14 @@ export const JC_QC_PASSED = ['qc_passed', 'ready_for_billing', 'billed'];
 export const QC_CHECKLIST = [
   // The client's post-repair quality check (2026-10-12): three points.
   // 'check' items are pass / not OK and both must pass; 'comment' is free text.
+  // Client feedback (9 Dec 2026): the test drive is no longer a check point —
+  // the check records its method (Test drive / Inspection, QC_METHODS) and
+  // its result (Pass / Fail).
   { key: 'issue_repaired', label: 'Vehicle issue has been repaired correctly', type: 'check', required: true },
-  { key: 'test_drive',     label: 'Test drive', type: 'check', required: true },
   { key: 'other_issues',   label: 'Any other issues or comments', type: 'comment' },
 ];
+/** How a quality check is done (qc_checklists.qc_method). */
+export const QC_METHODS = [['test_drive', 'Test drive'], ['inspection', 'Inspection']];
 
 /**
  * Payment is settled enough for the gate pass when the invoice is paid —
@@ -597,7 +601,7 @@ export async function buildWorkflow(workOrderId, workshopId) {
       // An internal customer: Service Advisor → vehicle received → Inspection
       // job card (client feedback, 27 Nov 2026, point 4); no walk-around.
       n: 3, key: 'job_card', title_key: isInternal ? 'received_inspection' : 'physical_inspection',
-      title: isInternal ? 'Vehicle received & Inspection job card' : 'Physical inspection & Inspection job card',
+      title: isInternal ? 'Vehicle received' : 'Physical inspection',
       ...sumOf(main
         ? (cards.length > 1 ? L('sum.jc_with_subs', `${main.job_card_number} + ${cards.length - 1} sub-job card(s)`, { jc: main.job_card_number, n: cards.length - 1 })
                             : L('sum.raw', main.job_card_number, { v: main.job_card_number }))
@@ -616,17 +620,16 @@ export async function buildWorkflow(workOrderId, workshopId) {
               !received && everOpened ? { key: 'val.before_rule' } : null)]
           : [C('physical_ack', 'Physical inspection acknowledged by the customer', !physical.needed || physical.acknowledged,
               ...physicalAckDetail(physical, !!everOpened))]),
-        { ...C('main_jc_opened', 'Inspection job card opened', !!everOpened, everOpened ? everOpened.job_card_number : null), label_key: 'inspection_jc_opened' },
+        { ...C('main_jc_opened', 'Ready for the technical inspection', !!everOpened, null), label_key: 'ready_for_technical' },
         C('floor_notified', 'Supervisor, Foreman and Team Leader notified', !!everOpened, everOpened ? 'On opening' : null, everOpened ? { key: 'val.on_opening' } : null),
       ],
       done: !!everOpened,
     },
     {
       n: 4, key: 'inspection_pricing', title_key: 'technical_pricing', title: 'Technical inspection & pricing',
-      ...sumOf(stopped ? L('sum.stopped_inspection', 'Stopped at the Inspection job card')
+      ...sumOf(stopped ? L('sum.stopped_inspection', 'Stopped at the inspection')
         : counterPriced ? L('sum.priced_counter', 'Priced at the counter')
-        : !stepEstimate ? (techDone && !converted ? L('sum.tech_report_convert', 'Technical report stored — convert to the Main job card')
-          : techDone ? L('sum.tech_report_ready', 'Technical report ready — raise the estimate')
+        : !stepEstimate ? (techDone ? L('sum.tech_report_ready', 'Technical report ready — raise the estimate')
           : technical ? L('sum.tech_in_progress', 'Technical inspection in progress')
           : physical.job_card_open || !physical.needed ? L('sum.tech_not_started', 'Technical inspection not started')
           : L('sum.no_estimate', 'No estimate yet'))
@@ -643,10 +646,6 @@ export async function buildWorkflow(workOrderId, workshopId) {
       // (the report guides the advisor, it does not hold the estimate).
       checks: [
         C('technical_inspection', 'Technical inspection', techDone || !!stepEstimate, ...techInspectionDetail(technical, stepEstimate, counterPriced)),
-        // Point 5: the report stored, the Inspection job card becomes the Main job card.
-        C('main_jc', 'Converted to the Main job card', converted || (!!stepEstimate && !stopped) || counterPriced,
-          converted ? main.job_card_number : stopped ? 'Stopped at the inspection' : stepEstimate || counterPriced ? 'Before the rule' : null,
-          stopped ? { key: 'val.stopped_inspection' } : !converted && (stepEstimate || counterPriced) ? { key: 'val.before_rule' } : null),
         // label_key: the screen's workflow.chk.* key for this wording (the check key stays).
         { ...C('parts_priced', `Parts priced by the Storekeeper (${prefText(partsPreference(stepEstimate))})`, !!pricing && pricing.unpricedParts === 0,
           pricing ? `${pricing.partLines - pricing.unpricedParts}/${pricing.partLines} part lines` : counterPriced ? 'Priced at the counter, not by the Storekeeper' : null,
@@ -692,12 +691,16 @@ export async function buildWorkflow(workOrderId, workshopId) {
         : !approved ? L('sum.waiting_decision', 'Waiting for the customer\'s decision')
         : workDone ? L('sum.job_done', 'Job done')
         : timeByCardRunning(cards) ? L('sum.work_in_progress', 'Work in progress')
-        : wo.mechanic_id ? L('sum.assigned_to', `Assigned to ${wo.mechanic_name}`, { name: wo.mechanic_name })
+        : wo.mechanic_id ? L('sum.techs_assigned', 'Technicians assigned to the jobs')
         : L('sum.waiting_assign', 'Approved — waiting for the Team Leader to assign')),
       checks: [
         C('decision', 'Customer decision', approved || rejectedAll,
           rejectedAll ? 'Rejected all' : stepEstimate?.status === 'partially_approved' || (stepEstimate?.status === 'converted' && pricing?.rejected > 0) ? 'Partial approval — approved lines only' : approved ? 'Approved' : null,
           rejectedAll ? { key: 'val.rejected_all' } : stepEstimate?.status === 'partially_approved' || (stepEstimate?.status === 'converted' && pricing?.rejected > 0) ? { key: 'val.partial' } : approved ? { key: 'val.approved' } : null),
+        // 9 Dec 2026: the Main job card opens when the customer approves the estimate.
+        C('main_jc', 'Main job card opened on approval', converted,
+          converted ? main.job_card_number : stopped ? 'Stopped at the inspection' : null,
+          stopped ? { key: 'val.stopped_inspection' } : null),
         C('jc_for_work', 'Job card(s) for the approved work', approved && !!main,
           cards.length ? `${cards.length} job card(s)` : null, cards.length ? { key: 'val.job_cards', params: { n: cards.length } } : null),
         ...(partsNeeded ? [C('mrn', 'Parts requested from the Store (MRN)', !mrnMissing,
@@ -897,12 +900,29 @@ export function hasCategoryPricing(l) {
 }
 
 /**
- * The categories a line is priced and chosen in: its job's part type when
- * the Service Advisor set one (client feedback, 30 Nov 2026: "add part type
- * for each job on the estimation page"), else the estimate's preference.
+ * The part types ticked on a line: estimate_lines.part_type, a list such as
+ * 'genuine,used' (client feedback, 9 Dec 2026: tick boxes on each part; it
+ * held one job-wide type from 30 Nov 2026). [] when none was set.
+ */
+export function lineTypes(l) {
+  const raw = Array.isArray(l?.part_type) ? l.part_type : String(l?.part_type ?? '').split(',');
+  const set = new Set(raw.map(s => String(s).trim()));
+  return PART_CATEGORIES.filter(c => set.has(c));
+}
+/** Part types sent as an array or 'genuine,used', stored as 'genuine,used'; null when none is valid. */
+export function partTypesValue(v) {
+  const list = lineTypes({ part_type: v });
+  return list.length ? list.join(',') : null;
+}
+
+/**
+ * The categories a line is priced and chosen in: the types ticked on it
+ * (or its job's type, on an estimate from 30 Nov – 9 Dec 2026), else the
+ * estimate's preference.
  */
 export function linePreference(l, pref) {
-  return l && PART_CATEGORIES.includes(l.part_type) ? [l.part_type] : pref;
+  const own = lineTypes(l);
+  return own.length ? own : pref;
 }
 
 /**
@@ -981,17 +1001,23 @@ export const UNPRICED_PART_SQL = `(l.line_type = 'parts' AND CASE
 export function summariseEstimatePricing(lines, preference = null) {
   // The estimate's preference, plus any job part type outside it (30 Nov 2026).
   const basePref = partsPreference(preference);
-  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => l.part_type === c));
+  const pref = PART_CATEGORIES.filter(c => basePref.includes(c) || (lines || []).some(l => lineTypes(l).includes(c)));
   const zero = () => Object.fromEntries(pref.map(c => [c, 0]));
   const jobs = new Map();
   const alternatives = [];
   let unpricedParts = 0, unpricedLabour = 0, partLines = 0, labourLines = 0, rejected = 0;
   for (const l of lines) {
     const key = (l.job_name || l.description || 'Job').trim();
-    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: zero(), na: Object.fromEntries(pref.map(c => [c, false])), alternative: 0, alternatives: 0, waiting: 0, partLines: 0, lines: 0, type: null });
+    if (!jobs.has(key)) jobs.set(key, { job: key, labour: 0, other: 0, parts: zero(), na: Object.fromEntries(pref.map(c => [c, false])), alternative: 0, alternatives: 0, waiting: 0, partLines: 0, lines: 0, type: null, mixed: false });
     const j = jobs.get(key);
     j.lines++;
-    if (!j.type && PART_CATEGORIES.includes(l.part_type)) j.type = l.part_type;
+    // The job's one part type: when every part of it is quoted in the same
+    // single type (one price per job on the customer's copy).
+    const own = lineTypes(l);
+    if (l.line_type === 'parts' || own.length) {
+      if (own.length !== 1 || (j.type && j.type !== own[0])) j.mixed = true;
+      else j.type = own[0];
+    }
     if (l.customer_status === 'rejected') rejected++;
     const qty = Number(l.quantity) || 1;
     if (l.line_type === 'labour') {
@@ -1007,9 +1033,16 @@ export function summariseEstimatePricing(lines, preference = null) {
         continue;
       }
       const { requested, alternative } = partOptions(l, pref);
-      for (const o of requested) {
-        if (o.usable) j.parts[o.option] += qty * o.price;
-        else if (o.available === false) j.na[o.option] = true;
+      // In each type the part was ticked for, it counts at that price; in a
+      // type it was not ticked for, at its own first priced type — so each
+      // column of the job is a total the customer could really pay.
+      const fallback = requested.find(o => o.usable) || null;
+      const noneAvailable = requested.length > 0 && requested.every(r => r.available === false);
+      for (const c of pref) {
+        const own = requested.find(r => r.option === c);
+        const at = own || fallback;
+        if (at?.usable) j.parts[c] += qty * at.price;
+        else if (own ? own.available === false : noneAvailable) j.na[c] = true;
       }
       if (alternative) {
         j.alternative += qty * alternative.price; j.alternatives++;
@@ -1026,11 +1059,7 @@ export function summariseEstimatePricing(lines, preference = null) {
   const r2 = n => Math.round(n * 100) / 100;
   const has = c => pref.includes(c);
   const out = [...jobs.values()].map(j => {
-    // A job with its own part type (30 Nov 2026) is priced in that type only:
-    // it counts at it whichever column is read, so every total is the real one.
-    if (j.type && pref.includes(j.type)) {
-      for (const c of pref) { j.parts[c] = j.parts[j.type]; j.na[c] = j.na[j.type]; }
-    }
+    if (j.mixed) j.type = null;
     const parts = Object.fromEntries(pref.map(c => [c, r2(j.parts[c])]));
     const totals = Object.fromEntries(pref.map(c => [c, r2(j.labour + j.parts[c] + j.other)]));
     return {
@@ -1078,12 +1107,12 @@ function nextAction(c) {
       if (c.isInternal) {
         if (!c.wo.service_advisor_id) return N('service_advisor', 'Service Advisor', 'assign_advisor', 'Assign the job to a Service Advisor.', 'assign_advisor');
         if (!c.received) return N('service_advisor', 'Service Advisor', 'confirm_received',
-          'Confirm the vehicle is received — the Inspection job card opens.', 'vehicle_received');
+          'Confirm the vehicle is received — the technical inspection follows.', 'vehicle_received');
       }
       // An external customer's job card waits for their acknowledgement of
       // the physical inspection (lib/physical-inspection.js), which opens it.
       const p = c.physical;
-      if (!p.needed || p.acknowledged || p.override) return N('service_advisor', 'Service Advisor', 'open_job_card', 'Open the Inspection job card.', 'open_job_card');
+      if (!p.needed || p.acknowledged || p.override) return N('service_advisor', 'Service Advisor', 'open_job_card', 'Send the car to the technical inspection.', 'open_job_card');
       if (p.status === 'none') return N('service_advisor', 'Service Advisor', 'physical_inspection',
         'Do the physical inspection with the customer: the vehicle\'s condition, damage and photos, and their signature. The job card opens when they sign.', 'inspect');
       if (p.status === 'draft') return N('service_advisor', 'Service Advisor', 'finish_physical_inspection',
@@ -1100,8 +1129,6 @@ function nextAction(c) {
         // /estimates refuses one without a completed report).
         // Point 5: the report is stored — the job goes ahead on the Main job
         // card, or stops at the inspection.
-        if (c.techDone && !c.converted) return N('service_advisor', 'Service Advisor', 'convert_main',
-          'The technical report is stored. Convert the Inspection job card to the Main job card to raise the estimate — or stop the job at the inspection.', 'convert_main');
         if (c.techDone) return N('service_advisor', 'Service Advisor', 'create_estimate_from_report',
           'Raise the estimate from the technical report: price the labour; the parts go to the Store.', 'create_estimate');
         if (c.physical.job_card_open || !c.physical.needed) return N('supervisor_foreman', 'Supervisor / Foreman', 'technical_inspection',
@@ -1372,7 +1399,7 @@ export async function convertToMainJobCard({ workOrderId, workshopId, userId = n
   if (r.affectedRows) {
     const [wo] = await query('SELECT status FROM work_orders WHERE id = ?', [workOrderId]);
     await execute('INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note) VALUES (?, ?, ?, ?)',
-      [workOrderId, wo?.status || 'pending', userId, `Inspection job card ${main.job_card_number} converted to the Main job card`]);
+      [workOrderId, wo?.status || 'pending', userId, `Customer approved — job card ${main.job_card_number} opened`]);
   }
   return getMainJobCard(workOrderId, workshopId);
 }
@@ -1402,7 +1429,7 @@ export async function onWorkApproved({ workOrderId, workshopId, userId = null, h
     if (!wo) return;
     // Point 17: the parts go to the Store at once, on a material requisition.
     const mrn = main ? await (await import('./parts-request.js')).autoRaiseRequisition({ workOrderId, workshopId, userId }) : null;
-    const next = !main ? 'The job card opens once the customer has acknowledged the physical inspection.'
+    const next = !main ? 'The job card opens once the physical inspection is acknowledged.'
       : wo.mechanic_id ? 'A technician is already assigned.'
       : mrn ? `Parts requested from the Store (${mrn.req_number}); assign a technician once they are issued.` : 'Ready for the Team Leader to assign a technician.';
     await notifyGroups(workshopId, FLOOR, {

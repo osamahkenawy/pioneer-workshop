@@ -24,6 +24,9 @@ import { logoSrc } from '../components/service-status/workshopLogo';
 import './TechnicalReportLink.css';
 import { serverTime } from '../lib/serverTime';
 
+/** The inspection method in words (the staff screen's techinsp.method_* keys). */
+const METHOD = { test_drive: 'Test drive', on_jack: 'On the jack', both: 'Test drive and on the jack' };
+
 /** The Pioneer mark (with "Car Service Center"), used when the workshop has no logo of its own. */
 const PIONEER_LOGO = '/assets/images/logos/pioneer/pioneer_logo_main.svg';
 
@@ -121,6 +124,10 @@ export default function TechnicalReportLink() {
             {vehicleName && <div><dt>{t('techReport.make_model', 'Make / model')}</dt><dd>{vehicleName}</dd></div>}
             {v.plate && <div><dt>{t('techReport.plate', 'Plate')}</dt><dd><span className="trp-plate">{v.plate}</span></dd></div>}
             {v.vin_last6 && <div><dt>{t('techReport.vin', 'VIN')}</dt><dd dir="ltr">…{v.vin_last6}</dd></div>}
+            {/* How it was inspected; "Both" is written out (client feedback, 9 Dec 2026). */}
+            {METHOD[report.inspection_method] && (
+              <div><dt>{t('techinsp.method', 'Inspection method')}</dt><dd>{t(`techinsp.method_${report.inspection_method}`, METHOD[report.inspection_method])}</dd></div>
+            )}
           </dl>
         </section>
 

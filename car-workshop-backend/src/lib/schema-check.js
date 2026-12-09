@@ -50,6 +50,10 @@ const NEEDED = [
   ['20261208_website_bookings.sql', { enumValue: ['appointments', 'source', 'website'] }],
   ['20261208_website_bookings.sql', { column: ['appointments', 'external_reference'] }],
   ['20261208_website_bookings.sql', { column: ['appointments', 'service_mode'] }],
+  ['20261209_customer_name_history.sql', { table: 'customer_name_changes' }],
+  ['20261209_qc_method.sql', { column: ['qc_checklists', 'qc_method'] }],
+  ['20261209_nav_seen.sql', { table: 'nav_seen' }],
+  ['20261209_customer_email_history.sql', { column: ['customer_name_changes', 'field'] }],
 ];
 
 /** The missing items, as "file: what" lines (empty when the database is up to date). */

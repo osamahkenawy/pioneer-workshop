@@ -39,7 +39,7 @@
  * &kind=supplementary (asks for a supplementary one).
  */
 import { useEffect, useState, useCallback, useContext, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Search, Refresh, Check, Xmark, SendMail, WarningCircle, ChatBubble, OpenNewWindow, EditPencil, Label, Whatsapp, Plus, ShieldCheck,
@@ -116,6 +116,7 @@ export default function Estimates() {
   const canParts = mayPriceParts(user);
   const isStoreRole = ['storekeeper', 'part_advisor'].includes(user?.role_slug) || user?.role === 'part_advisor';
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [view, setView] = useState(isStoreRole ? 'parts_to_price' : 'with_customer');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState([]);
@@ -279,6 +280,13 @@ export default function Estimates() {
                 <div className="es-rowTotal">{aed(r.total_amount)}</div>
                 <div className="es-rowRight">
                   <StatusChip status={r.status} needsApproval={!!Number(r.needs_internal_approval)} kind={r.kind} />
+                  {(r.work_order_id || (r.customer_approved_at && r.intake_work_order_id)) && r.status !== 'rejected' && (
+                    <span role="link" tabIndex={0} className="es-rowGo"
+                      onClick={ev => { ev.stopPropagation(); navigate(`/job-cards/${r.work_order_id || r.intake_work_order_id}`); }}
+                      onKeyDown={ev => { if (ev.key === 'Enter') { ev.stopPropagation(); ev.preventDefault(); navigate(`/job-cards/${r.work_order_id || r.intake_work_order_id}`); } }}>
+                      {t('estimates.row_open_jc', 'Open job card →')}
+                    </span>
+                  )}
                   <div className="es-rowAgo">{ago(r.created_at, t)}</div>
                 </div>
               </button>
@@ -420,7 +428,6 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
   const canDecideInPerson = mayRecord && e.status === 'sent_to_customer';
   const consentReady = consentOk && consentName.trim().length >= 2;
   // "Supplementary estimate": extra work on the same job, once the customer has decided this (main) one.
-  const raiseSupp = !supp && mayRaise && data.raise_supplementary?.ok;
   const woOfJob = {
     id: data.raise_supplementary?.work_order_id || e.intake_work_order_id || e.work_order_id,
     work_order_number: e.intake_work_order_number || e.work_order_number,
@@ -525,6 +532,26 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
               ) : (
                 <div>{t('estimates.jc_label', 'Job card')} <Link to={`/work-orders/${e.work_order_id}`} className="es-link">{e.work_order_number || `#${e.work_order_id}`} <OpenNewWindow width={13} height={13} /></Link> {t('estimates.jc_from_lines', 'opened from the approved lines.')}</div>
               )}
+            </div>
+          )}
+          {/* Approved: where to go next (9 Dec 2026: "the customer approved … I couldn't find a button") */}
+          {(e.work_order_id || e.customer_approved_at) && (e.work_order_id || e.intake_work_order_id) && e.status !== 'rejected' && (
+            <div className="es-next">
+              <div className="es-nextText">
+                <b>{t('estimates.next_title', 'Approved — next step')}</b>
+                <span>{t('estimates.next_body', 'The approved work is on the Main job card; the parts request (MRN) has gone to the Store. Assign the technician from the job card.')}</span>
+              </div>
+              <div className="es-nextBtns">
+                <Link className="es-nextBtn es-nextPrimary" to={`/job-cards/${e.work_order_id || e.intake_work_order_id}`}>
+                  {t('estimates.open_main_jc', 'Open the Main job card')} →
+                </Link>
+                <Link className="es-nextBtn" to={`/work-orders/${e.work_order_id || e.intake_work_order_id}`}>
+                  {t('estimates.open_wo', 'Open the work order')}
+                </Link>
+                <Link className="es-nextBtn" to={`/work-orders/${e.work_order_id || e.intake_work_order_id}?tab=parts`}>
+                  {t('estimates.open_parts', 'Parts & MRN')}
+                </Link>
+              </div>
             </div>
           )}
           {e.status === 'rejected' && (
@@ -732,11 +759,8 @@ function EstimateDetail({ id, user, onClose, onOpen, onChanged, onError, onSuppl
             <button className="es-btn" disabled={!!busy} onClick={convert}>{busy === 'convert' ? t('estimates.opening', 'Opening…')
               : supp ? t('estimates.supp_add_jc', 'Add to the job card') : t('estimates.open_jc', 'Open job card')}</button>
           )}
-          {raiseSupp && (
-            <button className="es-btn es-btnGhost" disabled={!!busy} onClick={() => onSupplementary(woOfJob)}>
-              <Plus width={15} height={15} /> {t('estimates.raise_supp', 'Supplementary estimate')}
-            </button>
-          )}
+          {/* No "Supplementary estimate" here (client feedback, 9 Dec 2026): it is
+              raised from the job card, at any stage more parts or jobs are needed. */}
           {/* Book (CRM stage 05): an approved quote for a car not yet in the workshop */}
           {e.work_order_id && !e.intake_work_order_id && canDo(user, 'job.open') && (
             <Link className="es-btn" to={`/appointments?new=1&estimate=${e.id}`}>{t('estimates.book_visit', 'Book the visit')}</Link>

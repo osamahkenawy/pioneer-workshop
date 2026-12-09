@@ -291,3 +291,37 @@
 .ea-terms-text { white-space: pre-line; font-size: 13px; line-height: 1.55; color: #475569; }
 .ea-terms-text + .ea-terms-text { margin-top: 8px; }
 .ea-btn-block { width: 100%; min-height: 48px; font-size: 16px; }
+
+/* All the part types side by side (client feedback, 9 Dec 2026) */
+.ea-compare { margin: 4px 0 18px; padding: 14px; border: 1px solid #dbe3ee; border-radius: 12px; background: #f8fafc; }
+.ea-compare-title { margin: 0 0 4px; font-size: 16px; color: #244066; }
+.ea-compare-hint { margin: 0 0 12px; font-size: 13px; color: #64748b; }
+.ea-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.ea-compare-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; border: 2px solid #e2e8f0; border-radius: 10px; background: #fff; cursor: pointer; text-align: start; font: inherit; color: #0f172a; }
+.ea-compare-card:hover { border-color: #94a3b8; }
+.ea-compare-card.is-on { border-color: #244066; background: #eef2f8; }
+.ea-compare-name { font-size: 13px; font-weight: 700; color: #475569; }
+.ea-compare-total { font-size: 20px; font-weight: 800; }
+.ea-compare-vat { font-size: 11.5px; color: #64748b; }
+.ea-compare-pick { margin-top: 6px; font-size: 13px; font-weight: 700; color: #cf3f26; }
+.ea-compare-card.is-on .ea-compare-pick { color: #15803d; }
+
+/* ── Labour and parts apart (9 Dec 2026) ── */
+.ea-kind { margin: 0 0 12px; padding: 10px 10px 2px; border-radius: 14px; border: 1px solid var(--ea-line); border-inline-start: 4px solid #94a3b8; }
+.ea-kind-labour { border-inline-start-color: #2563eb; background: #f5f8ff; }
+.ea-kind-parts  { border-inline-start-color: #ea580c; background: #fff8f2; }
+.ea-kind-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 2px 8px; }
+.ea-kind-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.ea-kind-labour .ea-kind-name { color: #1d4ed8; }
+.ea-kind-parts  .ea-kind-name { color: #c2410c; }
+.ea-kind-sum { font-size: 13px; font-weight: 800; color: var(--ea-ink); font-variant-numeric: tabular-nums; }
+.ea-kind-icon { margin-inline-end: 4px; }
+.ea-totals > .ea-breakdown { display: block; padding: 0 0 8px; margin-bottom: 6px; border-bottom: 1px dashed var(--ea-line); }
+.ea-breakdown-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ea-muted); margin-bottom: 4px; }
+.ea-bd-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-variant-numeric: tabular-nums; color: var(--ea-ink); }
+.ea-bd-labour { color: #1d4ed8; font-weight: 700; }
+.ea-bd-parts { color: #c2410c; font-weight: 700; }
+
+/* Pioneer logo on every customer link (9 Dec 2026) */
+.ea-brandrow { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.ea-logo { height: 48px; width: auto; max-width: 160px; object-fit: contain; border-radius: 8px; }

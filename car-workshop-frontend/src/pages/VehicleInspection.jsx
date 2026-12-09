@@ -26,9 +26,12 @@
  * bar says it waits for their signature; then the estimate.
  *
  * It ends with the customer's signature on the pad — or, when they are not at
- * the car, "Customer not present" and they sign from the link. Once completed,
- * "Send to the customer" sends that link (WhatsApp / e-mail / copy): their copy
- * of the inspection, and where they sign if they have not (InspectionLink.jsx).
+ * the car, by sending them the link to sign (WhatsApp / e-mail / copy), which
+ * completes the inspection and sends the link in one go. There is no "customer
+ * not present" tick any more (client feedback, 9 Dec 2026): in every case the
+ * customer signs here or is sent the link. Once completed, "Send to the
+ * customer" sends that link again: their copy of the inspection, and where
+ * they sign if they have not (InspectionLink.jsx).
  *
  * Words: t('inspection.*', 'English default'); the damage codes and view
  * names are shared with the customer's page (inspection.code.*, inspection.view.*).
@@ -56,7 +59,7 @@ const ODOMETER_CODES = ['ODOMETER_REQUIRED', 'ODOMETER_BELOW_LAST', 'INVALID_ODO
 // fields stay optional. "-" and "N/A" are not a value.
 const REQUIRED_DETAILS = ['customer_name', 'customer_phone', 'vehicle_year', 'vehicle_make', 'vehicle_model', 'vin', 'plate_number'];
 const DETAIL_LABELS = { customer_name: 'name', customer_phone: 'phone number', vehicle_year: 'year', vehicle_make: 'make', vehicle_model: 'model', vin: 'VIN', plate_number: 'plate' };
-const DETAIL_CODES = ['INSPECTION_DETAILS_REQUIRED', 'PHONE_INVALID'];
+const DETAIL_CODES = ['INVALID_VIN', 'INSPECTION_DETAILS_REQUIRED', 'PHONE_INVALID'];
 const blankish = v => { const s = String(v ?? '').trim(); return !s || /^[-–—.\s]*$/.test(s) || s.toUpperCase() === 'N/A'; };
 const headerFrom = row => ({
   estimate_date: (row.estimate_date || '').toString().slice(0, 10),
@@ -174,6 +177,9 @@ export default function VehicleInspection() {
   const [savedAt, setSavedAt] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [estimate, setEstimate] = useState(null);   // the job's estimate, for the next step
+  // The technical inspection comes before the estimate (9 Dec 2026: "after the
+  // customer signed it has to go to technical inspection, not estimates").
+  const [techDone, setTechDone] = useState(false);
   const [jobCard, setJobCard] = useState(null);     // { needed, open, number }: the job card the physical inspection opens
   const [jobCardNote, setJobCardNote] = useState('');
   const [woNumber, setWoNumber] = useState(null);
@@ -250,6 +256,7 @@ export default function VehicleInspection() {
       const r = await api.get(`/workflow/work-orders/${id}`);
       if (r.success) {
         setEstimate(r.data?.estimate || null);
+        setTechDone(r.data?.technical_inspection?.status === 'completed');
         const main = (r.data?.job_cards || []).find(c => !c.parent_job_card_id);
         setJobCard({ needed: !!r.data?.physical_inspection?.needed, open: !!main, number: main?.job_card_number || null });
         setWoNumber(r.data?.work_order?.work_order_number || null);
@@ -259,7 +266,7 @@ export default function VehicleInspection() {
   // What completing or signing did to the job card (the server's job_card).
   const noteJobCard = useCallback((jc) => {
     if (!jc) return;
-    if (jc.opened_now) setJobCardNote(t('inspection.jc_opened_now', 'Job card {{n}} is open — the Supervisor, Foreman and Team Leader have been told. Next: the technical inspection and the estimate.', { n: jc.number }));
+    if (jc.opened_now) setJobCardNote(t('inspection.ready_technical_now', 'Signed — the Supervisor, Foreman and Team Leader have been told. Next: the technical inspection. The job card opens when the customer approves the estimate.'));
     else if (jc.waiting_for_signature) setJobCardNote(t('inspection.jc_waits_signature', 'The job card opens when the customer signs — send them the link below.'));
     loadNext();
   }, [loadNext, t]);
@@ -273,7 +280,9 @@ export default function VehicleInspection() {
     const r = await api.get(`/vehicle-inspections/${inspectionId}/share`).catch(() => null);
     if (r?.success) setShare(r.data);
   }, [inspectionId]);
-  useEffect(() => { if (completedNow) loadShare(); }, [completedNow, loadShare]);
+  // Before completion too: the "send the link to sign" buttons need to know
+  // whether the customer has an e-mail.
+  useEffect(() => { loadShare(); }, [completedNow, loadShare]);
 
   // The server moved on without this screen (the customer signed from the
   // link, the job card changed): show what it has now.
@@ -313,6 +322,8 @@ export default function VehicleInspection() {
   // The reading is the work order's too; it is typed here only while the
   // work order has none (an older job) — completing puts it on the work order.
   const odoEditable = !locked && inspectionType === 'intake' && inspection?.work_order_odometer == null;
+  // The VIN is typed here too (website bookings arrive without it) and saved on the car.
+  const vinEditable = !locked && ['intake', 'joint'].includes(inspectionType);
   const mode = inspection?.entry_mode === 'document' ? 'document' : 'form';
   const docs = Array.isArray(inspection?.documents) ? inspection.documents : [];
   const photos = Array.isArray(inspection?.photos) ? inspection.photos : [];
@@ -367,6 +378,7 @@ export default function VehicleInspection() {
         signed_by_name: form.signed_by_name, customer_present: form.customer_present,
         entry_mode: mode,
         ...(odoEditable ? { odometer: form.odometer === '' ? null : form.odometer } : {}),
+        ...(vinEditable ? { vin: form.vin || '' } : {}),
         marks,
       });
       if (!res.success) {
@@ -385,10 +397,17 @@ export default function VehicleInspection() {
     }
   };
 
-  const complete = async (at = '') => {
+  // `sendVia` ('whatsapp' | 'email' | 'link'): the customer is not at the car,
+  // so the inspection is completed unsigned and the link to sign is sent at
+  // once (`win`: the WhatsApp window, opened while the click still counts).
+  const complete = async (at = '', sendVia = null, win = null) => {
     // Same rule as the server: the physical inspection's header is complete.
     if (inspectionType === 'intake') {
       const missing = REQUIRED_DETAILS.filter(k => blankish(form[k]));
+      if (missing.length === 1 && missing[0] === 'vin' && vinEditable) {
+        showBadDetails(missing, t('inspection.vin_missing', "Type the car's VIN (17 characters, on the registration card or the windscreen), then complete the inspection."));
+        return;
+      }
       if (missing.length) {
         showBadDetails(missing, t('inspection.details_missing_wo', 'Missing on the work order: {{list}}. Add them to the work order (its customer and car), then complete the inspection.',
           { list: missing.map(k => DETAIL_LABELS[k]).join(', ') }));
@@ -396,25 +415,33 @@ export default function VehicleInspection() {
       }
     }
     // Same rule as the server: on screen, the walk-around ends with the
-    // customer's signature — unless they are not at the car.
-    const present = form.customer_present !== false;
+    // customer's signature — or, when they are not at the car, the link to
+    // sign is sent to them.
+    const present = !sendVia;
     if (mode === 'form' && present && !inspection.signature_url && !signatureDirty.current) {
       // Same wording as the server's SIGNATURE_REQUIRED (routes/vehicle-inspections.js).
-      setError(t('inspection.signature_required', "The customer hasn't signed yet. Ask them to sign above — or, if they aren't here, tick “Customer not present” and send them the link to sign."), at);
+      setError(t('inspection.signature_required_link', "The customer hasn't signed yet. Ask them to sign above — or, if they aren't here, send them the link to sign (below the signature box)."), at);
+      if (win) win.close();
       return;
     }
-    if (!(await save({ at }))) return;
+    if (!(await save({ at }))) { if (win) win.close(); return; }
     if (mode === 'form' && present && signatureDirty.current && !(await uploadSignature(at))) return;
     setSaving(true);
     try {
-      const res = await api.patch(`/vehicle-inspections/${inspection.id}/complete`, mode === 'form' ? { customer_present: present } : undefined);
+      const res = await api.patch(`/vehicle-inspections/${inspection.id}/complete`,
+        mode === 'form' ? (present ? { customer_present: true } : { customer_present: false, send_link: true }) : undefined);
       if (res.success) {
         setInspection(res.data);
         // A blank odometer was filled from the work order's reading.
         set('odometer', res.data?.odometer ?? '');
         setResign(false); noteJobCard(res.job_card); loadNext();
-      } else if (!odometerRefused(res) && !detailsRefused(res)) setError(res.message || t('inspection.err_complete', 'Could not complete the inspection'), at);
+        if (sendVia) { setSaving(false); await shareVia(sendVia, win); }
+      } else {
+        if (win) win.close();
+        if (!odometerRefused(res) && !detailsRefused(res)) setError(res.message || t('inspection.err_complete', 'Could not complete the inspection'), at);
+      }
     } catch (e) {
+      if (win) win.close();
       setError(e.message || t('inspection.err_complete', 'Could not complete the inspection'), at);
     } finally { setSaving(false); }
   };
@@ -503,8 +530,7 @@ export default function VehicleInspection() {
   // The pad takes a signature while none is saved (or it is being redone
   // before completion); after completion only if the customer has not signed.
   const signed = !!inspection?.signature_url;
-  const notPresent = !locked && form.customer_present === false;
-  const padOpen = mayRecord && mode === 'form' && (!signed || (resign && !isCompleted)) && !notPresent;
+  const padOpen = mayRecord && mode === 'form' && (!signed || (resign && !isCompleted));
   // Client feedback (18 Nov 2026), point 6: the signer's name starts as the
   // customer's name on the job card; staff change it when someone else signs.
   useEffect(() => {
@@ -564,17 +590,13 @@ export default function VehicleInspection() {
       setSavingSig(false);
     }
   };
-  const toggleNotPresent = (away) => {
-    set('customer_present', !away);
-    if (away) clearSignature();
-  };
-
   /* ── Send to the customer (completed) ── */
-  const shareVia = async (channel) => {
+  const shareVia = async (channel, opened = null) => {
     setSharing(channel); setShareNote(''); setError('');
     // Opened now, while the click still counts as the user's — a window
     // opened after the request would be blocked as a pop-up. The copy too.
-    const win = channel === 'whatsapp' ? window.open('', '_blank') : null;
+    // (`opened`: already opened by the click that completed the inspection.)
+    const win = opened || (channel === 'whatsapp' ? window.open('', '_blank') : null);
     const sent = api.post(`/vehicle-inspections/${inspection.id}/share`, { channel });
     const copied = channel === 'link'
       ? copyText(share?.url || sent.then(r => (r.success ? r.url : Promise.reject(new Error(r.message)))))
@@ -711,7 +733,12 @@ export default function VehicleInspection() {
           </>
         )}
         {/* Done: straight on to the next step of the process — pricing, once the job card is open. */}
-        {isCompleted && inspectionType !== 'joint' && !waitingAck && (estimate ? (
+        {isCompleted && inspectionType !== 'joint' && !waitingAck && !techDone && (
+          <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/work-orders/${id}/technical-inspection`)}>
+            {t('inspection.next_technical', 'Next: technical inspection')} <NavArrowRight width={14} height={14} />
+          </button>
+        )}
+        {isCompleted && inspectionType !== 'joint' && !waitingAck && techDone && (estimate ? (
           <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
             {t('inspection.next_open_estimate', 'Next: open the estimate')} <NavArrowRight width={14} height={14} />
           </button>
@@ -720,7 +747,7 @@ export default function VehicleInspection() {
             {t('inspection.next_raise_estimate', 'Next: raise the estimate')} <NavArrowRight width={14} height={14} />
           </button>
         ) : null)}
-        {isCompleted && (inspectionType === 'joint' || waitingAck || (!estimate && !canDo(user, 'estimate.raise'))) && (
+        {isCompleted && (inspectionType === 'joint' || waitingAck || (techDone && !estimate && !canDo(user, 'estimate.raise'))) && (
           <button style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/work-orders/${id}`)}>
             {t('inspection.next_work_order', 'Next: back to the work order')} <NavArrowRight width={14} height={14} />
           </button>
@@ -837,7 +864,22 @@ export default function VehicleInspection() {
           {field('vehicle_year', t('inspection.field.year', 'Year'))}
           {field('vehicle_make', t('inspection.field.make', 'Make'))}
           {field('vehicle_model', t('inspection.field.model', 'Model'))}
-          {field('vin', t('inspection.field.vin', 'VIN'), { dir: 'ltr' })}
+          <div>
+            <label style={LBL} htmlFor="vi-f-vin">
+              {t('inspection.field.vin', 'VIN')}
+              {vinEditable && <span aria-hidden="true" style={{ color: '#dc2626' }}> *</span>}
+            </label>
+            <input id="vi-f-vin" dir="ltr" maxLength={20} autoCapitalize="characters" spellCheck={false}
+              disabled={!vinEditable} required={vinEditable} aria-required={vinEditable || undefined}
+              aria-invalid={badDetails.includes('vin') || undefined}
+              placeholder={vinEditable ? t('inspection.vin_ph', '17 characters — on the registration card') : undefined}
+              value={form.vin ?? ''}
+              onChange={e => { set('vin', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); setBadDetails(b => b.filter(k => k !== 'vin')); }}
+              style={{ ...INPUT, fontFamily: 'ui-monospace, monospace', letterSpacing: '0.04em',
+                ...(vinEditable ? {} : { background: '#f8fafc', color: '#334155', cursor: 'default' }),
+                ...(vinEditable && !String(form.vin || '').trim() ? { border: '1px solid #f59e0b', background: '#fffbeb' } : {}),
+                ...(badDetails.includes('vin') ? { border: '1px solid #dc2626', background: '#fef2f2' } : {}) }} />
+          </div>
           {field('plate_number', t('inspection.field.plate', 'Plate'))}
           {/* Required on the physical inspection (the server checks it on save and
               completion): the work order's reading, typed here only while it has none. */}
@@ -865,7 +907,7 @@ export default function VehicleInspection() {
         </div>
         {!locked && (
           <p className="vi-no-print" style={{ margin: '10px 0 0', fontSize: 12.5, color: '#64748b', lineHeight: 1.45 }}>
-            {t('inspection.header_from_wo', "These details come from the work order — the customer's contact and the car's record — and can't be changed here.")}
+            {t('inspection.header_from_wo_vin', "These details come from the work order — the customer's contact and the car's record. The VIN and a missing odometer reading are typed here and saved on the car and the job.")}
             {canDo(user, 'job.open') && (
               <> <button type="button" onClick={() => navigate(`/work-orders?edit=${id}`)}
                 style={{ font: 'inherit', fontWeight: 700, background: 'none', border: 'none', padding: 0, color: '#1d4ed8', cursor: 'pointer' }}>
@@ -1035,20 +1077,14 @@ export default function VehicleInspection() {
           </>
         ) : (
           <>
-            {(padOpen || notPresent) && (
+            {padOpen && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12, marginBottom: 10 }}>
                 <div style={{ flex: '1 1 220px', maxWidth: 360 }}>
                   <label style={LBL} htmlFor="vi-signed-by">{t('inspection.signed_by_label', 'Signed by (name)')}</label>
-                  <input id="vi-signed-by" style={INPUT} maxLength={150} disabled={notPresent}
+                  <input id="vi-signed-by" style={INPUT} maxLength={150}
                     placeholder={form.customer_name || t('inspection.optional', 'Optional')}
                     value={form.signed_by_name || ''} onChange={e => set('signed_by_name', e.target.value)} />
                 </div>
-                {!locked && !signed && (
-                  <label className="vi-no-print vi-check" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#334155', cursor: 'pointer', paddingBlock: 8 }}>
-                    <input type="checkbox" checked={notPresent} onChange={e => toggleNotPresent(e.target.checked)} />
-                    {t('inspection.not_present', "Customer not present — they'll sign from the link")}
-                  </label>
-                )}
               </div>
             )}
             <canvas
@@ -1062,10 +1098,33 @@ export default function VehicleInspection() {
                 touchAction: 'none', cursor: padOpen ? 'crosshair' : 'not-allowed', boxSizing: 'border-box',
               }}
             />
-            {notPresent && (
-              <p className="vi-no-print" style={{ margin: '6px 0 0', fontSize: 12.5, color: '#92400e' }}>
-                {t('inspection.not_present_hint', 'Complete the inspection, then send the customer the link — they check it and sign on their phone.')}
-              </p>
+            {/* Not at the car: the link to sign goes to them — the only way to
+                complete without their signature (client feedback, 9 Dec 2026). */}
+            {!locked && !signed && (
+              <div className="vi-no-print" style={{ marginTop: 10, padding: '10px 12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#92400e' }}>
+                  {t('inspection.send_to_sign_title', 'Customer not here? Send them the link to sign')}
+                </div>
+                <div style={{ fontSize: 12, color: '#92400e', margin: '2px 0 8px' }}>
+                  {t('inspection.send_to_sign_hint', 'This completes the inspection and sends the link: they check it and sign on their phone. The job card opens once they sign.')}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button type="button" disabled={saving || uploading || !!sharing} style={{ ...BTN, background: '#16a34a', color: '#fff' }}
+                    onClick={() => complete('signature', 'whatsapp', window.open('', '_blank'))}>
+                    <Whatsapp width={14} height={14} /> {t('inspection.whatsapp', 'WhatsApp')}
+                  </button>
+                  <button type="button" disabled={saving || uploading || !!sharing || (share && !share.can_email)}
+                    title={share && !share.can_email ? t('inspection.no_email', 'No e-mail on file for this customer') : undefined}
+                    style={{ ...BTN, background: '#fff', color: '#244066', borderColor: '#c7d2fe', opacity: share && !share.can_email ? 0.5 : 1 }}
+                    onClick={() => complete('signature', 'email')}>
+                    <SendMail width={14} height={14} /> {t('inspection.email', 'E-mail')}
+                  </button>
+                  <button type="button" disabled={saving || uploading || !!sharing} style={{ ...BTN, background: '#f1f5f9', color: '#334155' }}
+                    onClick={() => complete('signature', 'link')}>
+                    <Copy width={14} height={14} /> {t('inspection.copy_link', 'Copy link')}
+                  </button>
+                </div>
+              </div>
             )}
             {isCompleted && mayRecord && (
               <p className="vi-no-print" style={{ margin: '6px 0 0', fontSize: 12.5, color: '#92400e' }}>
@@ -1170,12 +1229,11 @@ export default function VehicleInspection() {
           ) : inspectionType === 'joint' ? (
             <><b style={{ color: '#15803d' }}>{t('inspection.bar_done', 'Inspection completed.')}</b> {t('inspection.bar_done_joint', 'Continue on the job card.')}</>
           ) : waitingAck ? (
-            <><b style={{ color: '#b45309' }}>{t('inspection.bar_done', 'Inspection completed.')}</b> {t('inspection.bar_waiting_signature', 'Waiting for the customer\'s signature — send them the link above. The job card opens when they sign.')}</>
-          ) : estimate ? (
+            <><b style={{ color: '#b45309' }}>{t('inspection.bar_done', 'Inspection completed.')}</b> {t('inspection.bar_waiting_signature', 'Waiting for the customer\'s signature — send them the link above. The technical inspection follows when they sign.')}</>
+          ) : estimate && techDone ? (
             <><b style={{ color: '#15803d' }}>{t('inspection.bar_done', 'Inspection completed.')}</b> {t('inspection.bar_done_estimate', 'Next: the estimate {{n}} (process steps 4–5).', { n: estimate.estimate_number })}</>
           ) : (
             <><b style={{ color: '#15803d' }}>{t('inspection.bar_done', 'Inspection completed.')}</b>
-              {jobCard?.number && !jobCardNote ? ` ${t('inspection.bar_jc_open', 'Job card {{n}} is open.', { n: jobCard.number })}` : ''}
               {' '}{t('inspection.bar_done_report', "Next (process step 4): the Supervisor / Foreman's technical inspection; the Service Advisor raises the estimate from its report and the Storekeeper prices the parts.")}</>
           )}
           {jobCardNote && <div role="status" style={{ marginTop: 4, fontSize: 12.5, fontWeight: 600, color: waitingAck ? '#b45309' : '#15803d' }}>{jobCardNote}</div>}
@@ -1193,7 +1251,11 @@ export default function VehicleInspection() {
             </button>
           </>
         ) : inspectionType !== 'joint' && !waitingAck && (
-          estimate ? (
+          !techDone ? (
+            <button type="button" style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/work-orders/${id}/technical-inspection`)}>
+              {t('inspection.open_technical', 'Go to the technical inspection')} <NavArrowRight width={14} height={14} />
+            </button>
+          ) : estimate ? (
             <button type="button" style={{ ...BTN, background: '#b9381f', color: '#fff' }} onClick={() => navigate(`/estimates?id=${estimate.id}`)}>
               {t('inspection.open_estimate', 'Open the estimate')} <NavArrowRight width={14} height={14} />
             </button>

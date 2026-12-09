@@ -154,7 +154,7 @@ const recordGuard = async (req, res, next) => {
   }
 };
 
-const SIGNATURE_REQUIRED_MSG = "The customer hasn't signed yet. Ask them to sign above — or, if they aren't here, tick “Customer not present” and send them the link to sign.";
+const SIGNATURE_REQUIRED_MSG = "The customer hasn't signed yet. Ask them to sign above — or, if they aren't here, send them the link to sign (below the signature box).";
 
 const toFlag = v => (v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0);
 // A signer's name: markup and runs of whitespace dropped; the caller checks the length.
@@ -282,7 +282,8 @@ async function syncHeader(row) {
     vehicle_year: w.v_year != null ? String(w.v_year) : null,
     vehicle_make: first(w.v_make),
     vehicle_model: first(w.v_model),
-    vin: first(w.v_vin),
+    // The VIN may be typed on the inspection (9 Dec 2026) when the car has none on file.
+    vin: first(w.v_vin, row.vin),
     plate_number: first(w.v_plate),
   };
   if (row.inspection_type === 'intake' && w.odometer_in != null) next.odometer = Number(w.odometer_in);
@@ -493,6 +494,28 @@ router.put('/:id', recordGuard, async (req, res) => {
         if (chk?.status) return res.status(chk.status).json(chk.body);
       }
       fields.push('odometer = ?'); values.push(odo.value);
+    }
+    // The VIN (9 Dec 2026: "missing VIN … we can edit it in the vehicle
+    // inspection, it's mandatory"): typed here when the car has none, and
+    // saved on the car itself so the work order shows it too. Letters and
+    // digits, 11 to 17 of them (17 for every modern car), spaces ignored.
+    if (req.body.vin !== undefined && CUSTOMER_FACING.includes(row.inspection_type)) {
+      const vin = String(req.body.vin ?? '').toUpperCase().replace(/[\s-]/g, '');
+      if (vin && !/^[A-Z0-9]{11,17}$/.test(vin)) {
+        return res.status(400).json({ success: false, code: 'INVALID_VIN', fields: ['vin'],
+          message: 'The VIN is 17 letters and digits (older cars 11 or more) — check it on the registration card or the windscreen.' });
+      }
+      const wo = await workOrderOf(row);
+      const vehicleId = wo?.vehicle_id || row.vehicle_id;
+      if (vin && vehicleId) {
+        const [veh] = await query('SELECT vin FROM vehicles WHERE id = ? AND workshop_id = ?', [vehicleId, req.workshopId]);
+        if (veh && String(veh.vin || '').toUpperCase() !== vin) {
+          await execute('UPDATE vehicles SET vin = ? WHERE id = ? AND workshop_id = ?', [vin, vehicleId, req.workshopId]);
+          logAudit(req.workshopId, req.user?.id, 'UPDATE', 'vehicles', vehicleId, { vin: veh.vin || null }, { vin, via: 'vehicle_inspection' })
+            .catch(() => {});
+        }
+      }
+      fields.push('vin = ?'); values.push(vin || null);
     }
     // Filled in on screen, or done on paper and uploaded.
     if (req.body.entry_mode !== undefined) {
@@ -716,7 +739,10 @@ async function jobCardAfter(row, userId) {
 
 /**
  * PATCH /api/vehicle-inspections/:id/complete — sign the inspection off.
- * Body (optional): { customer_present: false } — the customer is not at the car.
+ * Body (optional): { customer_present: false, send_link: true } — the customer
+ * is not at the car and the screen sends them the link to sign straight after
+ * (POST /:id/share). There is no "not present" without the link (client
+ * feedback, 9 Dec 2026): the customer signs at the car or is sent the link.
  * Also stamps the matching Customer Journey checkpoint on the work order, and
  * a physical inspection signed at the car or done on paper opens an external
  * customer's job card (response job_card, see jobCardAfter()).
@@ -752,7 +778,10 @@ router.patch('/:id/complete', recordGuard, async (req, res) => {
       }
       if (!phoneOk(row.customer_phone)) return res.status(400).json({ success: false, ...PHONE_INVALID });
     }
-    const customerPresent = req.body?.customer_present !== undefined ? toFlag(req.body.customer_present) : (row.customer_present ? 1 : 0);
+    // Unsigned only with the link to sign going to the customer (send_link);
+    // a stale "not present" saved on the row no longer lets it through.
+    const sendsLink = req.body?.send_link === true || req.body?.send_link === 1 || req.body?.send_link === '1';
+    const customerPresent = req.body?.customer_present !== undefined && !toFlag(req.body.customer_present) && sendsLink ? 0 : 1;
     if (row.entry_mode !== 'document' && CUSTOMER_FACING.includes(row.inspection_type) && customerPresent && !row.signature_url) {
       return res.status(400).json({ success: false, code: 'SIGNATURE_REQUIRED', message: SIGNATURE_REQUIRED_MSG });
     }

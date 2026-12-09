@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Globe, Calendar, Phone, Car, Check, Xmark, Refresh, Search, MapPin, Clock, OpenNewWindow,
   User, Whatsapp, DeliveryTruck, Shop, Hourglass, WarningCircle, LogIn, CheckCircle, Sparks,
+  ClockRotateRight,
 } from 'iconoir-react';
 import api from '../lib/api';
 import { AuthContext } from '../context/AuthContext';
@@ -29,7 +30,7 @@ const TAB_DEFAULT = {
   past: 'Past', cancelled: 'Cancelled', all: 'All',
 };
 const STATUS_DEFAULT = {
-  pending: 'Waiting to confirm', confirmed: 'Confirmed', arrived: 'Arrived', in_progress: 'In the workshop',
+  pending: 'Waiting to confirm', confirmed: 'Confirmed', arrived: 'Confirmed · checked in', in_progress: 'Confirmed · in the workshop',
   completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show',
 };
 const EMPTY_DEFAULT = {
@@ -68,6 +69,7 @@ export default function WebsiteBookings() {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [cancelFor, setCancelFor] = useState(null);
+  const [historyFor, setHistoryFor] = useState(null);
   const [toast, setToast] = useState(null); // { text, tone }
   const [updatedAt, setUpdatedAt] = useState(null);
   const reqRef = useRef(0);
@@ -280,7 +282,7 @@ export default function WebsiteBookings() {
                   {g.items.map(b => (
                     <BookingCard key={b.id} b={b} t={t} isAr={isAr} mayAct={mayAct} busy={busyId === b.id}
                       day={day} when={when} isToday={isToday} isNew={isNew(b)} received={received(b.created_at)}
-                      onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} />
+                      onConfirm={() => setStatus(b, 'confirmed')} onCancel={() => setCancelFor(b)} onHistory={() => setHistoryFor(b)} />
                   ))}
                 </div>
               </section>
@@ -288,6 +290,8 @@ export default function WebsiteBookings() {
           })}
         </div>
       )}
+
+      {historyFor && <HistoryDialog b={historyFor} t={t} onClose={() => setHistoryFor(null)} />}
 
       {cancelFor && (
         <CancelDialog b={cancelFor} t={t} busy={busyId === cancelFor.id} onClose={() => setCancelFor(null)}
@@ -303,7 +307,7 @@ export default function WebsiteBookings() {
   );
 }
 
-function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, received, onConfirm, onCancel }) {
+function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, received, onConfirm, onCancel, onHistory }) {
   const name = b.customer_full_name || b.customer_name || t('website_bookings.no_name', 'No name');
   const phone = b.customer_phone || (b.customer_phone_db && b.customer_phone_db !== '-' ? b.customer_phone_db : '');
   const vehicle = [b.make, b.model, b.vehicle_year].filter(Boolean).join(' ');
@@ -339,6 +343,8 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, rece
           </div>
           <span className={`wb-status wb-status-${b.status}`}>{status}</span>
         </div>
+
+        <HistoryChip h={b.history} t={t} onOpen={onHistory} />
 
         <div className="wb-facts">
           {phone && (
@@ -415,6 +421,130 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, rece
         </footer>
       </div>
     </article>
+  );
+}
+
+/** Returning car / returning customer / first visit — opens the history. */
+function HistoryChip({ h, t, onOpen }) {
+  if (!h) return null;
+  let tone; let text;
+  if (h.car_visits > 0) {
+    tone = 'back';
+    text = t('website_bookings.hist_car_visits', 'Car seen before · {{n}} visits', { n: h.car_visits });
+    if (h.car_visits === 1) text = t('website_bookings.hist_car_visit', 'Car seen before · 1 visit');
+  } else if (h.car_known) {
+    tone = 'back'; text = t('website_bookings.hist_car_known', 'Car registered before');
+  } else if (h.customer_visits > 0) {
+    tone = 'cust';
+    text = t('website_bookings.hist_cust_visits', 'Returning customer · {{n}} visits', { n: h.customer_visits });
+  } else {
+    tone = 'new'; text = t('website_bookings.hist_new', 'New car — first visit');
+  }
+  return (
+    <button type="button" className={`wb-hist wb-hist-${tone}`} onClick={onOpen}>
+      <ClockRotateRight width={14} height={14} /> {text}
+      <span className="wb-histMore">{t('website_bookings.hist_view', 'View history')}</span>
+    </button>
+  );
+}
+
+function HistoryDialog({ b, t, onClose }) {
+  const [state, setState] = useState({ loading: true, data: null, error: '' });
+  useEffect(() => {
+    let live = true;
+    api.get(`/appointments/${b.id}/history`)
+      .then(r => { if (live) setState({ loading: false, data: r?.data || null, error: r?.success ? '' : (r?.message || 'Failed') }); })
+      .catch(e => { if (live) setState({ loading: false, data: null, error: e?.message || 'Failed' }); });
+    return () => { live = false; };
+  }, [b.id]);
+  useEffect(() => {
+    const k = e => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [onClose]);
+  const d = state.data;
+  const fmt = v => { if (!v) return ''; const x = serverTime(v); return Number.isNaN(x.getTime()) ? '' : x.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+  const money = v => (v == null ? '' : `AED ${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const car = d?.booking_car || {};
+  const carVisits = (d?.visits || []).filter(v => v.same_car);
+  const otherVisits = (d?.visits || []).filter(v => !v.same_car);
+
+  const Visit = ({ v }) => (
+    <li className="wb-visit">
+      <div className="wb-visitTop">
+        <Link to={`/work-orders/${v.id}`} dir="ltr">{v.work_order_number}</Link>
+        <span className={`wb-visitSt wb-visitSt-${v.status}`}>{t(`website_bookings.wo_${v.status}`, String(v.status).replace(/_/g, ' '))}</span>
+      </div>
+      <div className="wb-visitMeta">
+        <span><Calendar width={13} height={13} /> {fmt(v.vehicle_received_at)}</span>
+        {(v.plate_number || v.make) && <span><Car width={13} height={13} /> {[v.make, v.model].filter(Boolean).join(' ')} {v.plate_number && <b dir="ltr">{v.plate_number}</b>}</span>}
+        {v.odometer_in != null && <span dir="ltr">{Number(v.odometer_in).toLocaleString()} km</span>}
+        {v.invoiced != null && <span>{money(v.invoiced)}</span>}
+      </div>
+      {v.description && <p className="wb-visitDesc">{v.description}</p>}
+    </li>
+  );
+
+  return (
+    <div className="wb-overlay" role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="wb-dialog wb-histDialog">
+        <div className="wb-histHead">
+          <h2><ClockRotateRight width={20} height={20} /> {t('website_bookings.hist_title', 'Car history')}</h2>
+          <button type="button" className="wb-histClose" onClick={onClose} aria-label={t('common.close', 'Close')}><Xmark width={18} height={18} /></button>
+        </div>
+        <p className="wb-dialogSub">
+          <span dir="ltr">{b.booking_number}</span>
+          {(car.make || car.plate) && <> · {[car.make, car.model, car.year].filter(Boolean).join(' ')} {car.plate && <b className="wb-plate" dir="ltr">{car.plate}</b>}</>}
+        </p>
+
+        {state.loading && <p className="wb-histEmpty"><Refresh width={16} height={16} className="wb-spin" /> {t('common.loading', 'Loading…')}</p>}
+        {state.error && <p className="wb-histEmpty wb-histErr">{state.error}</p>}
+
+        {d && (
+          <>
+            <h3 className="wb-histH3">{t('website_bookings.hist_car_on_file', 'This car on file')}</h3>
+            {d.vehicles.length === 0
+              ? <p className="wb-histEmpty">{car.plate
+                ? t('website_bookings.hist_no_car', 'No car with this plate was registered before. This is its first booking.')
+                : t('website_bookings.hist_no_plate', 'The website did not send a plate, so the car cannot be matched yet. It is matched at check-in.')}</p>
+              : (
+                <ul className="wb-histCars">
+                  {d.vehicles.map(v => (
+                    <li key={v.id}>
+                      <Car width={16} height={16} />
+                      <span><b>{[v.make, v.model, v.year].filter(Boolean).join(' ')}</b> {v.plate_number && <span className="wb-plate" dir="ltr">{v.plate_number}</span>}</span>
+                      <span className="wb-histOwner">{v.owner_name ? t('website_bookings.hist_owner', 'Owner: {{name}}', { name: v.owner_name }) : ''}</span>
+                      <span className={`wb-histTag${v.registered_before ? ' is-old' : ''}`}>
+                        {v.registered_before
+                          ? t('website_bookings.hist_since', 'On file since {{date}}', { date: fmt(v.created_at) })
+                          : t('website_bookings.hist_new_tag', 'Added by this booking')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+            <h3 className="wb-histH3">{t('website_bookings.hist_car_visits_h', 'Visits of this car')} <span>{carVisits.length}</span></h3>
+            {carVisits.length === 0
+              ? <p className="wb-histEmpty">{t('website_bookings.hist_no_visits', 'No earlier visits.')}</p>
+              : <ul className="wb-visits">{carVisits.map(v => <Visit key={v.id} v={v} />)}</ul>}
+
+            {d.customer && (
+              <>
+                <h3 className="wb-histH3">{t('website_bookings.hist_cust_h', "Customer's other visits")} <span>{otherVisits.length}</span></h3>
+                <p className="wb-histCust">
+                  <User width={14} height={14} />
+                  <Link to={`/crm/customers/${d.customer.id}`}>{d.customer.name}</Link>
+                  {d.customer.since && <> · {t('website_bookings.hist_cust_since', 'customer since {{date}}', { date: fmt(d.customer.since) })}</>}
+                  {d.customer.other_bookings > 0 && <> · {t('website_bookings.hist_bookings', '{{n}} other bookings', { n: d.customer.other_bookings })}</>}
+                </p>
+                {otherVisits.length > 0 && <ul className="wb-visits">{otherVisits.map(v => <Visit key={v.id} v={v} />)}</ul>}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

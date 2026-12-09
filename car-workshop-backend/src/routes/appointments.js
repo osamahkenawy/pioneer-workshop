@@ -341,6 +341,22 @@ router.get('/', async (req, res) => {
 // Query: tab = to_confirm | upcoming | in_workshop | past | cancelled | all,
 //        search (name, phone, plate, BK number or the website's reference)
 // ══════════════════════════════════════════════════════════════
+/**
+ * Checked in while still waiting to confirm (9 Dec 2026: "once I click
+ * checked in it should by default be confirmed"): the car is here, so the
+ * booking was confirmed. The website hears appointment.confirmed before
+ * appointment.checked_in, and the "Confirm" call-back is done. The customer
+ * gets no "booking confirmed" message — they are at the counter.
+ */
+function confirmedByCheckIn(workshopId, appt, userId) {
+  const fail = e => console.error('[appointments] confirm on check-in:', e?.message);
+  Promise.resolve().then(() => emitAppointmentEvent(workshopId, appt.id, 'appointment.confirmed')).catch(fail);
+  if (appt.enquiry_id) {
+    Promise.resolve().then(() => closeTasks({ workshopId, relatedType: 'enquiry', relatedId: appt.enquiry_id, taskType: 'call_back',
+      outcome: 'Booking confirmed (checked in)', userId: userId || null })).catch(fail);
+  }
+}
+
 const WEBSITE_TABS = {
   to_confirm:  { where: "a.status = 'pending' AND a.appointment_date >= ?", today: true, order: 'ASC' },
   upcoming:    { where: "a.status = 'confirmed' AND a.appointment_date >= ?", today: true, order: 'ASC' },
@@ -395,16 +411,119 @@ router.get('/website', async (req, res) => {
 
     const rows = await query(sql, params);
     const num = v => Number(v) || 0;
+    // Has this car (or customer) been here before? (9 Dec 2026)
+    const seen = await carHistoryCounts(req.workshopId, rows.map(r => r.id));
     res.json({
       success: true,
       today,
       tab: tabKey,
       counts: Object.fromEntries(Object.entries(counts || {}).map(([k, v]) => [k === 'all_bookings' ? 'all' : k, num(v)])),
-      bookings: rows.map(r => ({ ...withWebsiteServices(r), booking_number: bookingNumber(r) })),
+      bookings: rows.map(r => ({ ...withWebsiteServices(r), booking_number: bookingNumber(r), history: seen[r.id] || null })),
     });
   } catch (err) {
     console.error('GET /appointments/website error:', err);
     res.status(500).json({ success: false, message: 'Failed to load website bookings' });
+  }
+});
+
+// ── Car history for a booking (9 Dec 2026: "in website-booking we can
+// check the history of the car if it's registered before") ──
+// The car is matched by the booking's vehicle, or by its plate (the website
+// sends it on the enquiry) against every vehicle on file, spaces and dashes
+// ignored. A visit is a work order whose car was received (a booking that
+// never arrived is not a visit), not cancelled, other than this booking's.
+const NORM_PLATE = col => `REPLACE(REPLACE(REPLACE(UPPER(${col}), ' ', ''), '-', ''), '/', '')`;
+const CAR_MATCH = `(v2.id = a.vehicle_id OR (COALESCE(enq.vehicle_plate, '') <> '' AND ${NORM_PLATE('v2.plate_number')} = ${NORM_PLATE('enq.vehicle_plate')}))`;
+const VISIT = `w2.workshop_id = a.workshop_id AND w2.vehicle_received_at IS NOT NULL AND w2.status <> 'cancelled'
+               AND (a.work_order_id IS NULL OR w2.id <> a.work_order_id)`;
+
+async function carHistoryCounts(workshopId, ids) {
+  if (!ids.length) return {};
+  const rows = await query(
+    `SELECT a.id,
+            (SELECT COUNT(*) FROM vehicles v2
+              WHERE v2.workshop_id = a.workshop_id AND ${CAR_MATCH} AND v2.created_at < a.created_at - INTERVAL 1 MINUTE) AS car_known,
+            (SELECT COUNT(*) FROM work_orders w2 JOIN vehicles v2 ON v2.id = w2.vehicle_id
+              WHERE ${VISIT} AND ${CAR_MATCH}) AS car_visits,
+            (SELECT COUNT(*) FROM work_orders w2
+              WHERE ${VISIT} AND a.customer_id IS NOT NULL AND w2.customer_id = a.customer_id) AS customer_visits,
+            (SELECT MAX(w2.vehicle_received_at) FROM work_orders w2 JOIN vehicles v2 ON v2.id = w2.vehicle_id
+              WHERE ${VISIT} AND ${CAR_MATCH}) AS last_visit
+       FROM appointments a
+       LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id
+      WHERE a.workshop_id = ? AND a.id IN (${ids.map(() => '?').join(',')})`,
+    [workshopId, ...ids]
+  );
+  return Object.fromEntries(rows.map(r => [r.id, {
+    car_known: Number(r.car_known) > 0,
+    car_visits: Number(r.car_visits) || 0,
+    customer_visits: Number(r.customer_visits) || 0,
+    last_visit: r.last_visit || null,
+  }]));
+}
+
+// GET /api/appointments/:id/history — the car's and the customer's past visits
+router.get('/:id/history', async (req, res) => {
+  try {
+    const [a] = await query(
+      `SELECT a.id, a.workshop_id, a.customer_id, a.vehicle_id, a.work_order_id, a.created_at,
+              enq.vehicle_plate, enq.vehicle_make, enq.vehicle_model, enq.vehicle_year,
+              c.full_name AS customer_name, c.created_at AS customer_since
+         FROM appointments a
+         LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id
+         LEFT JOIN customers c ON c.id = a.customer_id
+        WHERE a.id = ? AND a.workshop_id = ?`,
+      [req.params.id, req.workshopId]
+    );
+    if (!a) return res.status(404).json({ success: false, message: 'Booking not found' });
+
+    const vehicles = await query(
+      `SELECT v2.id, v2.plate_number, v2.plate_emirate, v2.make, v2.model, v2.year, v2.mileage, v2.created_at,
+              v2.customer_id, c.full_name AS owner_name,
+              (v2.created_at < ? - INTERVAL 1 MINUTE) AS registered_before
+         FROM vehicles v2
+         JOIN appointments a ON a.id = ?
+         LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id
+         LEFT JOIN customers c ON c.id = v2.customer_id
+        WHERE v2.workshop_id = ? AND ${CAR_MATCH}
+        ORDER BY v2.created_at`,
+      [a.created_at, a.id, req.workshopId]
+    );
+    const carIds = vehicles.map(v => v.id);
+
+    const visits = await query(
+      `SELECT w2.id, w2.work_order_number, w2.status, w2.vehicle_received_at, w2.completed_at, w2.odometer_in,
+              LEFT(w2.description, 240) AS description, w2.vehicle_id, w2.customer_id,
+              v.plate_number, v.make, v.model, v.year,
+              (SELECT SUM(i.total_amount) FROM invoices i WHERE i.work_order_id = w2.id AND i.workshop_id = w2.workshop_id
+                  AND i.status NOT IN ('cancelled','void','draft')) AS invoiced
+         FROM work_orders w2
+         JOIN appointments a ON a.id = ?
+         LEFT JOIN vehicles v ON v.id = w2.vehicle_id
+        WHERE ${VISIT}
+          AND (${carIds.length ? `w2.vehicle_id IN (${carIds.map(() => '?').join(',')})` : '0'}
+               OR (a.customer_id IS NOT NULL AND w2.customer_id = a.customer_id))
+        ORDER BY w2.vehicle_received_at DESC
+        LIMIT 50`,
+      [a.id, ...carIds]
+    );
+    const [bk] = await query(
+      `SELECT COUNT(*) AS n FROM appointments WHERE workshop_id = ? AND id <> ? AND customer_id = ? AND customer_id IS NOT NULL`,
+      [req.workshopId, a.id, a.customer_id || 0]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        booking_car: { plate: a.vehicle_plate || null, make: a.vehicle_make || null, model: a.vehicle_model || null, year: a.vehicle_year || null },
+        customer: a.customer_id ? { id: a.customer_id, name: a.customer_name, since: a.customer_since, other_bookings: Number(bk?.n) || 0 } : null,
+        vehicles: vehicles.map(v => ({ ...v, registered_before: !!Number(v.registered_before) })),
+        visits: visits.map(v => ({ ...v, same_car: carIds.includes(v.vehicle_id), invoiced: v.invoiced == null ? null : Number(v.invoiced) })),
+      },
+    });
+  } catch (err) {
+    console.error('GET /appointments/:id/history error:', err);
+    res.status(500).json({ success: false, message: 'Failed to load the car history' });
   }
 });
 
@@ -881,6 +1000,7 @@ router.post('/:id/check-in', canBook, async (req, res) => {
       { status: 'arrived', work_order_id: workOrderId, created, odometer_in: odometer })
       .catch(() => {});
 
+    if (appt.status === 'pending') confirmedByCheckIn(req.workshopId, appt, req.user?.id);
     if (appt.status !== 'arrived') emitAppointmentEvent(req.workshopId, appt.id, 'appointment.checked_in');
 
     return res.status(created ? 201 : 200).json({
@@ -1015,6 +1135,7 @@ router.patch('/:id/status', canBook, async (req, res) => {
     if (status !== appt.status) {
       const event = { confirmed: 'appointment.confirmed', cancelled: 'appointment.cancelled', no_show: 'appointment.cancelled',
         arrived: 'appointment.checked_in' }[status];
+      if (appt.status === 'pending' && ['arrived', 'in_progress', 'completed'].includes(status)) confirmedByCheckIn(req.workshopId, appt, req.user?.id);
       if (event) emitAppointmentEvent(req.workshopId, appt.id, event);
       if (status === 'confirmed' || status === 'cancelled') notifyBookingCustomer(req.workshopId, appt.id, status);
       if (status === 'confirmed' && appt.enquiry_id) {

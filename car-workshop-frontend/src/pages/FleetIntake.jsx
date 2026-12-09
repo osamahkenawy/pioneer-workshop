@@ -198,6 +198,7 @@ export default function FleetIntake() {
         <header className="fi-head">
           {langSwitch}
           <div>
+            <img src="/assets/images/logos/pioneer_with_bg.jpg" alt="Pioneer" style={{ height: 48, width: 'auto', borderRadius: 8, display: 'block', marginBottom: 8 }} />
             <p className="fi-eyebrow">{link.workshop_name}</p>
             <h1 className="fi-h1">{t('fleetForm.title', 'Send a vehicle in')}</h1>
             <p className="fi-muted">

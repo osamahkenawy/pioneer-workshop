@@ -114,16 +114,16 @@ export function stageSentence(t, s, lang) {
 
 export const stageTone = s => STAGE_TONE[s?.special || s?.stage?.key] || 'slate';
 
-const vehicleName = v => [v?.make, v?.model, v?.year].filter(Boolean).join(' ');
+export const vehicleName = v => [v?.make, v?.model, v?.year].filter(Boolean).join(' ');
 
 /** wa.me wants digits in international form. */
-const waDigits = phone => {
+export const waDigits = phone => {
   let d = String(phone || '').replace(/\D/g, '');
   if (d.startsWith('00')) d = d.slice(2);
   else if (/^0\d{8,9}$/.test(d)) d = `971${d.slice(1)}`;
   return d.length >= 8 ? d : '';
 };
-const telHref = phone => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
+export const telHref = phone => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
 
 export const WhatsAppIcon = ({ size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -183,7 +183,7 @@ function MiniTracker({ t, status }) {
 }
 
 /** What the customer can do now, by stage. */
-function ActionCard({ t, status, lang, approveHref }) {
+export function ActionCard({ t, status, lang, approveHref }) {
   const s = status;
   const cur = s.workshop?.currency || 'AED';
   const w = s.workshop || {};

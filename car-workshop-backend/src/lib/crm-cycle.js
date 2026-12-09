@@ -19,6 +19,7 @@ import pool, { query, execute } from './database.js';
 import { serviceStatusToken } from './tokens.js';
 import { notifyGroups, fulfilReminders, assignDefaultAdvisor } from './workflow.js';
 import { openJobCardIfReady } from './physical-inspection.js';
+import { takeLatestName } from './customer-name.js';
 
 /**
  * Open a CRM task unless an open one already exists for the same record and
@@ -461,6 +462,10 @@ export async function customerForEnquiry(enq, { conn = null } = {}) {
     id = r.insertId;
   } else {
     await fillCustomerEmirate({ workshopId: enq.workshop_id, customerId: id, emirate: enq.emirate, conn });
+    // The same phone under another name: the customer's latest name (client request, 9 Dec 2026).
+    const web = enq.intake_origin === 'api' || enq.contact_method === 'website_form' || enq.contact_method === 'social';
+    await takeLatestName({ workshopId: enq.workshop_id, customerId: id, name: enq.contact_name, phone: enq.contact_phone, email: enq.contact_email,
+      source: web ? 'website' : 'enquiry', reference: enq.enquiry_number, at: enq.created_at }, { conn });
   }
   await q('UPDATE enquiries SET customer_id = ? WHERE id = ?', [id, enq.id]);
   return id;

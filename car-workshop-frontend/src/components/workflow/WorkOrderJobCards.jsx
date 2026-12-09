@@ -40,7 +40,8 @@ const jobsText = (t, names) => {
 export default function WorkOrderJobCards({ wf, user }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const cards = wf?.job_cards || [];
+  // A job card is shown from the customer's approval (9 Dec 2026).
+  const cards = (wf?.job_cards || []).filter(c => c.parent_job_card_id || c.converted_at);
   if (!cards.length) return null;
 
   const wo = wf.work_order;

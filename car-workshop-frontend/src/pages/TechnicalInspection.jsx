@@ -152,6 +152,9 @@ let seq = 0;
 const uid = () => `k${++seq}`;
 const blankPart = () => ({ key: uid(), description: '', part_number: '', quantity: 1 });
 // jobOther: the job is typed (not one of SERVICE_JOBS) — the select shows "Other — type it".
+/** Job types not offered on the technical report (client feedback, 9 Dec 2026). Mirrors routes/technical-inspections.js. */
+const NOT_ON_REPORT = ['bodywork'];
+
 const blankLine = () => ({ key: uid(), job: '', jobOther: false, service_type: '', labour: '', hours: '', notes: '', parts: [blankPart()] });
 const lineOf = l => ({
   key: uid(), job: l.job || '', jobOther: !!l.job && !isListedJob(l.job),
@@ -177,7 +180,7 @@ const lineHasContent = l => [l.job, l.service_type, l.labour, l.notes, String(l.
  *  the report is the jobs selected; labour and parts are priced on the estimate). */
 const usableLine = l => !!l.job.trim();
 /** Point 7: the inspection methods. */
-const METHODS = [['test_drive', 'Test drive'], ['on_jack', 'On the jack'], ['both', 'Both']];
+const METHODS = [['test_drive', 'Test drive'], ['on_jack', 'On the jack'], ['both', 'Test drive and on the jack']];
 /** What the lines still lack before they can be saved (the server's rules: every line
  *  with anything in it has its job and its service type): { [line key]: { job, type } }, and the first gap. */
 function gapsOf(lines) {
@@ -711,7 +714,10 @@ function LineEditor({ t, line, n, gap, onChange, onPart, onAddPart, onRemovePart
           <select id={fid('type')} style={{ ...INPUT, ...(gap?.type ? BAD : null) }} aria-required="true" aria-invalid={gap?.type || undefined}
             value={line.service_type} onChange={e => onField('service_type', e.target.value)}>
             <option value="">{t('techinsp.type_choose', 'Choose…')}</option>
-            {jobTypes.choices(line.service_type ? [line.service_type] : []).map(o => (
+            {/* No Bodywork on the technical report (client feedback, 9 Dec 2026); a
+                saved line that already has it keeps it. */}
+            {jobTypes.choices(line.service_type ? [line.service_type] : [])
+              .filter(o => !NOT_ON_REPORT.includes(o.value) || o.value === line.service_type).map(o => (
               <option key={o.value} value={o.value}>{o.active ? o.label : `${o.label} ${t('techinsp.type_inactive', '(inactive)')}`}</option>
             ))}
           </select>

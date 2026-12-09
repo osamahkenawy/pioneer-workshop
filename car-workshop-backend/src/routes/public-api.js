@@ -7,6 +7,7 @@
  * POST /api/public/start-trial  — Free trial signup (auto-provisions workshop)
  * POST /api/public/enquiries    — Website contact/quote form (no API key)
  */
+import { takeLatestName } from '../lib/customer-name.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
@@ -930,8 +931,13 @@ router.post('/enquiries', publicEnquiryLimiter, async (req, res) => {
     // e-mail, Received via Website (or Social media), the Service Advisors
     // told (lib/crm-cycle.js). It never fails the submission: the lead is kept.
     const [enqRow] = await query('SELECT * FROM enquiries WHERE id = ?', [result.insertId]);
+    // The same phone under another name: the customer takes the latest name,
+    // and the change shows on their history (client request, 9 Dec 2026).
+    if (enqRow?.customer_id) await takeLatestName({ workshopId: enqRow.workshop_id, customerId: enqRow.customer_id,
+      name: enqRow.contact_name, phone: enqRow.contact_phone, email: enqRow.contact_email, source: 'website', reference: enqRow.enquiry_number });
     await onEnquiryCreated(enqRow);
-    await openEnquiryWorkOrder({ enquiryId: result.insertId, workshopId });
+    // No work order until the car is checked in (9 Dec 2026): a website lead
+    // opens its work order when it is booked and checked in, or converted.
 
     return res.status(201).json({
       success: true,

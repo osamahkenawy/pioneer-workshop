@@ -7,6 +7,7 @@
  * GET /api/public/invoices/approval/:token, POST …/:token/approve { name }.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { FALLBACK_LOGO } from '../components/service-status/workshopLogo';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import './EstimateApproval.css';
@@ -68,7 +69,10 @@ export default function InvoiceApproval() {
     <div className="ea-page">
       <div className="ea-card">
         <div className="ea-header">
-          <div className="ea-brand">{inv.workshop_name || 'Pioneer Car Service Center'}</div>
+          <div className="ea-brandrow">
+            <img className="ea-logo" src={FALLBACK_LOGO} alt="Pioneer" />
+            <div className="ea-brand">{inv.workshop_name || 'Pioneer Car Service Center'}</div>
+          </div>
           <h1>{t('invApprove.title', 'Invoice {{n}}', { n: inv.invoice_number })}</h1>
           <div className="ea-meta">
             {inv.customer_name && <span>{inv.customer_name}</span>}

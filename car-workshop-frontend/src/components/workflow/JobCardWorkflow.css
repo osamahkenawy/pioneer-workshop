@@ -306,3 +306,6 @@ textarea.wf-input { height: auto; padding: 8px 10px; resize: vertical; }
 .wf-hist-num:hover { text-decoration: underline; }
 .wf-hist-plate { padding: 0 6px; border: 1px solid #d97706; border-radius: 4px; font-size: 11px; font-weight: 700; }
 .wf-hist-desc { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ad-text-secondary, #475569); }
+/* Quality check result (client feedback, 9 Dec 2026) */
+.wf-seg button.on.ok { background: #15803d; border-color: #15803d; }
+.wf-seg button.on.no { background: #b91c1c; border-color: #b91c1c; }

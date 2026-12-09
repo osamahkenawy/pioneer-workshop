@@ -19,6 +19,7 @@
  * states that cost, and the statement is sent as the customer's consent.
  */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { FALLBACK_LOGO } from '../components/service-status/workshopLogo';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import './EstimateApproval.css';
@@ -37,6 +38,14 @@ const r2 = n => Math.round(Number(n || 0) * 100) / 100;
 const consentAmount = n => r2(n).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** The options a part line offers (server-computed), or null for a line priced as one price. */
+/** Labour, parts, and anything else (sublet, fees), shown apart to the customer. */
+const KINDS = [
+  { key: 'labour', label: 'Labour', icon: '🔧' },
+  { key: 'parts', label: 'Parts', icon: '⚙️' },
+  { key: 'other', label: 'Other charges', icon: '•' },
+];
+const kindOf = l => (l.line_type === 'labour' || l.line_type === 'labor' ? 'labour' : l.line_type === 'parts' ? 'parts' : 'other');
+
 function optionsOf(l) {
   if (l.line_type !== 'parts' || !l.options) return null;
   const requested = l.options.requested || [];
@@ -138,6 +147,25 @@ export default function EstimateApproval() {
     'I agree to the additional work at the fixed cost of AED {{amount}} (incl. VAT) — supplementary estimate {{n}}.',
     { amount: consentAmount(amount), n: estimate?.estimate_number });
 
+  // All the part types on offer, side by side (client feedback, 9 Dec 2026):
+  // the estimate's total in each, and one tap to take that type for every
+  // part that has it. Parts not quoted in a type stay at their own choice.
+  const CATS = ['genuine', 'after_market', 'used'];
+  const pendingParts = open.flatMap(g => g.pending).filter(l => optionsOf(l));
+  const offered = CATS.filter(c => pendingParts.some(l => optionsOf(l).requested.some(o => o.usable && o.option === c)));
+  const offersType = (l, c) => optionsOf(l)?.requested.some(o => o.usable && o.option === c);
+  const totalIn = c => open.flatMap(g => g.pending).reduce((sum, l) => {
+    if (!optionsOf(l)) return sum + lineAmount(l);
+    const o = optionsOf(l).choices.find(x => x.option === (offersType(l, c) ? c : selectedOf(l)));
+    return sum + (o ? qtyOf(l) * o.price * discOf(l) : 0);
+  }, 0);
+  const allIn = c => pendingParts.filter(l => offersType(l, c)).every(l => selectedOf(l) === c);
+  const chooseAll = c => setChoice(prev => {
+    const next = { ...prev };
+    for (const l of pendingParts) if (offersType(l, c)) next[l.id] = c;
+    return next;
+  });
+
   const setJob = (job, d) => { setDecision(prev => ({ ...prev, [job]: prev[job] === d ? undefined : d })); setBanner(''); };
 
   async function submit() {
@@ -195,7 +223,10 @@ export default function EstimateApproval() {
     <div className="ea-page">
       <div className="ea-card">
         <div className="ea-header">
-          <div className="ea-brand">Pioneer Car Service Center</div>
+          <div className="ea-brandrow">
+            <img className="ea-logo" src={FALLBACK_LOGO} alt="Pioneer" />
+            <div className="ea-brand">Pioneer Car Service Center</div>
+          </div>
           <h1>{supplementary
             ? t('estimates.pub_supp_n', 'Supplementary estimate {{n}}', { n: estimate.estimate_number })
             : t('estimates.pub_estimate_n', 'Estimate {{n}}', { n: estimate.estimate_number })}</h1>
@@ -212,6 +243,26 @@ export default function EstimateApproval() {
           <p className="ea-instructions">{t('estimates.pub_instructions_jobs', 'Approve or reject each job. When every job is decided, accept the terms and submit — the workshop only starts the jobs you approve.')}</p>
         )}
 
+        {canDecide && offered.length > 1 && (
+          <section className="ea-compare" aria-labelledby="ea-compare-title">
+            <h2 id="ea-compare-title" className="ea-compare-title">{t('estimates.pub_compare_title', 'Your estimate in each part type')}</h2>
+            <p className="ea-compare-hint">{t('estimates.pub_compare_hint', 'Pick the part type you prefer — it is chosen for every part below. You can still change a single part, then approve or reject each job.')}</p>
+            <div className="ea-compare-grid">
+              {offered.map(c => {
+                const on = allIn(c);
+                return (
+                  <button key={c} type="button" className={`ea-compare-card ea-compare-${c}${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => chooseAll(c)}>
+                    <span className="ea-compare-name">{catName(c)}</span>
+                    <span className="ea-compare-total">{fmt(totalIn(c) * (1 + vatRate / 100))}</span>
+                    <span className="ea-compare-vat">{t('estimates.pub_incl_vat', 'incl. VAT')}</span>
+                    <span className="ea-compare-pick">{on ? t('estimates.pub_compare_chosen', '✓ Chosen') : t('estimates.pub_compare_choose', 'Choose {{type}}', { type: catName(c) })}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {groups.map(g => {
           const d = decision[g.job];
           const mayApprove = !g.blocked.length;
@@ -219,17 +270,33 @@ export default function EstimateApproval() {
             <section key={g.job} className={`ea-job${d === 'approved' ? ' ea-job-picked' : ''}`}>
               <div className="ea-job-head">
                 <h2 className="ea-job-title">{g.job}
-                  {/* The job's part type (30 Nov 2026): one type per job, no choice per part */}
-                  {(() => { const pt = g.rows.find(l => ['genuine', 'after_market', 'used'].includes(l.part_type))?.part_type;
-                    return pt ? <> <span className={`ea-tag ea-tag-${pt}`}>{catName(pt)}</span></> : null; })()}
+                  {/* Every part of the job in one type: the type beside the job, no choice per part */}
+                  {(() => {
+                    const typesOfLine = l => CATS.filter(c => String(l.part_type || '').split(',').includes(c));
+                    const parts = g.rows.filter(l => l.line_type === 'parts');
+                    const one = parts.length && parts.every(l => typesOfLine(l).length === 1 && typesOfLine(l)[0] === typesOfLine(parts[0])[0]) ? typesOfLine(parts[0])[0] : null;
+                    return one ? <> <span className={`ea-tag ea-tag-${one}`}>{catName(one)}</span></> : null; })()}
                 </h2>
                 <div className="ea-job-totals"><span><b>{fmt(jobTotal(g))}</b></span></div>
               </div>
-              {g.rows.map(l => (
-                <LineRow key={l.id} t={t} line={l} catName={catName} canChoose={canDecide && g.state === 'pending' && d !== 'rejected'}
-                  selected={optionsOf(l) ? selectedOf(l) : null} amount={amountOf(l)}
-                  onSelect={opt => setChoice(c => ({ ...c, [l.id]: opt }))} />
-              ))}
+              {/* Labour and parts apart (9 Dec 2026: "the customer cannot tell the labour price from the parts") */}
+              {KINDS.map(k => {
+                const rows = g.rows.filter(l => kindOf(l) === k.key);
+                if (!rows.length) return null;
+                return (
+                  <div key={k.key} className={`ea-kind ea-kind-${k.key}`}>
+                    <div className="ea-kind-head">
+                      <span className="ea-kind-name"><span className="ea-kind-icon" aria-hidden="true">{k.icon}</span>{t(`estimates.pub_kind_${k.key}`, k.label)}</span>
+                      <span className="ea-kind-sum">{fmt(rows.reduce((a, l) => a + amountOf(l), 0))}</span>
+                    </div>
+                    {rows.map(l => (
+                      <LineRow key={l.id} t={t} line={l} catName={catName} canChoose={canDecide && g.state === 'pending' && d !== 'rejected'}
+                        selected={optionsOf(l) ? selectedOf(l) : null} amount={amountOf(l)}
+                        onSelect={opt => setChoice(c => ({ ...c, [l.id]: opt }))} />
+                    ))}
+                  </div>
+                );
+              })}
               {g.state !== 'pending' ? (
                 <div className={`ea-decided ea-decided-${g.state}`}>{g.state === 'approved' ? t('estimates.pub_job_approved', '✓ Job approved') : t('estimates.pub_job_rejected', '✕ Job rejected')}</div>
               ) : canDecide && (
@@ -250,6 +317,25 @@ export default function EstimateApproval() {
         })}
 
         <div className="ea-totals">
+          {(() => {
+            // What the customer is taking (decided or approved jobs; while
+            // nothing is decided, everything at the types chosen), by kind.
+            const taking = groups.filter(g => g.state === 'approved' || decision[g.job] === 'approved');
+            const basis = (taking.length ? taking : groups.filter(g => g.state === 'pending'))
+              .flatMap(g => g.rows.filter(l => l.customer_status !== 'rejected'));
+            const sums = KINDS.map(k => ({ ...k, sum: basis.filter(l => kindOf(l) === k.key).reduce((a, l) => a + amountOf(l), 0) }))
+              .filter(k => k.sum !== 0);
+            const sub = sums.reduce((a, k) => a + k.sum, 0);
+            return (
+              <div className="ea-breakdown">
+                <div className="ea-breakdown-title">{taking.length ? t('estimates.pub_breakdown_yours', 'Your approved work') : t('estimates.pub_breakdown', 'Price breakdown')}</div>
+                {sums.map(k => (
+                  <div key={k.key} className={`ea-bd-row ea-bd-${k.key}`}><span><span className="ea-kind-icon" aria-hidden="true">{k.icon}</span>{t(`estimates.pub_kind_${k.key}_total`, `${k.label} total`)}</span><span>{fmt(k.sum)}</span></div>
+                ))}
+                <div className="ea-bd-row"><span>{t('estimates.pub_vat', 'VAT {{r}}%', { r: vatRate })}</span><span>{fmt(sub * vatRate / 100)}</span></div>
+              </div>
+            );
+          })()}
           <div><span>{t('estimates.pub_quoted_total', 'Quoted total')}</span><span>{fmt(estimate.total_amount)}</span></div>
           <div className="ea-total-grand"><span>{t('estimates.pub_your_total', 'Your total (incl. VAT)')}</span><span>{fmt(yourSub * (1 + vatRate / 100))}</span></div>
         </div>

@@ -65,6 +65,7 @@ import userNotificationsRouter from './routes/user-notifications.js';
 import integrationsRouter from './routes/integrations.js';
 import integrationsHubRouter from './routes/integrations-hub.js';
 import inboxRouter from './routes/inbox.js';
+import navCountsRouter from './routes/nav-counts.js';
 import channelWebhooksRouter from './routes/channel-webhooks.js';
 import uploadsRouter from './routes/uploads.js';
 import apiV1Router from './routes/api-v1.js';
@@ -329,6 +330,8 @@ app.use('/api/crm/tasks', crmTasksRouter);
 app.use('/api/crm/reminders', crmRemindersRouter);
 // Customer channels inbox: WhatsApp, Instagram, Facebook, website, phone, e-mail (WS2 demo, 23 Nov 2026)
 app.use('/api/inbox', inboxRouter);
+// The numbers beside the sidebar's pages: new since you last opened it (9 Dec 2026)
+app.use('/api/nav', navCountsRouter);
 
 app.use('/api/legal-pages', legalPublicRouter);
 app.use('/api/admin/legal-pages', legalAdminRouter);

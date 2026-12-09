@@ -27,6 +27,18 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const setUser = useCallback((u) => { setUserState(u); save('auth_user', u); }, []);
+
+  // One browser keeps one sign-in for all its tabs. When another tab signs in
+  // as someone else (or signs out), this tab reloads so it shows — and acts
+  // as — the account it really uses now (9 Dec 2026: a Workshop Manager tab
+  // was sending as the store keeper signed in in another tab).
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === 'auth_token' && e.oldValue !== e.newValue) window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const setWorkshop = useCallback((w) => { setWorkshopState(w); save('auth_workshop', w); }, []);
 
   const login = useCallback(async (username, password) => {

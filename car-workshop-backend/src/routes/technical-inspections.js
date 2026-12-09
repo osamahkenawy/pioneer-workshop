@@ -138,6 +138,14 @@ function numberOf(v, { min = 0, above = false, max, what }) {
   return { value: r };
 }
 
+/**
+ * Job types not offered as a service line's type on the technical report
+ * (client feedback, 9 Dec 2026: "remove body work from the service type").
+ * A report saved with one keeps it (parseServiceLines' `keep`).
+ */
+export const NOT_ON_REPORT = ['bodywork'];
+const reportTypes = types => types.filter(t => !NOT_ON_REPORT.includes(t.key));
+
 /** A line without a known service type: { error, code, line } (line: its index), as the save and the completion refuse it. */
 const typeRequired = (i, types = DEFAULT_JOB_TYPES) => ({
   error: `Service line ${i + 1}: choose its service type (${activeJobTypeLabels(types)}).`, code: 'SERVICE_TYPE_REQUIRED', line: i,
@@ -206,6 +214,8 @@ const usableLine = l => !!String(l?.job || '').trim();
 /** How the vehicle was inspected (point 7): a test drive, on the jack, or both. */
 const METHODS = ['test_drive', 'on_jack', 'both'];
 const METHOD_LABEL = { test_drive: 'Test drive', on_jack: 'On the jack', both: 'Test drive and on the jack' };
+/** The method as the customer reads it: "inspected by test drive and on the jack". */
+const CUSTOMER_METHOD = { test_drive: 'by test drive', on_jack: 'on the jack', both: 'by test drive and on the jack' };
 
 /* ── The customer's link ──────────────────────────────────────────────── */
 
@@ -226,7 +236,7 @@ const NOT_ALLOWED = { success: false, code: 'ROLE_NOT_ALLOWED', message: "Your r
 // The report and who it goes to: the work order's customer, as on the job card.
 async function loadForShare(id, workshopId) {
   const [row] = await query(
-    `SELECT ti.id, ti.work_order_id, ti.status, ti.share_token, ti.shared_at, ti.shared_via,
+    `SELECT ti.id, ti.work_order_id, ti.status, ti.share_token, ti.shared_at, ti.shared_via, ti.inspection_method,
             TIMESTAMPDIFF(SECOND, ti.shared_at, NOW()) AS shared_secs_ago,
             wo.work_order_number, wo.status AS wo_status, v.plate_number,
             COALESCE(NULLIF(wo.customer_email, ''), NULLIF(c.email, '')) AS to_email,
@@ -372,7 +382,7 @@ router.post('/', INSPECT, async (req, res) => {
     const gate = await jobCardGate({ workOrderId: wo.id, workshopId: req.workshopId });
     if (!gate.jobCardOpen) {
       return res.status(409).json(gate.internal
-        ? { success: false, code: 'VEHICLE_NOT_RECEIVED', message: 'The technical inspection starts once the vehicle is received and the Inspection job card is open.' }
+        ? { success: false, code: 'VEHICLE_NOT_RECEIVED', message: 'The technical inspection starts once the vehicle is received.' }
         : { success: false, ...PHYSICAL_INSPECTION_REQUIRED,
           message: 'The technical inspection starts once the job card is open — the customer has not acknowledged the physical inspection yet.' });
     }
@@ -415,7 +425,7 @@ router.put('/:id', INSPECT, async (req, res) => {
     const body = req.body || {};
     const sets = [], params = [];
     if (body.service_lines !== undefined) {
-      const p = parseServiceLines(body.service_lines, await jobTypesFor(req.workshopId), (row.service_lines || []).map(l => l?.service_type));
+      const p = parseServiceLines(body.service_lines, reportTypes(await jobTypesFor(req.workshopId)), (row.service_lines || []).map(l => l?.service_type));
       if (p.error) {
         return res.status(400).json({ success: false, code: p.code || 'VALIDATION_ERROR', message: p.error, ...(p.line != null ? { line: p.line } : {}) });
       }
@@ -503,7 +513,7 @@ router.patch('/:id/complete', INSPECT, async (req, res) => {
       await notifyGroups(req.workshopId, ['service_advisor'], {
         title: `Technical report stored for ${wo.work_order_number}`,
         body: `${req.user.full_name || 'The Supervisor'} completed the technical inspection${wo.plate_number ? ` of ${wo.plate_number}` : ''}`
-          + `${customer ? ` (${customer})` : ''}: ${lineWords}. Convert the Inspection job card to the Main job card and raise the estimate`
+          + `${customer ? ` (${customer})` : ''}: ${lineWords}. Raise the estimate — the job card opens when the customer approves it`
           + ' — or stop the job at the inspection.',
         link: `/work-orders/${wo.id}/technical-inspection`, orderId: wo.id, icon: '🔧', type: 'workflow_tech_report_ready', exceptUserId: req.user.id,
       });
@@ -608,13 +618,16 @@ router.post('/:id/share', async (req, res) => {
 
     const plate = stripMarkup(row.plate_number || '', 30);
     const vehicle = plate ? `your vehicle (${plate})` : 'your vehicle';
+    // How it was inspected, in the customer's message (client feedback, 9 Dec
+    // 2026): "Both" is written out — by test drive and on the jack.
+    const how = CUSTOMER_METHOD[row.inspection_method] ? ` ${CUSTOMER_METHOD[row.inspection_method]}` : '';
     if (channel === 'email') {
       const sent = await sendNotificationEmail({
         to: row.to_email,
         tenantId: req.workshopId,
         subject: `Technical report — ${row.work_order_number}`,
         title: 'Your technical report',
-        body: `Here is the technical inspection report of ${vehicle}, work order ${row.work_order_number}: `
+        body: `Here is the technical inspection report of ${vehicle}, work order ${row.work_order_number}, inspected${how || ' by our technicians'}: `
           + 'the work our technicians found it needs, with the parts. The prices come with the estimate.',
         ctaText: 'View the report',
         ctaUrl: url,
@@ -632,7 +645,7 @@ router.post('/:id/share', async (req, res) => {
     if (channel === 'whatsapp') {
       // No number on file: wa.me without one lets the advisor pick the chat.
       const phone = waDigits(row.to_phone);
-      const text = `The technical inspection report of ${vehicle} (work order ${row.work_order_number}) is ready: `
+      const text = `The technical inspection report of ${vehicle} (work order ${row.work_order_number}) is ready${how ? ` — inspected${how}` : ''}: `
         + `the work it needs, with the parts. The prices come with the estimate. Your copy: ${url}`;
       out.whatsapp_url = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
       if (!phone) out.message = 'No phone number on file — choose the chat in WhatsApp.';

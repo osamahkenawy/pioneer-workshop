@@ -40,8 +40,8 @@ import { sendNotificationEmail } from '../lib/email.js';
 import { createInAppNotification } from '../lib/notify.js';
 import { estimateApprovalLimiter } from '../lib/rate-limits.js';
 import {
-  notifyGroups, onWorkApproved, summariseEstimatePricing, PART_CATEGORIES, PART_CATEGORY_LABEL, categoryColumns, convertToMainJobCard,
-  partsPreference, linePreference, formatOfPreference, partOptions, effectivePartOption, partLineUnpriced, hasCategoryPricing, UNPRICED_PART_SQL,
+  notifyGroups, onWorkApproved, summariseEstimatePricing, PART_CATEGORIES, PART_CATEGORY_LABEL, categoryColumns,
+  partsPreference, linePreference, lineTypes, partTypesValue, formatOfPreference, partOptions, effectivePartOption, partLineUnpriced, hasCategoryPricing, UNPRICED_PART_SQL,
 } from '../lib/workflow.js';
 import { jobCardGate, openJobCardIfReady } from '../lib/physical-inspection.js';
 import { can, requireCapability, isManagerRole } from '../lib/roles.js';
@@ -126,7 +126,8 @@ const PREFERENCE_REQUIRED = 'Choose the customer’s parts preference: Genuine, 
  * use. null when no line carries one (the preference is sent as before).
  */
 function preferenceFromJobTypes(lines) {
-  const types = new Set((Array.isArray(lines) ? lines : []).map(l => l?.part_type).filter(c => PART_CATEGORIES.includes(c)));
+  // The types ticked on the parts (9 Dec 2026), or the jobs' types before.
+  const types = new Set((Array.isArray(lines) ? lines : []).flatMap(l => lineTypes(l)));
   return types.size ? PART_CATEGORIES.filter(c => types.has(c)) : null;
 }
 
@@ -201,9 +202,10 @@ async function insertEstimateLines(estimateId, workshopId, lines, { user, pref =
     let unitPrice = isFixedFee ? fixedFee.amount : Number(l.unit_price) || 0;
     let pricing = emptyPricing();
     let partOption = PART_CATEGORIES.includes(l.part_option) ? l.part_option : (old?.part_option || null);
-    // The job's part type (30 Nov 2026): the Store prices that type only.
-    const partType = isFixedFee ? null : PART_CATEGORIES.includes(l.part_type) ? l.part_type : (old?.part_type || null);
-    const linePref = partType ? [partType] : pref;
+    // The part types ticked on the part (9 Dec 2026; the job's one type
+    // from 30 Nov): the Store prices those types only.
+    const partType = isFixedFee ? null : partTypesValue(l.part_type) ?? (old?.part_type || null);
+    const linePref = linePreference({ part_type: partType }, pref);
     if (type === 'parts') {
       if (old) {
         for (const f of Object.keys(pricing)) pricing[f] = old[f] ?? null;
@@ -415,13 +417,13 @@ async function raiseCheck(wo, workshopId, wanted = null) {
   // estimate (point 5).
   if (gate.internal && !gate.jobCardOpen) {
     return { ok: false, status: 409, code: 'VEHICLE_NOT_RECEIVED',
-      message: 'Mark the vehicle received first — the Inspection job card opens then, and the technical inspection follows.' };
+      message: 'Mark the vehicle received first — the technical inspection follows.' };
   }
   const [stoppedCard] = await query(
     "SELECT job_card_number FROM job_cards WHERE work_order_id = ? AND workshop_id = ? AND parent_job_card_id IS NULL AND status <> 'cancelled' AND stopped_at_inspection_at IS NOT NULL LIMIT 1",
     [wo.id, workshopId]);
   if (stoppedCard) {
-    return { ok: false, status: 409, code: 'STOPPED_AT_INSPECTION', message: `This job stopped at the Inspection job card ${stoppedCard.job_card_number}.` };
+    return { ok: false, status: 409, code: 'STOPPED_AT_INSPECTION', message: 'This job stopped at the inspection.' };
   }
   // The estimate follows the completed technical inspection.
   const technical = await technicalInspectionOf(wo.id, workshopId);
@@ -1162,7 +1164,7 @@ function estimateMessage(est, lines, pref) {
   // Each job with its own part type (30 Nov 2026): one price per job, the type beside it.
   const perJob = !!pricing.per_job_type;
   const several = categoryParts && pref.length > 1 && !perJob;
-  const typeOf = ls => ls.find(l => PART_CATEGORIES.includes(l.part_type))?.part_type || null;
+  const typeOf = ls => ls.map(l => lineTypes(l)).find(x => x.length === 1)?.[0] || null;
   const optionText = (o, qty) => `${PART_CATEGORY_LABEL[o.option]} ${aed(o.price * qty)}${o.expected_date ? ` (expected ${shortDate(o.expected_date)})` : ''}`;
 
   const td = 'padding:6px 0;vertical-align:top;';
@@ -1241,8 +1243,14 @@ router.get('/', async (req, res) => {
     if (kind === 'main' || kind === 'supplementary') { where += ' AND e.kind = ?'; params.push(kind); }
     if (search) {
       // A main estimate's number also finds its supplementary ones.
-      where += ' AND (e.estimate_number LIKE ? OR e.customer_name LIKE ? OR e.vehicle_plate LIKE ? OR pe.estimate_number LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+      // Plates whatever their spaces and dashes, on the estimate or on its job's car (9 Dec 2026).
+      const flat = `%${String(search).toUpperCase().replace(/[\s\-/]/g, '')}%`;
+      where += ` AND (e.estimate_number LIKE ? OR e.customer_name LIKE ? OR e.vehicle_plate LIKE ? OR pe.estimate_number LIKE ?
+                 OR REPLACE(REPLACE(REPLACE(UPPER(COALESCE(e.vehicle_plate, '')), ' ', ''), '-', ''), '/', '') LIKE ?
+                 OR REPLACE(REPLACE(REPLACE(UPPER(COALESCE(v.plate_number, '')), ' ', ''), '-', ''), '/', '') LIKE ?
+                 OR EXISTS (SELECT 1 FROM work_orders sw JOIN vehicles sv ON sv.id = sw.vehicle_id
+                             WHERE sw.id IN (e.work_order_id, e.intake_work_order_id) AND REPLACE(REPLACE(REPLACE(UPPER(COALESCE(sv.plate_number, '')), ' ', ''), '-', ''), '/', '') LIKE ?))`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, flat, flat, flat);
     }
     const FROM = `
       FROM service_estimates e
@@ -1634,10 +1642,8 @@ router.post('/', requireCapability('estimate.raise'), async (req, res) => {
     const totals = await recalcEstimateTotals(estimateId);
     if (enquiry && !supplementary) await markEnquiryQuoted({ workshopId: req.workshopId, enquiryId: enquiry.id, amount: totals.total_amount, userId: req.user?.id });
 
-    // The estimate is raised on the Main job card: the Inspection job card is
-    // converted now if the advisor did not do it first (client feedback,
-    // 27 Nov 2026, point 5).
-    await convertToMainJobCard({ workOrderId: intakeWo.id, workshopId: req.workshopId, userId: req.user?.id || null });
+    // The Main job card opens when the customer approves the estimate
+    // (9 Dec 2026), not when it is raised: lib/workflow.js onWorkApproved.
 
     // Step 5: the Storekeeper prices the parts.
     const savedLines = await query('SELECT * FROM estimate_lines WHERE estimate_id = ?', [estimateId]);
@@ -1870,9 +1876,11 @@ router.patch('/:id/lines/:lineId/pricing', async (req, res) => {
       const sent = [col.price, col.available, col.expected, col.partNumber].some(f => b[f] !== undefined);
       if (!sent) continue;
       if (!pref.includes(c)) {
-        // A job with its own part type (30 Nov 2026) is priced in that type.
-        if (PART_CATEGORIES.includes(line.part_type)) {
-          return bad(`This job's part type is ${PART_CATEGORY_LABEL[line.part_type]}: price it in ${PART_CATEGORY_LABEL[line.part_type]}, or mark it not available and offer ${PART_CATEGORY_LABEL[c]} as an alternative.`);
+        // A part quoted in its own ticked types (9 Dec 2026) is priced in those.
+        const own = lineTypes(line);
+        if (own.length) {
+          const words = categoryWords(own);
+          return bad(`This part is quoted in ${words}: price it in ${own.length > 1 ? 'those types' : words}, or mark it not available and offer ${PART_CATEGORY_LABEL[c]} as an alternative.`);
         }
         return bad(`The customer did not ask for ${PART_CATEGORY_LABEL[c]} parts — offer it as an alternative when a requested type is not available.`);
       }
@@ -1990,7 +1998,7 @@ router.post('/:id/send', requireCapability('estimate.raise'), async (req, res) =
     const priceCheck = await query('SELECT * FROM estimate_lines WHERE estimate_id = ?', [est.id]);
     // Jobs with their own part type (30 Nov 2026) go out as raised: the
     // preference stays the types the jobs use, whatever format was sent.
-    const jobTyped = priceCheck.some(l => PART_CATEGORIES.includes(l.part_type));
+    const jobTyped = priceCheck.some(l => lineTypes(l).length);
     const narrowed = jobTyped ? null : FORMAT_PREFERENCE[req.body.format];
     if (narrowed && narrowed.every(c => pref.includes(c))) pref = narrowed;
     const unpricedParts = priceCheck.filter(l => partLineUnpriced(l, pref)).length;

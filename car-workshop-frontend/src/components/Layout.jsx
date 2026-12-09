@@ -119,15 +119,18 @@ function NavItem({ item, label, active, rail, count, onNavigate }) {
  * (it does not navigate); the pages are links, the current one lit. On the
  * icon rail it is a link to its first page.
  */
-function NavParent({ item, label, open, activeKey, rail, onToggle, onNavigate }) {
+function NavParent({ item, label, open, activeKey, rail, onToggle, onNavigate, counts = {} }) {
   const { t } = useTranslation();
   const Icon = item.Icon;
+  const total = item.leaves.reduce((n, leaf) => n + (counts[leaf.key] || 0), 0);
+  const chip = (n) => (n > 0 ? <b className="sh-item-badge" aria-label={t('shell.new_n', { count: n, defaultValue: '{{count}} new' })}>{n > 99 ? '99+' : n}</b> : null);
   const lit = item.leaves.some(leaf => leaf.key === activeKey);
   if (rail) {
     return (
       <Link to={item.to} className={`sh-item${lit ? ' is-active' : ''}`} title={label} aria-label={label} onClick={onNavigate}>
         <Icon className="sh-item-icon" width={18} height={18} strokeWidth={1.7} aria-hidden="true" />
         <span className="sh-item-label">{label}</span>
+        {chip(total)}
       </Link>
     );
   }
@@ -138,6 +141,7 @@ function NavParent({ item, label, open, activeKey, rail, onToggle, onNavigate })
         aria-expanded={open} aria-controls={open ? listId : undefined} onClick={onToggle}>
         <Icon className="sh-item-icon" width={18} height={18} strokeWidth={1.7} aria-hidden="true" />
         <span className="sh-item-label">{label}</span>
+        {!open && chip(total)}
         <NavArrowDown className="sh-item-chevron" width={16} height={16} strokeWidth={1.7} aria-hidden="true" />
       </button>
       {open && (
@@ -148,6 +152,7 @@ function NavParent({ item, label, open, activeKey, rail, onToggle, onNavigate })
               <Link key={leaf.key} to={leaf.to} className={`sh-subitem${on ? ' is-active' : ''}`}
                 aria-current={on ? 'page' : undefined} onClick={onNavigate}>
                 <span className="sh-item-label">{leafLabel(t, leaf)}</span>
+                {chip(counts[leaf.key] || 0)}
               </Link>
             );
           })}
@@ -196,10 +201,32 @@ function JumpPalette({ open, onClose, entries }) {
   const [hot, setHot] = useState(0);
   const inputRef = useRef(null);
   useEffect(() => { if (open) { setQ(''); setHot(0); setTimeout(() => inputRef.current?.focus(), 0); } }, [open]);
+  // Jobs too (9 Dec 2026): a plate (spaces ignored), work order / job card
+  // number, VIN, customer name or phone finds the job, for every role.
+  const [jobs, setJobs] = useState([]);
+  useEffect(() => {
+    const needle = q.trim();
+    if (!open || needle.replace(/[\s\-/]/g, '').length < 2) { setJobs([]); return undefined; }
+    let live = true;
+    const timer = setTimeout(() => {
+      api.get(`/nav/find?q=${encodeURIComponent(needle)}`)
+        .then(r => { if (live && r?.success) setJobs(r.data || []); })
+        .catch(() => {});
+    }, 220);
+    return () => { live = false; clearTimeout(timer); };
+  }, [q, open]);
   const results = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return needle ? entries.filter(e => `${e.label} ${e.section}`.toLowerCase().includes(needle)) : entries;
-  }, [q, entries]);
+    const pages = needle ? entries.filter(e => `${e.label} ${e.section}`.toLowerCase().includes(needle)) : entries;
+    const jobSection = t('shell.jump_jobs', 'Jobs');
+    const found = jobs.map(j => ({
+      path: `/work-orders/${j.id}`,
+      label: [j.work_order_number, j.plate_number, [j.make, j.model].filter(Boolean).join(' '), j.customer_name].filter(Boolean).join(' · '),
+      section: jobSection,
+      job: j,
+    }));
+    return [...found, ...pages];
+  }, [q, entries, jobs, t]);
   useEffect(() => { setHot(0); }, [q]);
   if (!open) return null;
   const go = (entry) => { if (entry) { navigate(entry.path); onClose(); } };
@@ -216,12 +243,12 @@ function JumpPalette({ open, onClose, entries }) {
         <div className="sh-palette-input">
           <Search width={18} height={18} strokeWidth={1.7} aria-hidden="true" />
           <input ref={inputRef} value={q} onChange={e => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder={t('shell.jump_placeholder', 'Go to a page: work orders, customers, invoices…')}
+            placeholder={t('shell.jump_placeholder_jobs', 'Plate, work order, VIN, customer — or a page')}
             aria-label={t('shell.jump', 'Go to a page')} />
           <kbd className="sh-kbd">Esc</kbd>
         </div>
         <div className="sh-palette-list" role="listbox">
-          {results.length === 0 && <div className="sh-palette-empty">{t('shell.jump_none', 'No page matches that.')}</div>}
+          {results.length === 0 && <div className="sh-palette-empty">{t('shell.jump_none_jobs', 'No job or page matches that.')}</div>}
           {results.map((entry, i) => {
             const head = entry.section !== lastSection ? entry.section : null;
             lastSection = entry.section;
@@ -231,7 +258,8 @@ function JumpPalette({ open, onClose, entries }) {
                 <button type="button" role="option" aria-selected={i === hot}
                   className={`sh-menu-item${i === hot ? ' is-hot' : ''}`}
                   onMouseEnter={() => setHot(i)} onClick={() => go(entry)}>
-                  <span style={{ flex: 1 }}>{entry.label}</span>
+                  <span style={{ flex: 1 }} dir={entry.job ? 'auto' : undefined}>{entry.label}</span>
+                  {entry.job && <span className="sh-palette-tag">{String(entry.job.status || '').replace(/_/g, ' ')}</span>}
                   <ArrowRight width={14} height={14} strokeWidth={1.7} aria-hidden="true" />
                 </button>
               </div>
@@ -303,6 +331,25 @@ export default function Layout({ children }) {
     const timer = setInterval(load, 30000);
     return () => { live = false; clearInterval(timer); };
   }, [hasInbox, location.pathname]);
+
+  // New since you last opened it, beside each page (9 Dec 2026): GET /nav/counts;
+  // opening a page clears its number (POST /nav/seen).
+  const [navCounts, setNavCounts] = useState({});
+  useEffect(() => {
+    let live = true;
+    const load = () => api.get('/nav/counts')
+      .then(r => { if (live && r?.success) setNavCounts(r.data || {}); })
+      .catch(() => {});
+    const seen = activeKey && activeKey in navCounts ? activeKey : null;
+    if (seen) {
+      setNavCounts(c => ({ ...c, [seen]: 0 }));
+      api.post('/nav/seen', { page: seen }).catch(() => {}).finally(load);
+    } else load();
+    const timer = setInterval(load, 30000);
+    return () => { live = false; clearInterval(timer); };
+    // navCounts is read only to know the page keys; reloading on it would loop
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey, Object.keys(navCounts).length]);
 
   // Mirror the shell before the first paint (Arabic, Urdu)
   useLayoutEffect(() => { applyDocumentLanguage(i18n.resolvedLanguage || i18n.language); }, [i18n.language, i18n.resolvedLanguage]);
@@ -393,6 +440,7 @@ export default function Layout({ children }) {
                   open={openKeys.has(item.key)}
                   activeKey={activeKey}
                   rail={rail}
+                  counts={navCounts}
                   onToggle={() => toggleOpen(item.key)}
                   onNavigate={() => isPhone && setDrawerOpen(false)}
                 />
@@ -403,7 +451,7 @@ export default function Layout({ children }) {
                   label={itemLabel(t, item)}
                   active={activeKey === item.leaves[0].key}
                   rail={rail}
-                  count={item.badgeKey ? badges[item.badgeKey] : 0}
+                  count={item.badgeKey ? badges[item.badgeKey] : (navCounts[item.leaves[0].key] || 0)}
                   onNavigate={() => isPhone && setDrawerOpen(false)}
                 />
               )))}
@@ -458,7 +506,7 @@ export default function Layout({ children }) {
           aria-label={t('shell.jump_open', 'Go to a page ({{shortcut}})', { shortcut: shortcutLabel() })}
           aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
           <Search className="sh-search-icon" width={17} height={17} strokeWidth={1.7} aria-hidden="true" />
-          <span className="sh-search-text">{t('shell.search', 'Search pages: work orders, customers, invoices…')}</span>
+          <span className="sh-search-text">{t('shell.search_jobs', 'Search: plate, work order, customer, or a page…')}</span>
           <kbd className="sh-kbd" aria-hidden="true">{shortcutLabel()}</kbd>
         </button>
         <div className="sh-topbar-gap" />

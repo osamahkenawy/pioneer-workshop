@@ -397,3 +397,16 @@
   .es-opt { white-space: normal; }
   .es-totals { max-width: none; }
 }
+
+/* Approved: the next step, with buttons (9 Dec 2026) */
+.es-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 10px 0; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #ecfdf5, #f0fdf4); border: 1px solid #86efac; }
+.es-nextText { display: grid; gap: 2px; min-width: 220px; flex: 1; }
+.es-nextText b { color: #166534; font-size: 15px; }
+.es-nextText span { color: #335; font-size: 13.5px; }
+.es-nextBtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.es-nextBtn { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 1px solid #bbf7d0; background: #fff; color: #14532d; font-weight: 700; font-size: 13.5px; text-decoration: none; }
+.es-nextBtn:hover { background: #f0fdf4; }
+.es-nextPrimary { background: #15803d; border-color: #15803d; color: #fff; }
+.es-nextPrimary:hover { background: #166534; }
+.es-rowGo { display: inline-block; margin-top: 4px; padding: 3px 10px; border-radius: 999px; background: #15803d; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.es-rowGo:hover { background: #166534; }

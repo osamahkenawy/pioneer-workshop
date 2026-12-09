@@ -142,6 +142,7 @@ router.get('/', async (req, res) => {
     const allWorkOrderIds = [...unassigned, ...active].map(o => o.id);
     const partsByWorkOrder = {};
     const itemsByWorkOrder = {};
+    const tasksByWorkOrder = {};
     // The parts come before the technician (MRN, lib/parts-request.js): which
     // job cards cannot be assigned until the parts are requested.
     let partsRequest = new Map();
@@ -166,6 +167,12 @@ router.get('/', async (req, res) => {
         partsRequestStatus(allWorkOrderIds, req.workshopId),
       ]);
       partsRequest = mrn;
+      const taskRows = await query(
+        `SELECT t.work_order_id, t.id, t.job_name, t.status, t.mechanic_id, m.full_name AS mechanic_name
+           FROM job_card_tasks t LEFT JOIN mechanics m ON m.id = t.mechanic_id
+          WHERE t.workshop_id = ? AND t.work_order_id IN (?) AND t.status <> 'cancelled'
+          ORDER BY t.work_order_id, t.sort_order, t.id`, [req.workshopId, allWorkOrderIds]).catch(() => []);
+      taskRows.forEach(x => { (tasksByWorkOrder[x.work_order_id] ||= []).push(x); });
       parts.forEach(p => { (partsByWorkOrder[p.work_order_id] ||= []).push(p); });
       items.forEach(i => { (itemsByWorkOrder[i.work_order_id] ||= []).push(i); });
     }
@@ -176,6 +183,10 @@ router.get('/', async (req, res) => {
       items: itemsByWorkOrder[o.id] || [],
       // "Parts to request": approved parts and no MRN yet — nobody can be assigned until it is raised.
       parts_request_needed: !!partsRequest.get(o.id)?.needed,
+      // Issued by the Store or not, before the technicians (9 Dec 2026).
+      parts_issue: partsRequest.get(o.id)?.issue || null,
+      // Each job's technician — there is no main technician (9 Dec 2026).
+      job_techs: tasksByWorkOrder[o.id] || [],
       main_job_card_id: partsRequest.get(o.id)?.main_job_card_id || null,
     }));
 

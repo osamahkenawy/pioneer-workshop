@@ -16,6 +16,7 @@ import { syncJobCardBilling } from '../lib/job-card-billing.js';
 import { openJobCardIfReady } from '../lib/physical-inspection.js';
 import { fulfilReminders } from '../lib/workflow.js';
 import { onEnquiryCreated, openEnquiryWorkOrder, snapshotIntakeClass } from '../lib/crm-cycle.js';
+import { takeLatestName } from '../lib/customer-name.js';
 import { stripMarkup, clampText } from '../lib/sanitize.js';
 import websiteBookingsRouter from './api-v1-bookings.js';
 
@@ -73,9 +74,8 @@ const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
  * enquiry that already exists (200) rather than creating a duplicate, so a
  * landing page that retries on timeout is safe.
  *
- * The enquiry's work order (the visit) is opened with it, Received via API
- * (lib/crm-cycle.js openEnquiryWorkOrder): data.workOrder { id, number }, or
- * null if it could not be opened (the enquiry is kept).
+ * No work order is opened with it (9 Dec 2026): the visit's work order opens
+ * when the car is checked in. data.workOrder is always null here.
  *
  * Requires: enquiries:write
  */
@@ -206,8 +206,14 @@ router.post('/enquiries', requireApiPermission('enquiries:write'), async (req, r
     );
     // Follow up: the lead lands as a call-back task, and as its work order.
     const [full] = await query('SELECT * FROM enquiries WHERE id = ?', [result.insertId]);
+    // The same phone under another name: the customer takes the latest name,
+    // and the change shows on their history (client request, 9 Dec 2026).
+    if (full?.customer_id) await takeLatestName({ workshopId: full.workshop_id, customerId: full.customer_id,
+      name: full.contact_name, phone: full.contact_phone, email: full.contact_email, source: 'website', reference: full.enquiry_number });
     await onEnquiryCreated(full);
-    const wo = await openEnquiryWorkOrder({ enquiryId: result.insertId, workshopId: req.workshopId, channel: 'api' });
+    // No work order until the car is checked in (9 Dec 2026): a website lead
+    // opens its work order when it is booked and checked in, or converted.
+    const wo = null;
 
     return res.status(201).json({
       success: true,

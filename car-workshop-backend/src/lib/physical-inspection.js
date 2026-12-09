@@ -140,7 +140,9 @@ export async function openJobCardIfReady({ workOrderId, workshopId, userId = nul
     const how = gate.via === 'override' && wo.inspection_override_reason
       ? `${ACKNOWLEDGED_VIA.override}: ${String(wo.inspection_override_reason).slice(0, 200)}`
       : ACKNOWLEDGED_VIA[gate.via];
-    const note = `Inspection job card ${jobCard.job_card_number} opened — physical inspection ${gate.via === 'override' ? 'skipped' : 'acknowledged'} (${how})`;
+    // No job card for the user until the customer approves (9 Dec 2026): the
+    // history says the car is ready for the technical inspection.
+    const note = `Physical inspection ${gate.via === 'override' ? 'skipped' : 'acknowledged'} (${how}) — ready for the technical inspection`;
     // Once per card: two acknowledgements racing (the link and the portal)
     // open one card, and the history says so once.
     const write = db ? (sql, p) => db.query(sql, p) : execute;
@@ -148,7 +150,7 @@ export async function openJobCardIfReady({ workOrderId, workshopId, userId = nul
       `INSERT INTO work_order_status_logs (work_order_id, status, changed_by, note)
        SELECT wo.id, wo.status, ?, ? FROM work_orders wo
         WHERE wo.id = ? AND NOT EXISTS (SELECT 1 FROM work_order_status_logs sl WHERE sl.work_order_id = wo.id AND sl.note LIKE ?)`,
-      [userId, note, wo.id, `%job card ${jobCard.job_card_number} opened%`] // old notes said "Main job card"
+      [userId, note, wo.id, '%ready for the technical inspection%']
     ).catch(err => console.error('[PhysicalInspection] status log failed:', err.message));
   }
   return { opened: true, jobCard, reason: null };
@@ -214,7 +216,7 @@ export const AWAITING_PHYSICAL_SQL = `(wo.status NOT IN ('completed','cancelled'
 /** The 409 body when an internal job's job card waits for the vehicle (point 4, 27 Nov 2026). */
 export const VEHICLE_NOT_RECEIVED = {
   code: 'VEHICLE_NOT_RECEIVED',
-  message: 'The Inspection job card opens once the Service Advisor confirms the vehicle is received. Mark the vehicle received first.',
+  message: 'The technical inspection starts once the Service Advisor confirms the vehicle is received. Mark the vehicle received first.',
 };
 
 /** For lists: an open internal job whose vehicle has not arrived, as a 0/1 SQL expression (see AWAITING_PHYSICAL_SQL). */

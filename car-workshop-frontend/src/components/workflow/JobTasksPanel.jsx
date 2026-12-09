@@ -59,8 +59,14 @@ export default function JobTasksPanel({ workOrderId, closed = false }) {
     } finally { setBusy(''); }
   };
 
-  const assign = (task, mechanicId, override, reason) => act(`assign${task.id}`, () => api.patch(`/job-tasks/${task.id}/technician`,
-    override ? { mechanic_id: Number(mechanicId), override: true, reason } : { mechanic_id: Number(mechanicId) }));
+  const assign = (task, mechanicId, override, reason) => {
+    // Parts first (9 Dec 2026: "how can I check the part has been issued before assigning?").
+    const pi = data?.parts_issue;
+    if (pi && pi.waiting > 0 && !task.mechanic_id && !window.confirm(t('jobTasks.parts_not_issued_confirm',
+      '{{n}} part(s) are not issued by the Store yet. Assign the technician anyway?', { n: pi.waiting }))) return Promise.resolve(null);
+    return act(`assign${task.id}`, () => api.patch(`/job-tasks/${task.id}/technician`,
+      override ? { mechanic_id: Number(mechanicId), override: true, reason } : { mechanic_id: Number(mechanicId) }));
+  };
 
   const printSheet = async () => {
     setBusy('print');
@@ -114,6 +120,9 @@ export default function JobTasksPanel({ workOrderId, closed = false }) {
           )}
         </div>
       )}
+      {data?.parts_issue && data.parts_issue.requested > 0 && live.length > 0 && (
+        <PartsIssueBox pi={data.parts_issue} t={t} />
+      )}
       {data && !live.length && (
         <p className="wf-note">{t('jobTasks.none', 'The jobs appear here once the customer has approved the work.')}</p>
       )}
@@ -126,7 +135,8 @@ export default function JobTasksPanel({ workOrderId, closed = false }) {
       {live.length > 0 && (
         <ol className="jt-list">
           {tasks.map((task, i) => (
-            <TaskRow key={task.id} n={i + 1} task={task} data={data} t={t} closed={closed || data.closed} blocked={!!blocked}
+            <TaskRow key={task.id} n={i + 1} task={task} data={data} t={t}
+              firstWaiting={task.id === live.find(x => !x.mechanic_id && x.status === 'open')?.id} closed={closed || data.closed} blocked={!!blocked}
               showCard={cards.size > 1} busy={busy} onAssign={assign}
               onType={type => act(`type${task.id}`, () => api.patch(`/job-tasks/${task.id}/service-type`, { service_type: type }))}
               onReopen={() => act(`reopen${task.id}`, () => api.post(`/job-tasks/${task.id}/reopen`))} />
@@ -148,7 +158,37 @@ export default function JobTasksPanel({ workOrderId, closed = false }) {
   );
 }
 
-function TaskRow({ n, task, data, t, closed, blocked, showCard, busy, onAssign, onType, onReopen }) {
+/** The Store's side of the job: every requested part issued, or which are still waiting. */
+export function PartsIssueBox({ pi, t, compact = false }) {
+  if (!pi || !pi.requested) return null;
+  if (pi.all_issued) {
+    return (
+      <div className={`jt-parts jt-parts-ok${compact ? ' is-compact' : ''}`} role="status">
+        <Package width={15} height={15} />
+        <span><b>{t('jobTasks.parts_all_issued', 'Parts issued')}</b> — {t('jobTasks.parts_n_of_n', '{{a}} of {{b}} from the Store', { a: pi.issued, b: pi.requested })}</span>
+      </div>
+    );
+  }
+  return (
+    <div className={`jt-parts jt-parts-wait${compact ? ' is-compact' : ''}`} role="status">
+      <WarningTriangle width={15} height={15} />
+      <div>
+        <b>{t('jobTasks.parts_waiting_title', 'Parts not issued yet: {{n}} of {{b}}', { n: pi.waiting, b: pi.requested })}</b>
+        {!compact && (
+          <ul>
+            {pi.waiting_lines.map((l, i) => (
+              <li key={i}>{l.quantity}× {l.description} <span className="wf-muted sm">· {l.req_number}{l.not_available
+                ? ` · ${l.expected_date ? t('jobTasks.parts_expected', 'expected {{d}}', { d: String(l.expected_date).slice(0, 10) }) : t('jobTasks.parts_na', 'not available')}`
+                : ` · ${t('jobTasks.parts_at_store', 'at the Store')}`}</span></li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TaskRow({ firstWaiting = false, n, task, data, t, closed, blocked, showCard, busy, onAssign, onType, onReopen }) {
   const [pick, setPick] = useState(null); // { id, qualified, tech }
   const [reason, setReason] = useState('');
   const cancelled = task.status === 'cancelled';
@@ -223,6 +263,7 @@ function TaskRow({ n, task, data, t, closed, blocked, showCard, busy, onAssign, 
             <TechnicianPicker technicians={techs} value={pick?.id ?? null} currentId={task.mechanic_id}
               serviceTypes={types} serviceLabels={data.service_types} canOverride={data.can_override} canLearn
               preferTeamId={data.prefer_team_leader_id} disabled={blocked || saving}
+              autoOpen={firstWaiting && !blocked}
               label={t('jobTasks.pick_label', 'Technician for {{job}}', { job: task.job_name })}
               placeholder={task.mechanic_id ? t('jobTasks.reassign', 'Reassign to…') : t('jobTasks.assign_to', 'Assign to…')}
               onChange={(id, info) => { setPick({ id, qualified: info.qualified, tech: info.tech }); setReason(''); }} />

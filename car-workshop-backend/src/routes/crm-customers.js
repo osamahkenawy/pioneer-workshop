@@ -329,6 +329,26 @@ async function buildTimeline(workshopId, customerId, limit = 40, offset = 0) {
     });
   }
 
+  // Name changes: the same phone back from the website under another name,
+  // or a staff edit (lib/customer-name.js, client request 9 Dec 2026).
+  const SOURCE_LABEL = { website: 'From the website', online_booking: 'From an online booking',
+    enquiry: 'From an enquiry', staff_edit: 'Edited by staff' };
+  const renames = await query(
+    `SELECT n.id, n.field, n.old_name, n.new_name, n.source, n.reference, n.created_at, u.full_name AS by_name
+       FROM customer_name_changes n LEFT JOIN users u ON u.id = n.changed_by
+      WHERE n.workshop_id = ? AND n.customer_id = ?
+      ORDER BY n.created_at DESC LIMIT ?`,
+    [workshopId, customerId, window]
+  ).catch(() => []);  // before migration 20261209_customer_name_history.sql
+  for (const n of renames) {
+    events.push({
+      kind: 'name_change', id: n.id, at: n.created_at,
+      title: `${n.field === 'email' ? 'E-mail changed' : 'Name changed'}: ${n.old_name || '—'} → ${n.new_name}`,
+      detail: [SOURCE_LABEL[n.source] || n.source, n.reference].filter(Boolean).join(' · '),
+      meta: { by: n.by_name || null },
+    });
+  }
+
   events.sort((a, b) => new Date(b.at) - new Date(a.at));
   return { total: events.length, events: events.slice(offset, offset + limit) };
 }

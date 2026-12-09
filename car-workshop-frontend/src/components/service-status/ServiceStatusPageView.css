@@ -1,0 +1,293 @@
+/* ServiceStatusPageView — the public live-tracking page, full width.
+ * Logical properties only, so Arabic lays out right to left. */
+
+.ssv { display: block; }
+.ssv-wrap {
+  inline-size: 100%;
+  max-inline-size: 1280px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4vw, 40px);
+}
+
+/* ── Hero band ── */
+.ssv-hero {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(900px 380px at 85% -10%, color-mix(in srgb, var(--tone-line) 55%, transparent), transparent 70%),
+    radial-gradient(700px 300px at 0% 120%, rgba(249, 115, 22, 0.28), transparent 70%),
+    linear-gradient(135deg, #0f1c33 0%, #1b3154 55%, #244066 100%);
+  padding-block: clamp(28px, 5vw, 56px) clamp(64px, 8vw, 96px);
+}
+.ssv-hero::after {           /* faint road lines */
+  content: '';
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(115deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 46px);
+  pointer-events: none;
+}
+.ssv-hero-grid {
+  position: relative; z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(20px, 4vw, 48px);
+}
+.ssv-vehicle { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.ssv-plate {
+  display: inline-flex; align-items: center;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #fff; color: #0f172a;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 0 2px rgba(255,255,255,0.6);
+  font-weight: 800; font-size: 16px; letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+.ssv-car { font-size: clamp(18px, 2.2vw, 22px); font-weight: 700; }
+.ssv-colour {
+  padding: 3px 10px; border-radius: 999px;
+  background: rgba(255,255,255,0.12); font-size: 13px;
+}
+.ssv-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 22px 0 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--tone-line);
+  color: #0f172a;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.ssv-chip::before {
+  content: ''; inline-size: 8px; block-size: 8px; border-radius: 50%;
+  background: #0f172a; animation: ssvPulse 1.6s ease-in-out infinite;
+}
+.ssv-title {
+  margin: 0 0 8px;
+  font-size: clamp(28px, 4.4vw, 46px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.ssv-sentence { margin: 0; max-inline-size: 60ch; font-size: clamp(15px, 1.6vw, 18px); color: rgba(255,255,255,0.85); }
+.ssv-hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 20px; }
+.ssv-hero-meta > span {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.16);
+  font-size: 13px; font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+.ssv-hero-meta .ssv-eta { background: rgba(249,115,22,0.22); border-color: rgba(249,115,22,0.5); }
+
+/* Progress ring */
+.ssv-ring { position: relative; inline-size: clamp(120px, 16vw, 170px); aspect-ratio: 1; }
+.ssv-ring svg { inline-size: 100%; block-size: 100%; transform: rotate(-90deg); }
+.ssv-ring circle { fill: none; stroke-width: 10; }
+.ssv-ring-track { stroke: rgba(255,255,255,0.14); }
+.ssv-ring-fill {
+  stroke: #f97316; stroke-linecap: round;
+  transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1);
+  filter: drop-shadow(0 0 8px rgba(249,115,22,0.55));
+}
+.ssv-ring-text {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.ssv-ring-text strong { font-size: clamp(26px, 3.4vw, 36px); font-weight: 800; line-height: 1; }
+.ssv-ring-text span { font-size: 12px; color: rgba(255,255,255,0.75); text-transform: uppercase; letter-spacing: 0.08em; margin-block-start: 4px; }
+
+/* ── Body ── */
+.ssv-body {
+  position: relative; z-index: 2;
+  margin-block-start: clamp(-64px, -6vw, -44px);
+  display: flex; flex-direction: column; gap: 20px;
+  padding-block-end: 48px;
+}
+.ssv-card {
+  border-radius: 18px;
+  padding: clamp(16px, 2.2vw, 24px);
+  box-shadow: 0 1px 2px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.06);
+}
+.ssv-card-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 16px;
+  font-size: 15px; font-weight: 800; color: #0f172a;
+}
+.ssv-card-title svg { color: #c2410c; }
+
+/* Stages across the page */
+.ssv-stages-card { box-shadow: 0 12px 40px rgba(15,23,42,0.14); }
+.ssv-bar {
+  block-size: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden;
+  margin-block-end: 22px;
+}
+.ssv-bar span {
+  display: block; block-size: 100%;
+  background: linear-gradient(90deg, #16a34a, #f97316);
+  border-radius: inherit;
+  transition: inline-size 1s cubic-bezier(.2,.8,.2,1);
+}
+.ssv-stages {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px;
+}
+.ssv-stage {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
+}
+.ssv-stage::before {       /* connector to the next stage */
+  content: '';
+  position: absolute;
+  inset-block-start: 23px;
+  inset-inline-start: calc(50% + 28px);
+  inset-inline-end: calc(-50% + 28px);
+  block-size: 3px; border-radius: 2px;
+  background: #e2e8f0;
+}
+.ssv-stage:last-child::before { display: none; }
+.ssv-stage.is-done::before { background: #16a34a; }
+.ssv-stage-dot {
+  display: grid; place-items: center;
+  inline-size: 48px; block-size: 48px; border-radius: 50%;
+  background: #f1f5f9; color: #94a3b8;
+  border: 2px solid #e2e8f0;
+  transition: transform .2s;
+}
+.ssv-stage.is-done .ssv-stage-dot { background: #16a34a; border-color: #16a34a; color: #fff; }
+.ssv-stage.is-current .ssv-stage-dot {
+  background: #c2410c; border-color: #c2410c; color: #fff;
+  transform: scale(1.08);
+  animation: ssvRing 2s ease-out infinite;
+}
+.ssv-stage.is-skipped .ssv-stage-dot { border-style: dashed; background: #fff; }
+.ssv-stage-text { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
+.ssv-stage-n { font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+.ssv-stage-label { font-size: 14px; font-weight: 700; color: #0f172a; line-height: 1.3; }
+.ssv-stage.is-upcoming .ssv-stage-label { color: #64748b; font-weight: 600; }
+.ssv-stage.is-current .ssv-stage-label { color: #c2410c; }
+.ssv-stage.is-skipped .ssv-stage-label { color: #94a3b8; text-decoration: line-through; }
+.ssv-stage-when { font-size: 12px; color: #64748b; }
+.ssv-now {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  background: #ffedd5; color: #9a3412; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+}
+
+/* Two columns */
+.ssv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ssv-col { display: flex; flex-direction: column; gap: 20px; min-inline-size: 0; }
+.ssv-col .ssc-action { border-radius: 18px; padding: 20px 22px; }
+
+/* Booking */
+.ssv-lead { margin: 0 0 14px; color: #475569; }
+.ssv-booking {
+  margin: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;
+}
+.ssv-booking > div {
+  padding: 12px 14px; border-radius: 12px;
+  background: #f8fafc; border: 1px solid #eef2f7;
+}
+.ssv-booking dt { font-size: 11px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+.ssv-booking dd { margin: 4px 0 0; font-weight: 600; color: #0f172a; overflow-wrap: anywhere; }
+
+/* Details */
+.ssv-details { margin: 0; display: flex; flex-direction: column; }
+.ssv-detail {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding-block: 11px;
+  border-block-end: 1px dashed #e2e8f0;
+}
+.ssv-detail:last-child { border-block-end: 0; padding-block-end: 0; }
+.ssv-detail:first-child { padding-block-start: 0; }
+.ssv-detail dt { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 14px; }
+.ssv-detail dt svg { color: #94a3b8; }
+.ssv-detail dd { margin: 0; font-weight: 700; text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Contact */
+.ssv-contact-name { margin: 0 0 6px; font-weight: 800; font-size: 16px; }
+.ssv-contact-line { display: flex; gap: 8px; margin: 0 0 16px; color: #475569; }
+.ssv-contact-line svg { flex: none; margin-block-start: 3px; }
+.ssv-contact-btns { display: grid; gap: 10px; }
+.ssv-contact-btns .ssc-btn { inline-size: 100%; }
+
+/* Activity log */
+.ssv-log { list-style: none; margin: 0; padding: 0; }
+.ssv-log li {
+  position: relative;
+  display: flex; gap: 14px;
+  padding-block-end: 16px;
+}
+.ssv-log li:last-child { padding-block-end: 0; }
+.ssv-log li::before {
+  content: ''; position: absolute;
+  inset-inline-start: 6px; inset-block-start: 16px; inset-block-end: 0;
+  inline-size: 2px; background: #e2e8f0;
+}
+.ssv-log li:last-child::before { display: none; }
+.ssv-log-dot {
+  flex: none; margin-block-start: 4px;
+  inline-size: 14px; block-size: 14px; border-radius: 50%;
+  background: #16a34a; box-shadow: 0 0 0 4px #dcfce7;
+}
+.ssv-log li.is-current .ssv-log-dot { background: #c2410c; box-shadow: 0 0 0 4px #ffedd5; }
+.ssv-log div { display: flex; flex-direction: column; }
+.ssv-log strong { font-size: 14px; }
+.ssv-log span { font-size: 13px; color: #64748b; }
+
+/* Photos */
+.ssv-photos {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px;
+}
+.ssv-photos img {
+  inline-size: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block;
+  border-radius: 12px; transition: transform .2s;
+}
+.ssv-photos a:hover img { transform: scale(1.03); }
+
+.ssv-updated { margin: 0; text-align: center; color: #64748b; font-size: 13px; }
+
+@keyframes ssvPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@keyframes ssvRing {
+  0% { box-shadow: 0 0 0 0 rgba(194,65,12,0.45); }
+  100% { box-shadow: 0 0 0 14px rgba(194,65,12,0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssv-chip::before, .ssv-stage.is-current .ssv-stage-dot { animation: none; }
+  .ssv-ring-fill, .ssv-bar span { transition: none; }
+}
+
+/* ── Tablet ── */
+@media (max-width: 960px) {
+  .ssv-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Phone: stages go down the card ── */
+@media (max-width: 760px) {
+  .ssv-hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .ssv-ring { position: absolute; inset-block-start: 0; inset-inline-end: 0; inline-size: 92px; }
+  .ssv-ring circle { stroke-width: 12; }
+  .ssv-ring-text strong { font-size: 20px; }
+  .ssv-ring-text span { display: none; }
+  .ssv-vehicle { padding-inline-end: 104px; }
+  .ssv-stages { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ssv-stage { flex-direction: row; text-align: start; align-items: flex-start; gap: 14px; padding-block-end: 18px; }
+  .ssv-stage:last-child { padding-block-end: 0; }
+  .ssv-stage::before {
+    inset-block-start: 44px; inset-block-end: 0;
+    inset-inline-start: 19px; inset-inline-end: auto;
+    inline-size: 3px; block-size: auto;
+  }
+  .ssv-stage-dot { inline-size: 40px; block-size: 40px; flex: none; }
+  .ssv-stage-text { padding-block-start: 1px; }
+  .ssv-stage-label { font-size: 15px; }
+}

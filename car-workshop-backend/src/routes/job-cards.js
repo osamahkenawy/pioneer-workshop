@@ -74,8 +74,10 @@ router.get('/', staffOnly, async (req, res) => {
     if (bay_id) { sql += ' AND jc.service_bay_id = ?'; params.push(bay_id); }
     if (department) { sql += ' AND jc.department = ?'; params.push(department); }
     if (search) {
-      sql += ' AND (jc.job_card_number LIKE ? OR jc.vehicle_plate LIKE ? OR wo.customer_name LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      const flat = `%${String(search).toUpperCase().replace(/[\s\-/]/g, '')}%`;
+      sql += ` AND (jc.job_card_number LIKE ? OR jc.vehicle_plate LIKE ? OR wo.customer_name LIKE ? OR wo.work_order_number LIKE ?
+               OR REPLACE(REPLACE(REPLACE(UPPER(COALESCE(jc.vehicle_plate, '')), ' ', ''), '-', ''), '/', '') LIKE ?)`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, flat);
     }
     sql += ' ORDER BY jc.created_at DESC LIMIT ? OFFSET ?';
     params.push(parseInt(limit), offset);
@@ -1006,13 +1008,19 @@ router.post('/:id/done', async (req, res) => {
 });
 
 // POST /api/job-cards/:id/qc — quality check incl. test drive (Step 7.1)
-// Body: { checklist_items: [{key, item, passed, notes}], overall_result: passed|failed, inspector_notes }
+// Body: { checklist_items: [{key, item, passed, notes}], qc_method: test_drive|inspection,
+//         overall_result: passed|failed, inspector_notes }
 router.post('/:id/qc', async (req, res) => {
   try {
     if (!can(req.user, 'qc.perform')) {
       return res.status(403).json({ success: false, code: 'ROLE_NOT_ALLOWED', message: 'The quality check is done by the Quality Analyst, Supervisor, Foreman or Team Leader.' });
     }
     const { checklist_items, overall_result, inspector_notes } = req.body;
+    // How it was checked (client feedback, 9 Dec 2026): Test drive or Inspection.
+    const qcMethod = ['test_drive', 'inspection'].includes(req.body.qc_method) ? req.body.qc_method : null;
+    if (!qcMethod) {
+      return res.status(400).json({ success: false, code: 'QC_METHOD_REQUIRED', message: 'Choose the quality check method: Test drive or Inspection.' });
+    }
     if (!Array.isArray(checklist_items) || !checklist_items.length || !['passed', 'failed'].includes(overall_result)) {
       return res.status(400).json({ success: false, message: 'checklist_items and overall_result (passed or failed) are required' });
     }
@@ -1020,9 +1028,6 @@ router.post('/:id/qc', async (req, res) => {
     // point is the inspector's comments.
     const byKey = Object.fromEntries(checklist_items.map(i => [i.key, i]));
     const notOk = QC_CHECKLIST.filter(c => c.type === 'check' && !byKey[c.key]?.passed);
-    if (overall_result === 'passed' && notOk.some(c => c.key === 'test_drive')) {
-      return res.status(400).json({ success: false, message: 'The quality check cannot pass without the test drive.' });
-    }
     if (overall_result === 'passed' && notOk.length) {
       return res.status(400).json({ success: false, message: `Not OK: ${notOk.map(c => c.label).join(', ')} — record the quality check as failed.` });
     }
@@ -1043,9 +1048,9 @@ router.post('/:id/qc', async (req, res) => {
     }));
     await execute('DELETE FROM qc_checklists WHERE job_card_id = ?', [jc.id]);
     await execute(
-      `INSERT INTO qc_checklists (workshop_id, job_card_id, inspector_id, checklist_items, overall_result, inspector_notes)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [req.workshopId, jc.id, req.user.id, JSON.stringify(items), overall_result, comments ? comments.slice(0, 2000) : null]
+      `INSERT INTO qc_checklists (workshop_id, job_card_id, inspector_id, checklist_items, overall_result, qc_method, inspector_notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [req.workshopId, jc.id, req.user.id, JSON.stringify(items), overall_result, qcMethod, comments ? comments.slice(0, 2000) : null]
     );
     const newStatus = overall_result === 'passed' ? 'qc_passed' : 'qc_failed';
     await execute(
@@ -1072,7 +1077,7 @@ router.post('/:id/qc', async (req, res) => {
       workOrderId: jc.work_order_id, workshopId: req.workshopId, userId: req.user.id,
       reason: `Quality check ${overall_result} on ${jc.job_card_number}`,
     });
-    await logAudit(req.workshopId, req.user.id, 'QC', 'job_cards', jc.id, 'qc_pending', { overall_result });
+    await logAudit(req.workshopId, req.user.id, 'QC', 'job_cards', jc.id, 'qc_pending', { overall_result, qc_method: qcMethod });
     // Client feedback (27 Nov 2026), point 20: once every job card has passed,
     // the invoice is raised and the Service Advisor sends it to the customer
     // for approval.

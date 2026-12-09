@@ -54,10 +54,49 @@ export async function partsRequestStatus(workOrderIds, workshopId) {
               WHERE jc.work_order_id = wo.id AND r.status <> 'cancelled') AS mrns
        FROM work_orders wo WHERE wo.workshop_id = ? AND wo.id IN (?)`,
     [workshopId, ids]);
+  // Issued or not, line by line (9 Dec 2026: "how can I check the parts were
+  // issued before assigning the technician?").
+  const lines = await partsIssueLines(ids, workshopId);
   return new Map(rows.map(r => [r.id, {
     needed: !!r.main_job_card_id && Number(r.parts) > 0 && !Number(r.mrns),
     parts: Number(r.parts), requisitions: Number(r.mrns), main_job_card_id: r.main_job_card_id || null,
+    issue: partsIssueSummary(lines.get(r.id) || []),
   }]));
+}
+
+/** The requisition lines of each work order: { id, description, req_number, issued, expected_date }. */
+export async function partsIssueLines(workOrderIds, workshopId) {
+  const ids = [...new Set((workOrderIds || []).map(Number).filter(Boolean))];
+  const by = new Map();
+  if (!ids.length) return by;
+  const rows = await query(
+    `SELECT jc.work_order_id, i.id, i.description, i.quantity_requested, i.quantity_issued, i.status, i.availability,
+            i.expected_date, r.req_number
+       FROM material_requisition_items i
+       JOIN material_requisitions r ON r.id = i.requisition_id AND r.status <> 'cancelled'
+       JOIN job_cards jc ON jc.id = r.job_card_id
+      WHERE r.workshop_id = ? AND jc.work_order_id IN (?) AND i.status NOT IN ('cancelled','returned')
+      ORDER BY i.id`, [workshopId, ids]);
+  for (const r of rows) {
+    if (!by.has(r.work_order_id)) by.set(r.work_order_id, []);
+    by.get(r.work_order_id).push({
+      id: r.id, description: r.description, quantity: Number(r.quantity_requested) || 1, req_number: r.req_number,
+      issued: r.status === 'issued' || Number(r.quantity_issued) >= Number(r.quantity_requested),
+      not_available: r.availability === 'not_available', expected_date: r.expected_date || null,
+    });
+  }
+  return by;
+}
+
+/** { requested, issued, waiting, all_issued, waiting_lines } for one work order's lines. */
+export function partsIssueSummary(lines) {
+  const waiting = lines.filter(l => !l.issued);
+  return {
+    requested: lines.length, issued: lines.length - waiting.length, waiting: waiting.length,
+    all_issued: lines.length > 0 && waiting.length === 0,
+    waiting_lines: waiting.slice(0, 8).map(l => ({ description: l.description, quantity: l.quantity, req_number: l.req_number,
+      not_available: l.not_available, expected_date: l.expected_date })),
+  };
 }
 
 /** The part number of the category the customer approved, else the line's own. */

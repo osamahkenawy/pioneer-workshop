@@ -217,3 +217,66 @@
   .st-est-side { align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
   .st-est-arrow { display: none; }
 }
+
+/* The job behind an estimate to price: opens the work order's Parts tab (9 Dec 2026) */
+.st-est-wo { display: inline-block; margin: 6px 0 0; margin-inline-start: 12px; font-size: 13px; font-weight: 700; color: #1d4ed8; text-decoration: none; }
+.st-est-wo:hover { text-decoration: underline; }
+.st-finder { padding: 12px 14px; margin-bottom: 12px; }
+.st-finder-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+.st-finder ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.st-finder a { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 10px; color: inherit; text-decoration: none; font-size: 14px; }
+.st-finder a:hover { background: #f8fafc; border-color: #cbd5e1; }
+.st-finder-c { color: #64748b; }
+.st-finder-st { margin-inline-start: auto; padding: 1px 8px; border-radius: 999px; background: #f1f5f9; font-size: 12px; font-weight: 700; text-transform: capitalize; color: #475569; }
+
+/* ── MRN cards (9 Dec 2026): the requisition first, newest job first ── */
+.st-mrn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.st-mrn-left { display: grid; gap: 4px; min-width: 0; }
+.st-mrn-no { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #0f172a; font-family: ui-monospace, SFMono-Regular, monospace; letter-spacing: .02em; }
+.st-mrn-no svg { color: #c2410c; }
+.st-new { font-family: inherit; padding: 1px 8px; border-radius: 999px; background: #f97316; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.st-mrn-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; color: #475569; font-size: 13.5px; }
+.st-mrn-meta b { color: #1e293b; }
+.st-mrn-cust { color: #334155; font-weight: 600; }
+.st-mrn-right { display: flex; align-items: center; gap: 10px; }
+.st-open-wo { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 12px; border-radius: 10px; background: #244066; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.st-open-wo:hover { background: #1b3154; }
+.st-issued-lines { list-style: none; margin: 0; padding: 0 14px 12px; display: grid; gap: 6px; }
+.st-issued-lines li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #f8fafc; font-size: 14px; }
+.st-badge-ok { background: #dcfce7; color: #166534; }
+.st-group-issued { opacity: .95; }
+
+/* ── One page (9 Dec 2026) ── */
+.st-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 4px 0 14px; }
+.st-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px; border-radius: 14px; border: 1px solid #e2e8f0; border-top: 5px solid #94a3b8; background: #fff; cursor: pointer; text-align: start; font: inherit; box-shadow: 0 1px 2px rgba(15,23,42,.04); transition: transform .12s, box-shadow .12s; }
+.st-tile:hover { transform: translateY(-1px); box-shadow: 0 8px 18px -10px rgba(15,23,42,.35); }
+.st-tile-n { font-size: 30px; font-weight: 800; line-height: 1.05; color: #0f172a; font-variant-numeric: tabular-nums; }
+.st-tile-l { font-size: 13.5px; font-weight: 700; color: #334155; }
+.st-tile-s { font-size: 12px; font-weight: 700; color: #b91c1c; }
+.st-tile.is-red { border-top-color: #dc2626; }
+.st-tile.is-red .st-tile-n { color: #b91c1c; }
+.st-tile.is-blue { border-top-color: #0b8fd1; }
+.st-tile.is-blue .st-tile-n { color: #0369a1; }
+.st-tile.is-amber { border-top-color: #f59e0b; }
+.st-tile.is-amber .st-tile-n { color: #b45309; }
+.st-tile.is-green { border-top-color: #16a34a; }
+.st-tile.is-green .st-tile-n { color: #15803d; }
+.st-tile.is-pulse { box-shadow: 0 0 0 3px rgba(220,38,38,.18); }
+.st-searchbar { position: sticky; top: 0; z-index: 5; background: var(--page-bg, #f8fafc); padding: 6px 0; }
+
+.st-sec { margin: 18px 0 6px; scroll-margin-top: 70px; }
+.st-sec-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 800; color: #0f172a; padding-bottom: 6px; border-bottom: 3px solid #e2e8f0; }
+.st-sec.is-red .st-sec-h { border-bottom-color: #fecaca; } .st-sec.is-red .st-sec-h svg { color: #dc2626; }
+.st-sec.is-blue .st-sec-h { border-bottom-color: #bae6fd; } .st-sec.is-blue .st-sec-h svg { color: #0b8fd1; }
+.st-sec.is-amber .st-sec-h { border-bottom-color: #fde68a; } .st-sec.is-amber .st-sec-h svg { color: #d97706; }
+.st-sec.is-green .st-sec-h { border-bottom-color: #bbf7d0; } .st-sec.is-green .st-sec-h svg { color: #16a34a; }
+.st-sec-n { margin-inline-start: 4px; min-width: 26px; padding: 1px 9px; border-radius: 999px; background: #0f172a; color: #fff; font-size: 12.5px; text-align: center; }
+.st-sec.is-red .st-sec-n { background: #dc2626; }
+.st-sec.is-blue .st-sec-n { background: #0b8fd1; }
+.st-sec.is-amber .st-sec-n { background: #d97706; }
+.st-sec.is-green .st-sec-n { background: #16a34a; }
+.st-sec-sub { margin: 6px 0 10px; font-size: 13px; color: #64748b; }
+.st-sec-empty { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 12px; background: #fff; border: 1px dashed #cbd5e1; color: #475569; font-size: 13.5px; }
+.st-sec-empty svg { color: #16a34a; }
+
+@media (max-width: 860px) { .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

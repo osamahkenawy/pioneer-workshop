@@ -240,16 +240,11 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
   } = opts;
   // Use CID for the system logo (when branding has no custom logo)
   const effectiveLogoUrl = (isSystem || logoUrl === cidLogo.src) ? cidLogo.src : logoUrl;
+  // The logo on its own, larger, no box around it (9 Dec 2026: "increase the
+  // logo size and remove the borders from the card — make it professional").
   const logoBlock = `
-    <table cellpadding="0" cellspacing="0" style="display:inline-table;">
-      <tr>
-        <td style="background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;
-                   box-shadow:0 2px 12px rgba(0,0,0,0.08);padding:14px 28px;text-align:center;">
-          <img src="${effectiveLogoUrl}" alt="${esc(logoAlt)}" height="44"
-               style="display:block;height:44px;width:auto;max-width:220px;" />
-        </td>
-      </tr>
-    </table>`;
+    <img src="${effectiveLogoUrl}" alt="${esc(logoAlt)}" height="104"
+         style="display:block;margin:0 auto;height:104px;width:auto;max-width:240px;border:0;outline:none;" />`;
 
   const ctaBlock = ctaText && ctaUrl ? `
     <table width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 32px;">
@@ -275,7 +270,7 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
   const copyLinkBlock = copyLink ? `
     <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">
       <tr>
-        <td style="background:#f8fafc;border:1px solid #e9edf2;border-radius:10px;padding:14px 18px;">
+        <td style="background:#f4f7fb;border-radius:10px;padding:14px 18px;">
           <p style="margin:0 0 6px;font-size:11px;font-weight:600;color:#94a3b8;text-transform:uppercase;">Or copy this link</p>
           <p style="margin:0;font-size:12px;color:#475569;word-break:break-all;font-family:'Courier New',monospace;">${copyLink}</p>
         </td>
@@ -285,7 +280,7 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
   const expiryBlock = expiryNote ? `
     <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
       <tr>
-        <td style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 16px;">
+        <td style="background:#fff7e6;border-radius:10px;padding:12px 16px;">
           <p style="margin:0;font-size:13px;color:#92400e;">
             &#9203; This link expires in <strong>${expiryNote}</strong>.
           </p>
@@ -311,17 +306,16 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
   ${preheaderBlock}
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f9;padding:40px 16px;">
     <tr><td align="center">
-      <table width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;">
-        <tr><td align="center" style="padding:0 0 28px;">${logoBlock}</td></tr>
+      <table width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;">
+        <tr><td align="center" style="padding:0 0 24px;">${logoBlock}</td></tr>
         <tr>
-          <td style="background:#ffffff;border-radius:16px;border:1px solid #e2e8f0;
-                     box-shadow:0 4px 24px rgba(0,0,0,0.06);overflow:hidden;">
+          <td style="background:#ffffff;border-radius:18px;box-shadow:0 10px 40px rgba(15,23,42,0.07);overflow:hidden;">
             <table width="100%" cellpadding="0" cellspacing="0">
-              <tr><td style="height:6px;font-size:0;line-height:0;" bgcolor="${accentColor}">&nbsp;</td></tr>
+              <tr><td style="height:4px;font-size:0;line-height:0;" bgcolor="${accentColor}">&nbsp;</td></tr>
             </table>
             <table width="100%" cellpadding="0" cellspacing="0">
               <tr>
-                <td style="padding:40px 40px 32px;">
+                <td style="padding:40px 44px 34px;">
                   <h1 style="margin:0 0 ${subtitle ? '8' : '20'}px;font-size:22px;font-weight:700;color:${BRAND.navy};">${title}</h1>
                   ${subtitle ? `<p style="margin:0 0 28px;font-size:14px;color:#6b7280;">${subtitle}</p>` : ''}
                   <div style="font-size:15px;color:#374151;line-height:1.7;">${bodyHtml}</div>
@@ -331,9 +325,9 @@ function buildEmailTemplate(opts, legacyBodyHtml) {
                 </td>
               </tr>
             </table>
-            <table width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #f1f5f9;">
+            <table width="100%" cellpadding="0" cellspacing="0">
               <tr>
-                <td style="padding:20px 40px;text-align:center;">
+                <td style="padding:20px 44px 26px;text-align:center;background:#f8fafc;">
                   <p style="margin:0;font-size:12px;color:#9ca3af;">${footerHtml}</p>
                 </td>
               </tr>
@@ -560,7 +554,7 @@ export function buildWorkOrderStatusEmail({ status, view, branding = {} }) {
     <p style="margin:0 0 16px;font-size:15px;color:#374151;">
       Hello${view.customer_name ? ` <strong>${esc(view.customer_name)}</strong>` : ''},
     </p>
-    <div style="background:#f8fafc;border-inline-start:4px solid ${copy.accent};border-left:4px solid ${copy.accent};border-radius:0 8px 8px 0;padding:16px 20px;margin:0 0 20px;">
+    <div style="background:#f1f6fc;border-radius:12px;padding:18px 22px;margin:0 0 22px;">
       ${view.stage && view.stage !== copy.title ? `<p style="margin:0 0 6px;font-size:18px;font-weight:700;color:${copy.accent};">${esc(view.stage)}</p>` : ''}
       <p style="margin:0;font-size:14px;color:#475569;">${lead}</p>
     </div>

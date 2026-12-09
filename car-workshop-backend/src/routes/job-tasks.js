@@ -47,7 +47,7 @@ import { logAudit } from '../lib/audit.js';
 import { can, isManagerRole, requireCapability } from '../lib/roles.js';
 import { jobTypesFor, jobTypeLabelMap, jobTypeRefusal } from '../lib/intake-rules.js';
 import { notifyMechanic } from '../lib/workflow.js';
-import { partsRequestMissing, approvedPartsLines } from '../lib/parts-request.js';
+import { partsRequestMissing, approvedPartsLines, partsIssueLines, partsIssueSummary } from '../lib/parts-request.js';
 import { customerApprovalMissing, CUSTOMER_APPROVAL_REQUIRED } from '../lib/job-card-approval.js';
 import { technicianAvailability, technicianRoster } from '../lib/technician-availability.js';
 import { createInvoiceFromWorkOrder } from './invoices.js';
@@ -201,6 +201,8 @@ router.get('/', async (req, res) => {
       ? await Promise.all([customerApprovalMissing(wo.id, req.workshopId), partsRequestMissing({ workOrderId: wo.id, workshopId: req.workshopId })])
       : [false, null];
     const preferTeam = leader || Number(req.query.team_leader_id) || null;
+    // The parts on the job, issued or not (9 Dec 2026).
+    const partsIssue = partsIssueSummary((await partsIssueLines([wo.id], req.workshopId)).get(wo.id) || []);
     res.json({
       success: true,
       data: {
@@ -211,6 +213,7 @@ router.get('/', async (req, res) => {
         work_order: { id: wo.id, work_order_number: wo.work_order_number, status: wo.status, mechanic_id: wo.mechanic_id || null },
         // Why nobody can be assigned yet (the same refusals PATCH / POST give).
         blocked: approvalMissing ? { ...CUSTOMER_APPROVAL_REQUIRED } : mrn ? { ...mrn } : null,
+        parts_issue: partsIssue,
       },
     });
   } catch (err) {
