@@ -1405,7 +1405,7 @@ router.get('/:id', async (req, res) => {
     if (!rows.length) return res.status(404).json({ success: false, message: 'Estimate not found' });
 
     const lines = await query(
-      `SELECT el.*, om.code AS operation_code
+      `SELECT el.*, COALESCE(om.act_id, om.code) AS operation_code
        FROM estimate_lines el
        LEFT JOIN operations_master om ON el.operation_id = om.id
        WHERE el.estimate_id = ?

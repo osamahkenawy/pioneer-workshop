@@ -16,8 +16,9 @@
  *   PUT    /api/hr/attendance                { date, records: [{ person_type, person_id, status, check_in, check_out, note }] }
  *   GET    /api/hr/attendance/month?month=   per person: days present, late, absent, on leave, off, half days
  *
- * People are the workshop's active staff users and active technicians
- * (mechanics). A technician with a login is listed once, as the technician.
+ * People are the workshop's active staff users, active technicians
+ * (mechanics), and staff with no login (hr_staff: cashier, security, driver…,
+ * 13 Dec 2026). A technician with a login is listed once, as the technician.
  * Who may: the org chart and transfers need 'hr.manage' (managers);
  * attendance needs 'hr.attendance' (managers, Supervisor, Workshop Foreman,
  * Team Leader); reading needs either.
@@ -46,7 +47,9 @@ const bad = (message, status = 400) => Object.assign(new Error(message), { statu
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const STATUSES = ['present', 'late', 'absent', 'leave', 'off', 'half_day'];
-const PERSON_TYPES = ['user', 'mechanic'];
+const PERSON_TYPES = ['user', 'mechanic', 'staff'];
+/** Branch codes → names (mechanics.branch_code, hr_staff.branch_code). */
+const BRANCH_NAMES = { 'abu-dhabi': 'Abu Dhabi', dubai: 'Dubai', sharjah: 'Sharjah', 'al-ain': 'Al Ain' };
 const clean = (v, max) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, max) : null; };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -59,13 +62,16 @@ const DEPT_OF_ROLE = {
 
 /** Everyone who can be on the chart: [{ type, id, key, name, role, role_key, phone, team_leader_id, user_id }]. */
 async function people(workshopId) {
-  const [users, mechanics] = await Promise.all([
+  const [users, mechanics, noLogin] = await Promise.all([
     query(`SELECT u.id, u.full_name, u.username, u.phone, u.role, u.is_owner, r.slug AS role_slug, r.name AS role_name
              FROM users u LEFT JOIN roles r ON r.id = u.role_id
             WHERE u.workshop_id = ? AND u.is_active = 1 AND u.role NOT IN ('customer', 'super_admin')
             ORDER BY u.full_name`, [workshopId]),
-    query(`SELECT m.id, m.full_name, m.phone, m.specialty, m.team_leader_id, m.user_id
+    query(`SELECT m.id, m.full_name, m.phone, m.specialty, m.trade, m.branch_code, m.team_leader_id, m.user_id
              FROM mechanics m WHERE m.workshop_id = ? AND m.is_active = 1 ORDER BY m.full_name`, [workshopId]),
+    // Staff with no login (13 Dec 2026). The table comes with migration 20261213_real_data.sql.
+    query(`SELECT id, full_name, job_title, department, branch_code, phone
+             FROM hr_staff WHERE workshop_id = ? AND is_active = 1 ORDER BY full_name`, [workshopId]).catch(() => []),
   ]);
   const techUserIds = new Set(mechanics.map(m => m.user_id).filter(Boolean));
   const staff = users
@@ -77,9 +83,16 @@ async function people(workshopId) {
     });
   const techs = mechanics.map(m => ({
     type: 'mechanic', id: m.id, key: `mechanic:${m.id}`, name: m.full_name, role_key: 'technician',
-    role: 'Technician', specialty: m.specialty || null, phone: m.phone || null, team_leader_id: m.team_leader_id || null, user_id: m.user_id || null,
+    role: m.trade ? m.trade.charAt(0) + m.trade.slice(1).toLowerCase() : 'Technician', specialty: m.specialty || null,
+    phone: m.phone || null, team_leader_id: m.team_leader_id || null, user_id: m.user_id || null,
+    branch: BRANCH_NAMES[m.branch_code] || null,
   }));
-  return [...staff, ...techs];
+  const others = noLogin.map(s => ({
+    type: 'staff', id: s.id, key: `staff:${s.id}`, name: s.full_name, role_key: 'staff',
+    role: s.job_title || 'Staff', department: s.department || null, phone: s.phone || null,
+    branch: BRANCH_NAMES[s.branch_code] || null, no_login: true,
+  }));
+  return [...staff, ...techs, ...others];
 }
 
 const positionsOf = workshopId => query(
@@ -101,9 +114,8 @@ async function holderName(workshopId, positionId) {
   const [p] = await query('SELECT person_type, person_id, title FROM hr_positions WHERE id = ? AND workshop_id = ?', [positionId, workshopId]);
   if (!p) return null;
   if (!p.person_id) return p.title;
-  const [row] = p.person_type === 'mechanic'
-    ? await query('SELECT full_name AS n FROM mechanics WHERE id = ?', [p.person_id])
-    : await query('SELECT full_name AS n FROM users WHERE id = ?', [p.person_id]);
+  const table = { mechanic: 'mechanics', staff: 'hr_staff' }[p.person_type] || 'users';
+  const [row] = await query(`SELECT full_name AS n FROM ${table} WHERE id = ?`, [p.person_id]);
   return row?.n ? `${row.n} (${p.title})` : p.title;
 }
 

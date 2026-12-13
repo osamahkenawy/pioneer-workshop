@@ -71,6 +71,10 @@ export const PAGES = [
   // Parts and stores. Inventory and Parts: not 'dispatcher'.
   { path: '/store',              labelKey: 'store',           labelDefault: 'Store', moduleKey: 'store', roles: ['admin', 'dispatcher'] },
   { path: '/inventory',          labelKey: 'inventory',       moduleKey: 'inventory',          roles: ['admin'] },
+  // The client's labour codes and item master (13 Dec 2026): read by everyone who builds estimates; managers edit
+  // Orbits, the old Oracle system, read live and never copied (13 Dec 2026)
+  { path: '/orbits',             labelKey: 'orbits',          labelDefault: 'Orbits (old system)', moduleKey: 'vehicles', roles: ['admin', 'dispatcher'] },
+  { path: '/catalogue',          labelKey: 'labour_parts',    labelDefault: 'Labour & parts', moduleKey: 'estimates', roles: ['admin', 'dispatcher'] },
   { path: '/parts',              labelKey: 'parts',           moduleKey: 'parts',              roles: ['admin'] },
 
   { path: '/reports',            labelKey: 'reports',         moduleKey: 'reports',            roles: ['admin', 'dispatcher'] },

@@ -18,6 +18,7 @@ import {
   Activity, Tools, ChatLines, User, Calendar, ClipboardCheck, Garage, QrCode, CheckCircle,
   CreditCard, Car, Wrench, Archive, StatsUpSquare, Settings, Key, Group, TaskList, ScanBarcode, ViewGrid, DashboardSpeed,
   Community, Clock, DataTransferBoth,
+  BookStack, Database,
 } from 'iconoir-react';
 import { hasModule } from '../../lib/modules';
 import { pageFor, canOpen, pageLabel, pageEntry } from './pages';
@@ -106,6 +107,8 @@ export const SHELL_GROUPS = [
       { path: '/vehicles', Icon: Car },
       { key: 'technicians', Icon: Wrench, children: ['/mechanics', '/technician-kpi', '/performance'] },
       { key: 'parts', Icon: Archive, label: L('shell.nav.parts_stores', 'Parts & stores'), children: ['/store', '/inventory', '/parts'] },
+      { path: '/catalogue', Icon: BookStack },
+      { path: '/orbits', Icon: Database },
       { path: '/service-bays', Icon: ViewGrid },
     ],
   },

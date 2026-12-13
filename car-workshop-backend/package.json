@@ -29,6 +29,7 @@
     "mysql2": "^3.10.1",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.13",
+    "oracledb": "^6.10.0",
     "pdfkit": "^0.15.0",
     "qrcode": "^1.5.3",
     "socket.io": "^4.7.5",

@@ -139,7 +139,11 @@ function TransferForm({ t, org, person, onDone, compact = false }) {
           <select value={personKey} onChange={e => { setPersonKey(e.target.value); setMsg(null); }}>
             <option value="">{t('hr.choose_person', 'Choose a person…')}</option>
             <optgroup label={t('hr.staff', 'Staff')}>{org.people.filter(p => p.type === 'user').map(p => <option key={p.key} value={p.key}>{p.name} · {p.role}</option>)}</optgroup>
-            <optgroup label={t('hr.technicians', 'Technicians')}>{org.people.filter(p => p.type === 'mechanic').map(p => <option key={p.key} value={p.key}>{p.name}</option>)}</optgroup>
+            <optgroup label={t('hr.technicians', 'Technicians')}>{org.people.filter(p => p.type === 'mechanic').map(p => <option key={p.key} value={p.key}>{p.name}{p.branch ? ` · ${p.branch}` : ''}</option>)}</optgroup>
+            {/* Staff with no login: cashier, security, driver… (13 Dec 2026) */}
+            {org.people.some(p => p.type === 'staff') && (
+              <optgroup label={t('hr.no_login_staff', 'Staff without a login')}>{org.people.filter(p => p.type === 'staff').map(p => <option key={p.key} value={p.key}>{p.name} · {p.role}{p.branch ? ` · ${p.branch}` : ''}</option>)}</optgroup>
+            )}
           </select>
         </label>
       )}
@@ -282,7 +286,7 @@ function OrgChart({ t }) {
                 <div>
                   <h3>{sel.person_id ? sel.person_name : t('hr.vacant', 'Vacant')}</h3>
                   <p>{sel.title}{sel.department ? ` · ${sel.department}` : ''}</p>
-                  {selPerson && <p className="hr-muted">{selPerson.type === 'mechanic' ? <Wrench width={12} height={12} /> : <User width={12} height={12} />} {selPerson.role}{selPerson.phone ? ` · ${selPerson.phone}` : ''}</p>}
+                  {selPerson && <p className="hr-muted">{selPerson.type === 'mechanic' ? <Wrench width={12} height={12} /> : <User width={12} height={12} />} {selPerson.role}{selPerson.branch ? ` · ${selPerson.branch}` : ''}{selPerson.phone ? ` · ${selPerson.phone}` : ''}{selPerson.no_login ? ` · ${t('hr.no_login', 'no login')}` : ''}</p>}
                 </div>
                 <button type="button" className="hr-x" onClick={() => setSelected(null)} aria-label={t('common.close', 'Close')}><Xmark width={14} height={14} /></button>
               </div>
@@ -412,7 +416,7 @@ function Attendance({ t }) {
 
   const rowOf = p => ({ ...(p.record || {}), ...(edits[p.key] || {}) });
   const set = (p, patch) => setEdits(e => ({ ...e, [p.key]: { ...(e[p.key] || p.record || {}), ...patch } }));
-  const list = (data?.people || []).filter(p => (who === 'all' || (who === 'staff' ? p.type === 'user' : p.type === 'mechanic'))
+  const list = (data?.people || []).filter(p => (who === 'all' || (who === 'staff' ? p.type !== 'mechanic' : p.type === 'mechanic'))
     && (!q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase())));
   const groups = useMemo(() => {
     const by = new Map();

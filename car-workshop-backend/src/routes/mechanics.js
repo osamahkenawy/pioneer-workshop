@@ -52,7 +52,7 @@ const MECHANIC_SORTS = {
 // F3 fix: optional ?sort= dropdown (whitelisted column map).
 router.get('/', async (req, res) => {
   try {
-    const { status, service_bay_id, search, page = 1, limit = 50, sort, is_active } = req.query;
+    const { status, service_bay_id, search, page = 1, limit = 50, sort, is_active, branch } = req.query;
     const pg = parseInt(page, 10) || 1;
     const lim = Math.min(parseInt(limit, 10) || 50, 200); // hard cap 200
     const offset = (pg - 1) * lim;
@@ -61,8 +61,11 @@ router.get('/', async (req, res) => {
 
     if (status) { where += ' AND m.status = ?'; params.push(status); }
     if (service_bay_id) { where += ' AND m.service_bay_id = ?'; params.push(service_bay_id); }
+    // Switched-on technicians unless asked (13 Dec 2026: the real staff list switched
+    // 242 old profiles off, and the pickers must not offer them). ?is_active=all for every one.
     if (is_active === '0' || is_active === 'false') where += ' AND m.is_active = 0';
-    else if (is_active === '1' || is_active === 'true') where += ' AND m.is_active = 1';
+    else if (is_active !== 'all') where += ' AND m.is_active = 1';
+    if (branch) { where += ' AND m.branch_code = ?'; params.push(String(branch)); }
     if (search) {
       where += ' AND (m.full_name LIKE ? OR m.phone LIKE ? OR m.email LIKE ? OR u.username LIKE ?)';
       const term = `%${search}%`;

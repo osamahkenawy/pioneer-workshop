@@ -22,6 +22,7 @@ import JobCardWorkflow from '../components/workflow/JobCardWorkflow';
 import WorkOrderJobCards from '../components/workflow/WorkOrderJobCards';
 // The physical inspection's photos on the work order (13 Dec 2026)
 import InspectionPhotos from '../components/workflow/InspectionPhotos';
+import OrbitsHistory from '../components/workflow/OrbitsHistory';
 import { JobTabs, EstimatesPanel, TechnicalPanel, WarrantyPanel, FleetIntakePanel } from '../components/workflow/JobTabs';
 import { jobTypeLabel, PART_CATEGORIES, prefList } from '../lib/intakeOptions';
 import { useTranslation } from 'react-i18next';
@@ -578,6 +579,8 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
             onAssign={goAssign} onOpenParts={() => selectJobTab('parts')} />}
           {/* The photos taken at the physical inspection (and at handover), near the top (13 Dec 2026) */}
           <InspectionPhotos workOrderId={id} />
+          {/* The car's past job cards in Orbits, the old system, read live (13 Dec 2026) */}
+          <OrbitsHistory vin={order.vehicle_vin} plate={order.vehicle_plate_number || order.vehicle_plate} />
           <JobCardWorkflow workOrderId={id} user={user} currency={cur} mechanics={mechanics} workshopName={workshop?.name} onChanged={() => fetchOrder(true)}
             version={`${order.status}|${order.mechanic_id}|${order.updated_at}|${order.customer_approved_at}`} range={range}
             onData={setWf} collapseWhenDone={!jobCardMode} />

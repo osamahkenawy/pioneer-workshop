@@ -69,6 +69,8 @@ import {
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
+// Labour codes and the item master as suggestions on the lines (13 Dec 2026)
+import CatalogueInput from './CatalogueInput';
 import RecipientsPicker from './RecipientsPicker';
 import { AuthContext } from '../context/AuthContext';
 import { serverTime } from '../lib/serverTime';
@@ -264,7 +266,7 @@ const uid = () => `r${++seq}`;
 const perCategory = v => Object.fromEntries(PART_CATEGORIES.map(c => [c, v]));
 // price / na: the Store's price and "not available" per category (only shown to whoever prices parts).
 const blankLine = () => ({
-  key: uid(), id: null, description: '', quantity: 1, unit_price: '', part_number: '', urgency: 'now',
+  key: uid(), id: null, description: '', quantity: 1, unit_price: '', part_number: '', urgency: 'now', operation_id: null, code: '',
   price: perCategory(''), na: perCategory(false), orig: null,
   types: null,   // a part's ticked types (9 Dec 2026); null = the form's default
 });
@@ -282,6 +284,7 @@ function jobsFromLines(lines) {
     byName.get(name)[l.line_type].push({
       key: uid(), id: l.id, description: l.description || '', quantity: Number(l.quantity) || 1,
       unit_price: num(l.unit_price) ?? '', part_number: l.part_number || '', urgency: l.urgency || 'now',
+      operation_id: l.operation_id || null, code: l.operation_code || '',
       price: Object.fromEntries(PART_CATEGORIES.map(c => [c, num(l[catCols(c).price]) ?? ''])),
       na: Object.fromEntries(PART_CATEGORIES.map(c => [c, isNA(l[catCols(c).available])])),
       orig: l,
@@ -383,6 +386,19 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   // The work order the estimate is for: as given, or chosen here from the ones ready for an estimate.
   const [pickedWo, setPickedWo] = useState(null);
   const intakeWo = intakeWorkOrder || pickedWo;
+  // The car's make and model: the labour codes are per model, and parts rank the car's first (13 Dec 2026).
+  const [car, setCar] = useState({ make: '', model: '' });
+  const carVehicleId = editE?.vehicle_id || intakeWo?.vehicle_id || null;
+  useEffect(() => {
+    if (editE?.make || editE?.model) { setCar({ make: editE.make || '', model: editE.model || '' }); return undefined; }
+    if (!carVehicleId) { setCar({ make: '', model: '' }); return undefined; }
+    let live = true;
+    api.get(`/vehicles/${carVehicleId}`).then(r => {
+      const v = r?.data?.vehicle || r?.data || {};
+      if (live && r?.success) setCar({ make: v.make || '', model: v.model || '' });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [carVehicleId, editE?.make, editE?.model]);
   const locked = isEdit || !!intakeWo;
   // GET /estimates/raise-check for the work order: { ok, kind, code, message, main, technical_inspection, fixed_type }.
   const [check, setCheck] = useState(null);
@@ -557,6 +573,9 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
   const updateLine = (jobKey, kind, rowKey, field, value) =>
     patchJob(jobKey, j => ({ ...j, [kind]: j[kind].map(r => (r.key === rowKey ? { ...r, [field]: value } : r)) }));
   const addLine = (jobKey, kind) => patchJob(jobKey, j => ({ ...j, [kind]: [...j[kind], blankLine()] }));
+  /** Several fields of a line at once (a labour code or a catalogue part picked). */
+  const patchRow = (jobKey, kind, rowKey, patch) =>
+    patchJob(jobKey, j => ({ ...j, [kind]: j[kind].map(r => (r.key === rowKey ? { ...r, ...patch } : r)) }));
   const removeLine = (jobKey, kind, rowKey) => patchJob(jobKey, j => ({ ...j, [kind]: j[kind].filter(r => r.key !== rowKey) }));
   const addJob = () => setJobs(prev => [...prev, blankJob()]);
   const removeJob = jobKey => setJobs(prev => (prev.length > 1 ? prev.filter(j => j.key !== jobKey) : prev));
@@ -599,6 +618,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
         };
         if (type === 'labour') {
           line.unit_price = Number(r.unit_price) || 0;
+          line.operation_id = r.operation_id || null;
         } else {
           line.part_number = r.part_number.trim() || undefined;
           // Ignored by the server unless the user prices parts; kept for legacy single-price lines.
@@ -925,6 +945,7 @@ export default function NewEstimateModal({ open, onClose, onSent, onSaved, intak
                   onName={v => setJobName(j.key, v)}
                   onRemove={() => removeJob(j.key)}
                   onLine={(kind, rowKey, f, v) => updateLine(j.key, kind, rowKey, f, v)}
+                  onRow={(kind, rowKey, patch) => patchRow(j.key, kind, rowKey, patch)} car={car}
                   onAdd={kind => addLine(j.key, kind)}
                   onDel={(kind, rowKey) => removeLine(j.key, kind, rowKey)}
                 />
@@ -1191,7 +1212,7 @@ function ReportPicker({ t, report, jobs, onToggle }) {
 }
 
 /* ── One job: name + labour lines + part lines ─────────────────────────── */
-function JobBlock({ t, job, index, canRemove, pref: estimatePref, canParts, canLabour, onName, onRemove, onLine, onAdd, onDel, fromReport = false, typesOf = null }) {
+function JobBlock({ t, job, index, canRemove, pref: estimatePref, canParts, canLabour, onName, onRemove, onLine, onRow, car = {}, onAdd, onDel, fromReport = false, typesOf = null }) {
   const lab = job.labour.filter(r => r.description.trim());
   const par = job.parts.filter(r => r.description.trim());
   const labour = lab.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0);
@@ -1228,8 +1249,15 @@ function JobBlock({ t, job, index, canRemove, pref: estimatePref, canParts, canL
       <div style={st.sectionLabel}><Wrench width={13} height={13} /> {t('estimates.labour', 'Labour')}</div>
       {job.labour.map(r => (
         <div key={r.key} style={st.lineRow}>
-          <input style={{ ...st.input, flex: '2 1 180px' }} placeholder={t('estimates.labour_desc_ph', 'Labour description')}
-            value={r.description} onChange={e => onLine('labour', r.key, 'description', e.target.value)} />
+          {/* A labour code for the car's model fills the description, hours and rate (13 Dec 2026). */}
+          <CatalogueInput kind="labour" car={car} style={{ ...st.input, flex: '2 1 180px' }}
+            placeholder={t('estimates.labour_desc_ph2', 'Labour: type or pick a labour code')}
+            value={r.description} picked={r.code ? `${r.code}` : null}
+            onChange={v => onRow('labour', r.key, { description: v, ...(r.operation_id ? { operation_id: null, code: '' } : {}) })}
+            onPick={op => onRow('labour', r.key, {
+              description: op.name, operation_id: op.id, code: op.act_id,
+              ...(op.line ? { quantity: op.line.quantity, ...(canLabour ? { unit_price: op.line.unit_price } : {}) } : {}),
+            })} />
           <input style={{ ...st.input, width: 70 }} type="number" min="0" step="0.25" placeholder={t('estimates.hours', 'Hrs')}
             title={t('estimates.qty_hours', 'Quantity / hours')}
             value={r.quantity} onChange={e => onLine('labour', r.key, 'quantity', e.target.value)} />
@@ -1253,8 +1281,12 @@ function JobBlock({ t, job, index, canRemove, pref: estimatePref, canParts, canL
       {job.parts.map(r => (
         <div key={r.key} style={st.partBlock}>
           <div style={{ ...st.lineRow, marginBottom: 0 }}>
-            <input style={{ ...st.input, flex: '2 1 180px' }} placeholder={canParts ? t('estimates.part_desc_ph', 'Part description') : t('estimates.part_name_ph', 'Part needed, e.g. Front brake pads')}
-              value={r.description} onChange={e => onLine('parts', r.key, 'description', e.target.value)} />
+            {/* Search the item master by name or part number (13 Dec 2026); typing freely still works. */}
+            <CatalogueInput kind="parts" car={car} style={{ ...st.input, flex: '2 1 180px' }}
+              placeholder={canParts ? t('estimates.part_desc_ph2', 'Part: name or part number') : t('estimates.part_name_ph', 'Part needed, e.g. Front brake pads')}
+              value={r.description} picked={r.part_number || null}
+              onChange={v => onLine('parts', r.key, 'description', v)}
+              onPick={p => onRow('parts', r.key, { description: p.short_desc || p.long_desc || '', part_number: p.part_number || '' })} />
             {/* The part's name and quantity only (client feedback, 27 Nov 2026, point 11; owner,
                 30 Nov 2026: "no part number for now") — the Store prices it, and may note the
                 part number while pricing on the Estimates screen. No urgency (point 12). */}

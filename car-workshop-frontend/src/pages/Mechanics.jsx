@@ -55,6 +55,9 @@ const EMPTY_FORM = {
 const fmtDate  = d => d ? new Date(d).toLocaleDateString('en-AE', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const fmtPct   = (a, b) => b > 0 ? `${Math.round((a / b) * 100)}%` : '—';
 const fmtSpecialty = s => s ? s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '';
+/** Branches (mechanics.branch_code, 13 Dec 2026). */
+const BRANCHES = { 'abu-dhabi': 'Abu Dhabi', dubai: 'Dubai', sharjah: 'Sharjah', 'al-ain': 'Al Ain' };
+const fmtTrade = s => (s ? s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : '');
 
 /* F10 — grapheme-safe initial extraction (handles emoji + combined CJK chars). */
 const initialOf = (name) => {
@@ -287,7 +290,8 @@ export default function Mechanics() {
   const [service_bays,      setServiceBays]      = useState([]);
   const [saving,     setSaving]     = useState(false);
   const [error,      setError]      = useState('');
-  const [filters,    setFilters]    = useState({ search: '', status: '', is_active: '', sort: 'status' });
+  // Active only by default (13 Dec 2026); 'all' shows the switched-off profiles too.
+  const [filters,    setFilters]    = useState({ search: '', status: '', is_active: 'true', branch: '', sort: 'status' });
   const [selectedIds, setSelectedIds] = useState([]); /* F5 — multi-select for bulk actions */
   const [slowNetwork, setSlowNetwork] = useState(false); /* F11 */
   const [confirmStatus, setConfirmStatus] = useState(null); /* F1 — { mechanic, newStatus } */
@@ -306,7 +310,8 @@ export default function Mechanics() {
       const params = new URLSearchParams({ limit: 200 });
       if (filters.status)       params.append('status',       filters.status);
       if (filters.search)       params.append('search',       filters.search);
-      if (filters.is_active !== '')   params.append('is_active', filters.is_active);
+      params.append('is_active', filters.is_active || 'all');
+      if (filters.branch)       params.append('branch',       filters.branch);
       if (filters.sort)         params.append('sort',         filters.sort);
       // Every page, not just the first: a workshop with 278 technicians only
       // ever saw 100 of them here.
@@ -347,7 +352,7 @@ export default function Mechanics() {
     return () => clearTimeout(debounceRef.current);
   }, [filters.search]);
 
-  useEffect(() => { fetchMechanics(); }, [filters.status, filters.is_active, filters.sort]);
+  useEffect(() => { fetchMechanics(); }, [filters.status, filters.is_active, filters.branch, filters.sort]);
 
   /* F8 — global keyboard shortcuts: '/' focuses search, 'n' opens new mechanic, 'Esc' closes drawer/modal. */
   useEffect(() => {
@@ -495,8 +500,8 @@ export default function Mechanics() {
     finally { setSaving(false); }
   };
 
-  const clearFilters = () => setFilters({ search: '', status: '', is_active: '', sort: 'status' });
-  const hasFilters   = filters.search || filters.status || filters.is_active;
+  const clearFilters = () => setFilters({ search: '', status: '', is_active: 'true', branch: '', sort: 'status' });
+  const hasFilters   = filters.search || filters.status || filters.is_active !== 'true' || filters.branch;
   // The API sends recent_work_orders; recent_orders is the courier-era name.
   const recentJobs   = viewDetail?.recent_work_orders || viewDetail?.recent_orders || [];
 
@@ -618,6 +623,13 @@ export default function Mechanics() {
           <option value="true">{t('mechanics.active_only', { defaultValue: 'Active only' })}</option>
           <option value="false">{t('mechanics.inactive_only', { defaultValue: 'Inactive only' })}</option>
         </select>
+        {/* Branch (13 Dec 2026) */}
+        <select className="filter-select" value={filters.branch}
+          onChange={e => setFilters(f => ({ ...f, branch: e.target.value }))}
+          title={t('mechanics.branch', { defaultValue: 'Branch' })}>
+          <option value="">{t('mechanics.all_branches', { defaultValue: 'All branches' })}</option>
+          {Object.entries(BRANCHES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
         {/* F3 — sort dropdown */}
         <select className="filter-select"
           value={filters.sort}
@@ -729,9 +741,14 @@ export default function Mechanics() {
 
                 {/* Trade (specialty) + default service bay. */}
                 <div className="drv-card-tags">
-                  {mechanic.specialty && (
+                  {(mechanic.trade || mechanic.specialty) && (
                     <span className="drv-tag vehicle" style={{ background: '#eef2ff', color: '#4338ca' }}>
-                      <Wrench width={12} height={12} /> {t(`mechanics.specialty.${mechanic.specialty}`, { defaultValue: fmtSpecialty(mechanic.specialty) })}
+                      <Wrench width={12} height={12} /> {mechanic.trade ? fmtTrade(mechanic.trade) : t(`mechanics.specialty.${mechanic.specialty}`, { defaultValue: fmtSpecialty(mechanic.specialty) })}
+                    </span>
+                  )}
+                  {BRANCHES[mechanic.branch_code] && (
+                    <span className="drv-tag bay" style={{ background: '#fff7ed', color: '#9a3412' }}>
+                      <MapPin width={11} height={11} /> {BRANCHES[mechanic.branch_code]}
                     </span>
                   )}
                   {bayName(mechanic) && (

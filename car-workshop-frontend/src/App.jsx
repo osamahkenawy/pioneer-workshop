@@ -25,6 +25,8 @@ const Estimates = lazy(() => import('./pages/Estimates'));
 const Appointments = lazy(() => import('./pages/Appointments'));
 const WebsiteBookings = lazy(() => import('./pages/WebsiteBookings'));
 const Offers = lazy(() => import('./pages/Offers'));
+const Catalogue = lazy(() => import('./pages/Catalogue'));
+const Orbits = lazy(() => import('./pages/Orbits'));
 const Capacity = lazy(() => import('./pages/Capacity'));
 const HR = lazy(() => import('./pages/HR'));
 const Inbox = lazy(() => import('./pages/Inbox'));
@@ -203,6 +205,10 @@ export default function App() {
         <Route path="/website-bookings" element={<Protected><WebsiteBookings /></Protected>} />
         {/* Website offers (13 Dec 2026): what pioneeruae.com/offers shows, under Customers */}
         <Route path="/offers" element={<Protected><Offers /></Protected>} />
+        {/* Labour codes and the parts catalogue (13 Dec 2026), under Masters */}
+        <Route path="/catalogue" element={<Protected><Catalogue /></Protected>} />
+        {/* Orbits, the old system, read live (13 Dec 2026) */}
+        <Route path="/orbits" element={<Protected><Orbits /></Protected>} />
         <Route path="/capacity" element={<Protected><Capacity /></Protected>} />
         <Route path="/hr" element={<Protected><HR view="org" /></Protected>} />
         <Route path="/hr/attendance" element={<Protected><HR view="attendance" /></Protected>} />

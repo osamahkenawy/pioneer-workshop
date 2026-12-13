@@ -38,6 +38,8 @@ import customersRouter from './routes/customers.js';
 import { logSchemaCheck } from './lib/schema-check.js';
 import enquiriesRouter from './routes/enquiries.js';
 import offersRouter from './routes/offers.js';
+import catalogueRouter from './routes/catalogue.js';
+import orbitsRouter from './routes/orbits.js';
 import serviceBaysRouter from './routes/service-bays.js';
 import vehiclesRouter from './routes/vehicles.js';
 import workOrdersRouter from './routes/work-orders.js';
@@ -335,6 +337,10 @@ app.use('/api/inbox', inboxRouter);
 app.use('/api/nav', navCountsRouter);
 // Customers → Offers: the offers on pioneeruae.com/offers (13 Dec 2026); the website reads GET /api/v1/offers
 app.use('/api/offers', offersRouter);
+// Labour codes and the parts catalogue (13 Dec 2026): the client's lists, for estimates
+app.use('/api/catalogue', catalogueRouter);
+// Orbits, the old Oracle system: read live and shown, never copied (13 Dec 2026)
+app.use('/api/orbits', orbitsRouter);
 
 app.use('/api/legal-pages', legalPublicRouter);
 app.use('/api/admin/legal-pages', legalAdminRouter);
