@@ -2523,7 +2523,14 @@
     "pickup_signature": "Pickup Signature",
     "signature": "Recipient Signature",
     "stop_proof": "Stop {{num}} Proof",
-    "stop_signature": "Stop {{num}} Signature"
+    "stop_signature": "Stop {{num}} Signature",
+    "inspection_photos": "Inspection photos",
+    "damage_marks": "{{n}} damage marks",
+    "open_inspection": "Open inspection",
+    "customer_signature": "Customer signature",
+    "open_full": "Open full size",
+    "inspection_draft": "Draft",
+    "vehicle_photo": "Vehicle photo"
   },
   "notifications": {
     "title": "Notifications",

@@ -2554,7 +2554,14 @@
     "stop_proof": "إثبات المحطة {{num}}",
     "stop_signature": "توقيع المحطة {{num}}",
     "started": "بدأ:",
-    "completed": "اكتمل:"
+    "completed": "اكتمل:",
+    "inspection_photos": "صور الفحص",
+    "damage_marks": "{{n}} علامات ضرر",
+    "open_inspection": "فتح الفحص",
+    "customer_signature": "توقيع العميل",
+    "open_full": "فتح بالحجم الكامل",
+    "inspection_draft": "مسودة",
+    "vehicle_photo": "صورة السيارة"
   },
   "notifications": {
     "title": "الإشعارات",

@@ -20,6 +20,8 @@ import './CRMPages.css';
 import './WorkOrderDetail.css';
 import JobCardWorkflow from '../components/workflow/JobCardWorkflow';
 import WorkOrderJobCards from '../components/workflow/WorkOrderJobCards';
+// The physical inspection's photos on the work order (13 Dec 2026)
+import InspectionPhotos from '../components/workflow/InspectionPhotos';
 import { JobTabs, EstimatesPanel, TechnicalPanel, WarrantyPanel, FleetIntakePanel } from '../components/workflow/JobTabs';
 import { jobTypeLabel, PART_CATEGORIES, prefList } from '../lib/intakeOptions';
 import { useTranslation } from 'react-i18next';
@@ -574,6 +576,8 @@ export default function WorkOrderDetail({ mode = 'work-order' }) {
           {/* The job at a glance: steps, who acts next, jobs & technicians, parts, time, QC (9 Dec 2026) */}
           {jobCardMode && <JobCardOverview wf={wf} canAssign={canDo(user, 'job.assign') && !closed && !!wf?.steps?.[5]?.checks?.[0]?.done}
             onAssign={goAssign} onOpenParts={() => selectJobTab('parts')} />}
+          {/* The photos taken at the physical inspection (and at handover), near the top (13 Dec 2026) */}
+          <InspectionPhotos workOrderId={id} />
           <JobCardWorkflow workOrderId={id} user={user} currency={cur} mechanics={mechanics} workshopName={workshop?.name} onChanged={() => fetchOrder(true)}
             version={`${order.status}|${order.mechanic_id}|${order.updated_at}|${order.customer_approved_at}`} range={range}
             onData={setWf} collapseWhenDone={!jobCardMode} />
