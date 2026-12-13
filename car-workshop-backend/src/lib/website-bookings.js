@@ -159,6 +159,7 @@ export function bookingView(a) {
     pickup: a.service_mode === 'pickup' ? { emirate: a.pickup_emirate, address: a.pickup_address } : null,
     services: Array.isArray(sv.services) ? sv.services : [],
     packages: Array.isArray(sv.packages) ? sv.packages : [],
+    offer: sv.offer || null,
     work_order: a.work_order_number ? { number: a.work_order_number, status: a.work_order_status } : null,
     work_order_number: a.work_order_number || null,
     status_url: a.service_status_token ? customerStatusUrl(a.service_status_token) : null,

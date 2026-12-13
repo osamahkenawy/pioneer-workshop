@@ -37,6 +37,7 @@ import mechanicsRouter from './routes/mechanics.js';
 import customersRouter from './routes/customers.js';
 import { logSchemaCheck } from './lib/schema-check.js';
 import enquiriesRouter from './routes/enquiries.js';
+import offersRouter from './routes/offers.js';
 import serviceBaysRouter from './routes/service-bays.js';
 import vehiclesRouter from './routes/vehicles.js';
 import workOrdersRouter from './routes/work-orders.js';
@@ -332,6 +333,8 @@ app.use('/api/crm/reminders', crmRemindersRouter);
 app.use('/api/inbox', inboxRouter);
 // The numbers beside the sidebar's pages: new since you last opened it (9 Dec 2026)
 app.use('/api/nav', navCountsRouter);
+// Customers → Offers: the offers on pioneeruae.com/offers (13 Dec 2026); the website reads GET /api/v1/offers
+app.use('/api/offers', offersRouter);
 
 app.use('/api/legal-pages', legalPublicRouter);
 app.use('/api/admin/legal-pages', legalAdminRouter);

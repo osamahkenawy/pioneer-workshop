@@ -377,8 +377,14 @@ function BookingCard({ b, t, isAr, mayAct, busy, day, when, isToday, isNew, rece
           <p className="wb-pickup"><MapPin width={15} height={15} /> {b.pickup_address}{b.pickup_emirate ? `, ${b.pickup_emirate}` : ''}</p>
         )}
 
-        {(services.length > 0 || packages.length > 0) && (
+        {(services.length > 0 || packages.length > 0 || b.offer_title) && (
           <div className="wb-chips">
+            {/* Booked from a website offer (Customers → Offers, 13 Dec 2026) */}
+            {b.offer_title && (
+              <Link to="/offers" className="wb-chip wb-chipOffer" title={`/offers/${b.offer_slug}`}>
+                {t('website_bookings.offer', 'Offer')}: {b.offer_title}
+              </Link>
+            )}
             {services.map(s => <span key={s} className="wb-chip">{s}</span>)}
             {packages.map(p => <span key={`p-${p}`} className="wb-chip wb-chipPkg">{p}</span>)}
           </div>

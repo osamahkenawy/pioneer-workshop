@@ -24,6 +24,7 @@ const FleetIntakeQueue = lazy(() => import('./pages/FleetIntakeQueue'));
 const Estimates = lazy(() => import('./pages/Estimates'));
 const Appointments = lazy(() => import('./pages/Appointments'));
 const WebsiteBookings = lazy(() => import('./pages/WebsiteBookings'));
+const Offers = lazy(() => import('./pages/Offers'));
 const Capacity = lazy(() => import('./pages/Capacity'));
 const HR = lazy(() => import('./pages/HR'));
 const Inbox = lazy(() => import('./pages/Inbox'));
@@ -200,6 +201,8 @@ export default function App() {
         <Route path="/appointments" element={<Protected><Appointments /></Protected>} />
         {/* Website bookings (8 Dec 2026): what customers booked on pioneeruae.com, under Customers */}
         <Route path="/website-bookings" element={<Protected><WebsiteBookings /></Protected>} />
+        {/* Website offers (13 Dec 2026): what pioneeruae.com/offers shows, under Customers */}
+        <Route path="/offers" element={<Protected><Offers /></Protected>} />
         <Route path="/capacity" element={<Protected><Capacity /></Protected>} />
         <Route path="/hr" element={<Protected><HR view="org" /></Protected>} />
         <Route path="/hr/attendance" element={<Protected><HR view="attendance" /></Protected>} />

@@ -21,6 +21,8 @@ export const PAGES = [
   { path: '/customers',          labelKey: 'customers',       moduleKey: 'customers',          roles: ['admin', 'dispatcher'], tabs: CUSTOMER_TABS },
   // pioneeruae.com bookings (8 Dec 2026): confirmed by the front desk, who hold the Appointments module
   { path: '/website-bookings',   labelKey: 'website_bookings', labelDefault: 'Website bookings', moduleKey: 'appointments', roles: ['admin', 'dispatcher'] },
+  // pioneeruae.com/offers (13 Dec 2026): everyone with Customers sees them; managers edit (routes/offers.js)
+  { path: '/offers',             labelKey: 'website_offers',  labelDefault: 'Website offers', moduleKey: 'customers', roles: ['admin', 'dispatcher'] },
   // WhatsApp, Instagram, Facebook, website, phone and e-mail in one inbox (23 Nov 2026)
   { path: '/inbox',              labelKey: 'inbox',           labelDefault: 'Inbox', moduleKey: 'inbox', roles: ['admin', 'dispatcher'] },
   { path: '/crm/reminders',      labelKey: 'service_reminders', moduleKey: 'crm-reminders',    roles: ['admin', 'dispatcher'] },

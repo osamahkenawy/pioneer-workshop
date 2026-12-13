@@ -21,7 +21,7 @@ const PERM_EXPAND = {
           'enquiries:read', 'enquiries:write'],
   full:  ['work_orders:read', 'work_orders:write', 'service_status:read', 'service_status:write',
            'customers:read', 'customers:write', 'mechanics:read', 'webhooks:manage',
-           'enquiries:read', 'enquiries:write', 'bookings:read', 'bookings:write'],
+           'enquiries:read', 'enquiries:write', 'bookings:read', 'bookings:write', 'offers:read'],
   // pioneeruae.com (8 Dec 2026): bookings and enquiries, nothing else.
   website: ['bookings:read', 'bookings:write', 'enquiries:read', 'enquiries:write', 'service_status:read'],
 };

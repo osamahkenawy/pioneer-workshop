@@ -9,6 +9,8 @@
  *   GET  /bookings/:reference               bookings:read
  *   POST /bookings/:reference/reschedule    bookings:write
  *   POST /bookings/:reference/cancel        bookings:write
+ *   GET  /offers                            bookings:read (or offers:read)
+ *   GET  /offers/:slug                      bookings:read (or offers:read)
  *
  * The contract for the website team: docs/Pioneer-Website-Booking-API.md.
  *
@@ -38,6 +40,7 @@ import {
   dubaiNow, addDaysIso, toMinutes, loadBookingByReference, bookingView, bookingNumber,
   LOCKED_STATUSES, emitAppointmentEvent, notifyBookingCustomer,
 } from '../lib/website-bookings.js';
+import { liveOffers, liveOfferBySlug, publicOffer } from '../lib/website-offers.js';
 
 const router = express.Router();
 
@@ -63,6 +66,13 @@ function httpsOnly(req, res, next) {
 }
 const canRead = [httpsOnly, requireApiPermission('bookings:read')];
 const canWrite = [httpsOnly, requireApiPermission('bookings:write')];
+/** Offers are read with the booking key (bookings:read) or a key given offers:read alone. */
+function offersPermission(req, res, next) {
+  const perms = req.apiPermissions || [];
+  if (perms.includes('bookings:read') || perms.includes('offers:read')) return next();
+  return fail(res, 403, 'INSUFFICIENT_PERMISSIONS', 'API key lacks required permissions: offers:read');
+}
+const canReadOffers = [httpsOnly, offersPermission];
 
 /** +971… from what a person typed (050…, 971…, 00971…, spaces, dashes). Null when it cannot be a number. */
 function normalisePhone(raw) {
@@ -256,6 +266,13 @@ router.post('/bookings', bookingCreateLimiter, ...canWrite, async (req, res) => 
       ? body.packages.map(p => stripMarkup(String(p || '').trim(), 80)).filter(Boolean).slice(0, 20) : [];
     if (body.packages !== undefined && !Array.isArray(body.packages)) errors.push({ field: 'packages', message: 'packages is an array of strings' });
 
+    // The offer the customer booked from (13 Dec 2026): its slug, from GET /offers.
+    let offer = null;
+    if (!blank(body.offer)) {
+      offer = await liveOfferBySlug(workshopId, body.offer);
+      if (!offer) errors.push({ field: 'offer', message: 'Unknown or ended offer (see GET /offers)' });
+    }
+
     const where = whereOf(body, settings);
     if (where.errors) errors.push(...where.errors);
 
@@ -296,6 +313,7 @@ router.post('/bookings', bookingCreateLimiter, ...canWrite, async (req, res) => 
       'Online booking from pioneeruae.com.',
       `Services: ${serviceNames.length ? serviceNames.join('; ') : 'not sure — see the customer note'}`,
       packages.length ? `Packages: ${packages.join('; ')}` : null,
+      offer ? `Offer: ${offer.title_en} (${offer.slug})` : null,
       `Slot: ${date} ${time} (${slotMin} min)`,
       whereText,
       `Car: ${[make, model, year.value].filter(Boolean).join(' ')}${v.fuel ? `, ${v.fuel}` : ''}${plate ? `, plate ${plate}` : ''}`,
@@ -361,14 +379,14 @@ router.post('/bookings', bookingCreateLimiter, ...canWrite, async (req, res) => 
           `INSERT INTO appointments
              (workshop_id, customer_id, vehicle_id, customer_name, customer_phone, service_bay_id, branch_code, service_mode,
               pickup_emirate, pickup_address, appointment_date, appointment_time, slot_duration_min, service_category,
-              services_json, notes, source, status, enquiry_id, external_reference)
-           VALUES (?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?, 'website', 'pending', ?, ?)`,
+              services_json, notes, source, status, enquiry_id, external_reference, offer_id)
+           VALUES (?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?, 'website', 'pending', ?, ?, ?)`,
           [workshopId, customerId, vehicleId || null, name, phone,
             where.mode === 'branch' ? where.branch.code : null, where.mode === 'pickup' ? 'pickup' : 'drop_off',
             where.pickup?.emirate || null, where.pickup?.address || null,
             date, `${time}:00`, slotMin, main?.category || 'general_maintenance',
-            JSON.stringify({ services: sv.services.map(s => s.code), packages, fuel: v.fuel || null, language: c.language || 'en' }),
-            description, enquiryId, reference]);
+            JSON.stringify({ services: sv.services.map(s => s.code), packages, fuel: v.fuel || null, language: c.language || 'en', offer: offer?.slug || null }),
+            description, enquiryId, reference, offer?.id || null]);
         await conn.commit();
         return { appointmentId: ins.insertId, enquiryId, enq: { ...enq, customer_id: customerId }, conflict: info.conflict || null };
       } catch (e) {
@@ -407,6 +425,36 @@ router.post('/bookings', bookingCreateLimiter, ...canWrite, async (req, res) => 
     }
     console.error('[api/v1/bookings POST]', err.message);
     return fail(res, 500, 'SERVER_ERROR', 'Could not save the booking. Retry with the same reference.');
+  }
+});
+
+// ════════════════════════════════════════════════════════════════
+//  GET /offers?lang=en|ar   ·   GET /offers/:slug?lang=en|ar
+//  The offers on pioneeruae.com/offers, kept on Customers → Offers.
+// ════════════════════════════════════════════════════════════════
+const langOf = q => (['en', 'ar'].includes(String(q || '')) ? String(q) : null);
+
+router.get('/offers', ...canReadOffers, async (req, res) => {
+  try {
+    const lang = langOf(req.query.lang);
+    const rows = await liveOffers(req.workshopId);
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, data: rows.map(o => publicOffer(o, lang)) });
+  } catch (err) {
+    console.error('[api/v1/offers]', err.message);
+    fail(res, 500, 'SERVER_ERROR', 'Could not load the offers');
+  }
+});
+
+router.get('/offers/:slug', ...canReadOffers, async (req, res) => {
+  try {
+    const o = await liveOfferBySlug(req.workshopId, req.params.slug);
+    if (!o) return fail(res, 404, 'OFFER_NOT_FOUND', 'No such offer, or it has ended');
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, data: publicOffer(o, langOf(req.query.lang)) });
+  } catch (err) {
+    console.error('[api/v1/offers/:slug]', err.message);
+    fail(res, 500, 'SERVER_ERROR', 'Could not load the offer');
   }
 });
 

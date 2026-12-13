@@ -82,7 +82,8 @@ const SELECT_APPT = `
          u.full_name AS advisor_full_name,
          wo.work_order_number, wo.status AS work_order_status,
          se.estimate_number, se.status AS estimate_status,
-         enq.enquiry_number, enq.status AS enquiry_status
+         enq.enquiry_number, enq.status AS enquiry_status,
+         wof.title_en AS offer_title, wof.slug AS offer_slug
     FROM appointments a
     LEFT JOIN customers c  ON a.customer_id   = c.id
     LEFT JOIN vehicles  v  ON a.vehicle_id     = v.id
@@ -90,7 +91,8 @@ const SELECT_APPT = `
     LEFT JOIN users     u  ON a.booked_by_user_id = u.id
     LEFT JOIN work_orders wo ON wo.id = a.work_order_id AND wo.workshop_id = a.workshop_id
     LEFT JOIN service_estimates se ON se.id = a.estimate_id AND se.workshop_id = a.workshop_id
-    LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id`;
+    LEFT JOIN enquiries enq ON enq.id = a.enquiry_id AND enq.workshop_id = a.workshop_id
+    LEFT JOIN website_offers wof ON wof.id = a.offer_id AND wof.workshop_id = a.workshop_id`;
 
 /** A website booking's services and packages as names (services_json holds the codes). */
 function withWebsiteServices(row) {
